@@ -1,0 +1,312 @@
+# CloudFerry: Architecture
+
+Companion to `docs/PRD.md` (requirements) and `docs/DECISIONS.md` (why). This file is the map of how the pieces fit. It is updated at the end of each milestone.
+
+## 1. The idea in one picture
+
+A background daemon keeps a normal local folder and a dedicated folder in the cloud identical. Everything else (CLI, Nautilus, desktop app) is a client that asks the daemon.
+
+```mermaid
+flowchart LR
+  subgraph Laptop["Fedora laptop"]
+    FOLDER["~/CloudFerry<br/>(normal local folder)"]
+    DAEMON["cloudferry daemon"]
+    CLI["CLI"]
+    NAUT["Nautilus extension"]
+    APP["Desktop app"]
+  end
+  subgraph Apple["iCloud Drive"]
+    REMOTE["CloudFerry/<br/>(dedicated folder,<br/>created at first link)"]
+    OTHER["everything else<br/>(never touched)"]
+  end
+  PHONE["iPhone<br/>Files app"]
+
+  FOLDER <--> DAEMON
+  DAEMON <-->|rclone bisync| REMOTE
+  PHONE <--> REMOTE
+  CLI --> DAEMON
+  NAUT --> DAEMON
+  APP --> DAEMON
+```
+
+- CloudFerry only ever reads and writes inside the dedicated cloud folder (FR-38). The rest of iCloud Drive is out of reach by construction: the remote path of the pair is that folder.
+- Inside the dedicated folder, the user chooses which subfolders sync to this computer (FR-39).
+
+## 2. Components
+
+```mermaid
+flowchart TB
+  subgraph Clients
+    CLI[cloudferry CLI]
+    NAUT[Nautilus extension<br/>Python, thin]
+    APP[Desktop app<br/>Wails + React]
+  end
+
+  subgraph Daemon["cloudferry daemon (systemd user service)"]
+    IPC[IPC server<br/>HTTP/JSON on unix socket<br/>+ event stream]
+
+    subgraph Core
+      WATCH[Watcher]
+      JRNL[(Journal file)]
+      SYNCER[Syncer<br/>one per pair]
+      SEL[Folder selection<br/>sync units]
+      STATUS[Status store<br/>in memory]
+      HIST[(History<br/>SQLite)]
+      TRASH[Trash]
+    end
+
+    subgraph Seams
+      PROV[Provider]
+      ENG[Engine]
+      PLAT[Platform]
+    end
+
+    ICLOUD[provider/icloud]
+    GEN[provider/rclone]
+    RCMD[engine/rclonecmd]
+    LINUX[platform/linux]
+  end
+
+  FS[(Local sync folder)]
+  RCLONE[[rclone binary]]
+  CLOUD[(iCloud Drive)]
+
+  CLI & NAUT & APP --> IPC
+  IPC --> SYNCER & STATUS & HIST & TRASH & SEL
+  FS --> WATCH --> JRNL --> SYNCER
+  SEL --> SYNCER
+  SYNCER --> PROV
+  SYNCER --> STATUS & HIST
+  PROV --- ICLOUD --> GEN --> ENG
+  ENG --- RCMD --> RCLONE
+  RCLONE <--> CLOUD
+  RCLONE <--> FS
+  RCLONE --> TRASH
+  SYNCER --> PLAT --- LINUX
+```
+
+| Component | Package | Job | Knows about |
+|---|---|---|---|
+| Watcher | `internal/watcher` | Recursive fsnotify; turns kernel events into change records; signals overflow | filesystem only |
+| Journal | `internal/journal` | Append-only record of local changes; survives crashes; cleared only after a successful sync | files only |
+| Syncer | `internal/syncer` | Per-pair state machine: debounce, poll, single-flight, backoff, blocked/auth/offline states | Provider, Journal, Status |
+| Folder selection | `internal/syncer` (units) | Which subfolders of the pair sync; turns the selection into sync units | config, Provider |
+| Status store | `internal/status` | Per-file state and live transfer progress, in memory; conflict registry | — |
+| History | `internal/history` | Past transfers, deletes, conflicts, errors in SQLite; paging, filter, search | — |
+| Trash | `internal/trash` | Index, restore, retention purge of files removed locally by a sync | files only |
+| Provider | `internal/provider/...` | What a cloud is: auth, login, sync, list folders and changes | Engine |
+| Engine | `internal/engine/...` | How bytes move: bisync, probe, list. Today a `rclone` subprocess | rclone |
+| Platform | `internal/platform/...` | OS services: autostart, notifications, secrets, paths, file-manager install | the OS |
+| IPC | `internal/ipc` | The one API for all clients | Core |
+| Config | `internal/config` | Load, validate, defaults | — |
+
+## 3. The three seams
+
+Rule: code above a seam never names what is below it. A test enforces the import rules (T-0.2.9).
+
+```mermaid
+flowchart LR
+  SYNCER[Syncer] --> P{{Provider}}
+  P --> ICLOUD[icloud] --> GEN[generic rclone provider]
+  P -.future.-> GD[gdrive, onedrive, …<br/>= generic provider + config]
+  GEN --> E{{Engine}}
+  E --> RCMD[rclone subprocess]
+  E -.future.-> LIB[embedded librclone]
+  E -.future.-> NATIVE[custom client]
+  SYNCER --> PL{{Platform}}
+  PL --> LINUX[linux: systemd, D-Bus, libsecret, Nautilus]
+  PL -.future.-> MAC[darwin: launchd, Keychain, Finder Sync]
+  PL -.future.-> WIN[windows: service, Cred Manager, Cloud Files]
+```
+
+```go
+// What a cloud is.
+type Provider interface {
+    Name() string
+    AuthStatus(ctx context.Context) (AuthStatus, error)
+    Login(ctx context.Context, in LoginInput) error
+    EnsureRoot(ctx context.Context, remotePath string) error            // FR-38: create the dedicated folder
+    ListFolders(ctx context.Context, remotePath string) ([]Folder, error) // FR-39: what can be toggled
+    Sync(ctx context.Context, req SyncRequest) (SyncResult, error)
+    ListChanges(ctx context.Context, since Cursor) ([]Change, Cursor, error)
+}
+
+// How bytes move. Nothing outside engine/rclonecmd sees an rclone flag or exit code.
+type Engine interface {
+    Bisync(ctx context.Context, req BisyncRequest) (BisyncResult, error)
+    Probe(ctx context.Context, remote string) error
+    List(ctx context.Context, remote, path string) ([]Entry, error)
+    Mkdir(ctx context.Context, remote, path string) error
+    Version(ctx context.Context) (string, error)
+}
+
+// What the OS provides.
+type Platform interface {
+    Service() ServiceManager          // install/uninstall/status of autostart
+    Notifier() Notifier
+    Secrets() SecretStore
+    Paths() Paths                     // config, state, data, runtime dirs
+    FileManager() FileManagerIntegration
+}
+```
+
+`BisyncResult` carries typed outcomes: transfers, deletes, conflicts, and one error class out of `retryable`, `offline`, `auth`, `delete-guard`, `needs-relink`, `fatal`. The syncer reacts to the class, never to text.
+
+## 4. What happens when you save a file
+
+```mermaid
+sequenceDiagram
+  actor U as You (Word / LibreOffice)
+  participant FS as Local folder
+  participant W as Watcher
+  participant J as Journal
+  participant S as Syncer
+  participant R as rclone bisync
+  participant C as iCloud
+  participant N as Nautilus / app
+
+  U->>FS: Save report.docx
+  FS-->>W: write, rename events
+  W->>J: append + fsync
+  J-->>S: pending
+  S-->>N: report.docx = pending
+  Note over S: wait 5 s of quiet (max 60 s)
+  S->>R: start (one at a time per pair)
+  S-->>N: syncing + live progress
+  R->>C: upload report.docx
+  R-->>S: result (typed)
+  alt success
+    S->>J: clear entries older than sync start
+    S-->>N: synced
+  else failure
+    Note over S: entries stay pending, retry with backoff
+    S-->>N: error / offline / auth-required
+  end
+```
+
+The other direction: every poll interval (2 min) the syncer runs the same sync; rclone finds what changed in the cloud and downloads it. Files it replaces or removes locally go to the trash first.
+
+## 5. Pair state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> Unlinked
+  Unlinked --> Idle: cloudferry link (user confirms dry-run)
+  Idle --> Pending: local change
+  Pending --> Syncing: debounce elapsed
+  Idle --> Syncing: poll timer / start-up / Sync now
+  Syncing --> Idle: success
+  Syncing --> Pending: changes arrived during sync
+  Syncing --> Backoff: retryable error
+  Backoff --> Syncing: timer
+  Syncing --> Offline: no network
+  Offline --> Syncing: network back
+  Syncing --> AuthRequired: login expired
+  AuthRequired --> Syncing: re-login
+  Syncing --> Blocked: delete guard / needs re-link
+  Blocked --> Syncing: explicit user action only
+  Idle --> Paused: pause
+  Paused --> Syncing: resume
+```
+
+`Blocked` and `AuthRequired` never leave by themselves. That is how invariants I1, I2 and I4 are enforced structurally rather than by scattered checks.
+
+## 6. Dedicated cloud folder and folder toggles
+
+**Dedicated folder (FR-38).** A pair's remote path is one folder in iCloud Drive, default `CloudFerry`. `cloudferry link` creates it if missing (`Provider.EnsureRoot`). An empty remote path (whole drive) is rejected unless the config sets `allow_drive_root = true`.
+
+**Folder toggles (FR-39).** The top-level folders inside the dedicated folder can be switched on or off per computer:
+
+```
+iCloud Drive/CloudFerry/          ~/CloudFerry/
+  Documents/   [on]      <->        Documents/
+  Photos/      [off]                (not on this computer)
+  Work/        [on]      <->        Work/
+  notes.txt    (root files: on)     notes.txt
+```
+
+Design: each switched-on folder is its own **sync unit** with its own bisync state, plus one unit for files directly in the root.
+
+```mermaid
+flowchart LR
+  PAIR[Pair: ~/CloudFerry ↔ icloud:CloudFerry] --> U0[unit: root files]
+  PAIR --> U1[unit: Documents]
+  PAIR --> U2[unit: Work]
+  PAIR -. off .-> U3[Photos: no unit]
+```
+
+Why units rather than one bisync with a filter file: bisync requires a full re-link (`--resync`) whenever its filters change, and re-links are the riskiest operation we have. With units, switching a folder on is a first link of that folder alone (dry-run, nothing deleted), and switching it off just stops its unit. Other folders are not disturbed. Spike T-0.2.10 confirms this against real rclone before it is built.
+
+Rules:
+- Switching **off** never deletes anything in the cloud. The local copy stays unless the user picks "remove from this computer", which moves it to the trash.
+- Switching **on** runs the safe first-link flow for that folder.
+- A new folder created locally at the top level is switched on automatically (otherwise it would silently not sync). A new folder appearing in the cloud follows the pair's `new_folders` setting (default: on).
+- The daemon owns the selection; the app's toggles call the API. The CLI can do the same (`cloudferry folders`).
+
+## 7. Storage
+
+| What | Where | Format | Why this format |
+|---|---|---|---|
+| Config | `~/.config/cloudferry/config.toml` | TOML | hand-editable, comments |
+| Journal (pending changes) | `~/.local/state/cloudferry/journal/<pair>.jsonl` | append-only JSON lines | simplest thing that survives a crash |
+| Engine state (bisync listings, locks) | `~/.local/state/cloudferry/engine/<pair>/<unit>/` | rclone's own | owned by rclone |
+| Pair state (linked, blocked, paused, selection) | `~/.local/state/cloudferry/state.json` | JSON, atomic rename | tiny, rarely written |
+| History | `~/.local/state/cloudferry/history.db` | SQLite (v0.3) | paging, filter, search for the app |
+| Live progress, per-file status | memory | — | derived; rebuilt on start |
+| Trash | `~/.local/share/cloudferry/trash/<pair>/<run-time>/…` | plain files | restorable with `cp` if all else fails |
+| Socket | `$XDG_RUNTIME_DIR/cloudferry/daemon.sock` | 0600 | same-user only |
+
+Clients never open these files. They ask the daemon.
+
+## 8. Client API (v0.3)
+
+HTTP/JSON over the unix socket, under `/v1`. Full contract will live in `docs/API.md`.
+
+| Area | Endpoints (sketch) |
+|---|---|
+| Status | `GET /status`, `GET /pairs`, `GET /events` (stream: state, progress, conflicts) |
+| Files | `GET /files/status?path=`, `POST /files/status` (batch) |
+| Actions | `POST /sync`, `POST /pause`, `POST /resume` |
+| Folders | `GET /pairs/{id}/folders`, `PUT /pairs/{id}/folders/{name}` (on/off) |
+| Conflicts | `GET /conflicts`, `POST /conflicts/{id}/resolve` |
+| History | `GET /history?type=&q=&before=` |
+| Trash | `GET /trash`, `POST /trash/restore`, `DELETE /trash` |
+| Auth | `GET /auth`, `POST /auth/login` |
+
+## 9. Package layout
+
+```
+cmd/cloudferry/            main, CLI commands
+internal/config/           load, validate, defaults
+internal/watcher/          recursive fsnotify
+internal/journal/          append-only change journal
+internal/syncer/           pair state machine, sync units, scheduling
+internal/status/           per-file state, progress, conflict registry
+internal/history/          SQLite history (v0.3)
+internal/trash/            index, restore, retention
+internal/engine/           Engine interface, result types, fake
+internal/engine/rclonecmd/ rclone subprocess implementation
+internal/provider/         Provider interface, registry
+internal/provider/rclone/  generic rclone-remote provider
+internal/provider/icloud/  iCloud specifics (auth)
+internal/platform/         interfaces
+internal/platform/linux/   systemd, D-Bus notify, libsecret, XDG
+internal/ipc/              API types, server, client
+extensions/nautilus/       cloudferry.py + icons
+app/                       Wails desktop app (v0.5)
+packaging/                 systemd unit, RPM spec, Flatpak manifest
+docs/                      PRD, ARCHITECTURE, TASKS, DECISIONS, CHANGELOG, API, reports/, spikes/
+```
+
+## 10. Safety, by construction
+
+| Invariant (PRD §4.1) | Where it is enforced |
+|---|---|
+| I1 never auto re-link | Only the `link` command path can build a resync request; the syncer's request type has no such field |
+| I2 failure ≠ empty remote | Engine classifies errors; access-check marker file must be found on both sides |
+| I3 local removals go to trash | Every bisync request carries a trash dir; the engine refuses to build a request without one |
+| I4 delete guard | Passed on every run; `Blocked` state leaves only by user action |
+| I5 one sync per pair | Syncer single-flight + cross-process lock file |
+| I6 journal cleared only after success | Entries carry a sequence number; acknowledgement is "up to the sequence at sync start" |
+| I7 no deletes outside own dirs | Trash purge and restore resolve and check paths against their root |
+| I8 conflicts keep both | `--conflict-resolve newer --conflict-loser num`; verified by end-to-end tests |
