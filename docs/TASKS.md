@@ -18,7 +18,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | ID | Task | FRs | Status |
 |---|---|---|---|
 | T-0.1.1 | Repo scaffold: `go.mod`, package dirs, `.gitignore`, Makefile (`build`, `test`, `lint`), README stub | — | done |
-| T-0.1.2 | **Spike:** real rclone 1.75.2 bisync against two local dirs with a private config. Pin down: first-run/resync behaviour, conflict naming, `--max-delete` semantics, `--backup-dir1`, `--check-access` marker, exit codes, JSON log shape, recovery after kill. Output `docs/spikes/bisync.md` | 4, 7–11 | in-progress |
+| T-0.1.2 | **Spike:** real rclone 1.75.2 bisync against two local dirs with a private config. Pin down: first-run/resync behaviour, conflict naming, `--max-delete` semantics, `--backup-dir1`, `--check-access` marker, exit codes, JSON log shape, recovery after kill. Output `docs/spikes/bisync.md` | 4, 7–11 | todo (started 2026-11-11, stopped when the usage limit was reached; restart from scratch with the same brief: isolated rclone wrapper, local dirs only; discard any partial `docs/spikes/` output and the scratch dir) |
 | T-0.1.3 | Config: TOML load, validation, defaults. Directories and mount-point detection are supplied by `platform/linux` (XDG resolution lives there, D-018) | 1 | todo |
 | T-0.1.4 | Journal: append, batched fsync, replay, torn-tail handling, acknowledge-by-sync-start, compaction | 3 | todo |
 | T-0.1.5 | Watcher: recursive fsnotify, new/renamed directories, overflow signal, ignore rules | 2, 12 | todo |
