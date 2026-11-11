@@ -1,0 +1,25 @@
+# CloudFerry example configuration.
+# Copy to ~/.config/cloudferry/config.toml and edit.
+# Keys are case-sensitive and unknown keys are errors, so a typo can never silently fall back to a default.
+
+# Optional daemon-wide settings.
+[daemon]
+rclone_path = "rclone"   # default "rclone"
+rclone_config = ""       # default "": rclone uses its own default config file; else absolute or ~/...
+
+# One [[pair]] table per synced folder.
+[[pair]]
+name = "icloud"            # required, unique: [a-z0-9][a-z0-9_-]{0,31}
+local = "~/CloudFerry"     # required; absolute or ~/...; not a mount point or inside a FUSE/network mount;
+                           # must not contain the rclone config file
+provider = "icloud"        # required; a provider known to CloudFerry
+remote = "icloud"          # required; the rclone remote name, without the colon
+remote_path = "CloudFerry" # default "CloudFerry"; relative, no "." or ".." elements
+allow_drive_root = false   # remote_path = "" (whole drive) needs this to be true
+debounce = "5s"            # default 5s; 1s to 10m
+max_wait = "60s"           # default 60s; at least debounce
+poll_interval = "2m"       # default 2m; at least 30s
+max_delete_percent = 25    # default 25; 1 to 99; larger deletes are blocked
+trash_retention = "30d"    # default 30d; "forever" keeps the local trash; otherwise at least 24h ("d" = days, "m" = minutes)
+ignore = ["*.bak"]         # extra patterns added to the built-in ignore list; one file-name pattern per entry,
+                           # no "/", "{", "}" or "**"
