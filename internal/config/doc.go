@@ -1,0 +1,2 @@
+// Package config loads, validates and applies defaults to the CloudFerry configuration file. It does not resolve operating system directories itself: the platform package supplies the config, state, data and runtime directories, and mount-point detection. It knows nothing about sync logic, cloud providers or the file system watcher; it only turns configuration text into validated values.
+package config

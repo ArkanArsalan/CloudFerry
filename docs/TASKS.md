@@ -17,9 +17,9 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.1.1 | Repo scaffold: `go.mod`, package dirs, `.gitignore`, Makefile (`build`, `test`, `lint`), README stub | — | in-progress |
-| T-0.1.2 | **Spike:** real rclone 1.75.2 bisync against two local dirs with a private config. Pin down: first-run/resync behaviour, conflict naming, `--max-delete` semantics, `--backup-dir1`, `--check-access` marker, exit codes, JSON log shape, recovery after kill. Output `docs/spikes/bisync.md` | 4, 7–11 | todo |
-| T-0.1.3 | Config: TOML load, validation, defaults, XDG paths | 1 | todo |
+| T-0.1.1 | Repo scaffold: `go.mod`, package dirs, `.gitignore`, Makefile (`build`, `test`, `lint`), README stub | — | done |
+| T-0.1.2 | **Spike:** real rclone 1.75.2 bisync against two local dirs with a private config. Pin down: first-run/resync behaviour, conflict naming, `--max-delete` semantics, `--backup-dir1`, `--check-access` marker, exit codes, JSON log shape, recovery after kill. Output `docs/spikes/bisync.md` | 4, 7–11 | in-progress |
+| T-0.1.3 | Config: TOML load, validation, defaults. Directories and mount-point detection are supplied by `platform/linux` (XDG resolution lives there, D-018) | 1 | todo |
 | T-0.1.4 | Journal: append, batched fsync, replay, torn-tail handling, acknowledge-by-sync-start, compaction | 3 | todo |
 | T-0.1.5 | Watcher: recursive fsnotify, new/renamed directories, overflow signal, ignore rules | 2, 12 | todo |
 | T-0.1.6 | rclone runner (`engine/rclonecmd`): build bisync args, run without shell, cancel, classify result from exit code + JSON log; fake rclone binary for tests | 4, 7, 8, 9a | todo |
@@ -30,6 +30,19 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | todo |
 | T-0.1.12 | End-to-end suite: real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | todo |
 | M-0.1 | Milestone report, graphify, stakeholder real-iCloud test on a test folder | | todo |
+
+### Carry-over notes from reviews (include in the brief of the named task)
+
+| From | Carry to | Note |
+|---|---|---|
+| T-0.1.1 review, Later-1 | T-0.1.8 or T-0.1.10, whichever is first | Replace `parseNoArgs` in `cmd/cloudferry/main.go` with a `parseArgs(fs, name, synopsis, args, nargs, stdout, stderr)` helper so commands can define flags; help prints synopsis + flag defaults to stdout. Nested commands (`service …`) get a second dispatcher with the same rules. |
+| T-0.1.1 review, Later-2 (data safety) | T-0.1.8, T-0.1.10 | Go's flag parsing stops at the first positional argument, so `link A B --dry-run` would treat `--dry-run` as an argument. Commands must check the exact argument count and reject any positional argument starting with `-` ("flags must come before arguments"). Add a test for exactly this. |
+| T-0.1.1 review, Later-3 | first new-command task | Merge the four test files in `cmd/cloudferry/` into one (one stream/exit-code table, the exact-stderr table, `TestVersionOverride`); make "no output on either stream" a per-row flag. |
+| T-0.1.1 review, Later-4 | T-0.1.3 (housekeeping) | Add `/cmd/cloudferry/cloudferry` to `.gitignore`. |
+| T-0.1.1 review, Later-6 | T-0.1.10 | For machine-readable output (`status`), a failed write to stdout must give a non-zero exit code. |
+| T-0.1.1 review, #14, #16 | T-0.2.3 | Makefile `cross` target (darwin/windows vet); `*_linux.go` / build tags in `platform/linux`, untagged doc.go, `platform_linux.go` + `platform_other.go` in cmd. |
+| T-0.1.1 review, Later-5c | T-0.2.9 | Reconcile ARCHITECTURE §2 diagram (Syncer → Platform, History) with the §2 table and `syncer/doc.go`. |
+| T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
 
 ## v0.2 Foundation
 

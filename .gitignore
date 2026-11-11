@@ -1,0 +1,28 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+/bin/
+/dist/
+/cloudferry
+
+# Coverage
+/*.out
+/coverage.*
+/cover.out
+
+# Tooling output
+graphify-out/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local Claude Code settings
+.claude/settings.local.json

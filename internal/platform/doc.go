@@ -1,0 +1,2 @@
+// Package platform declares the interfaces for operating system services such as autostart, notifications, secret storage, standard directories and file-manager integration, with one implementation per OS in a subpackage. It must not know about sync logic or cloud providers. Other packages isolate small OS-specific behaviour (signals, file locks) in build-tagged files with a portable fallback.
+package platform

@@ -1,0 +1,2 @@
+// Package linux implements the platform interfaces for Linux using systemd, D-Bus notifications, libsecret and XDG directories. OS services (autostart, notifications, secrets, standard directories, file-manager integration) live here. Other packages that need small OS-specific behaviour (signals, file locks) isolate it in build-tagged files (_unix.go, _windows.go) with a portable fallback. It must not know about sync logic or cloud providers.
+package linux
