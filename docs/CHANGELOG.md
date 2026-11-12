@@ -11,3 +11,4 @@ One line per completed task, newest last.
 - 2026-11-12 T-0.1.2: Bisync spike with reviewed and corrected findings, 32 isolated scripts and evidence. Decisions D-024–D-028. Process change D-029 (one qa-reviewer agent, scoped testing).
 - 2026-11-12 T-0.1.5: Recursive watcher (fsnotify), overflow reporting, ignore rules, no symlink or mount crossing. 1 round; qa-reviewer APPROVE.
 - 2026-11-12 T-0.1.4: Change journal (append-only, group commit, crash-safe replay, mark/ack, compaction, single-writer lock, durable damage record). Approved after fixes.
+- 2026-11-13 T-0.1.6: rclone runner (fixed bisync command, scrubbed environment, per-run trash dir, typed outcomes, filter file with marker). 1 round + small fixes; qa-reviewer APPROVE.
