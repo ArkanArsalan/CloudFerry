@@ -1,0 +1,304 @@
+package watcher
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+// Op is the kind of change an Event reports.
+type Op string
+
+// Event operations.
+const (
+	OpCreate Op = "create"
+	OpWrite  Op = "write"
+	OpRemove Op = "remove"
+	// OpOverflow means events were lost or could not be observed: "unknown
+	// changes". Path is empty.
+	OpOverflow Op = "overflow"
+)
+
+// Event is one observed change.
+type Event struct {
+	Op    Op
+	Path  string // relative to the root, slash-separated
+	IsDir bool   // best effort; false for a removed path whose type is unknown
+	Time  time.Time
+}
+
+const eventBuffer = 1024
+
+// Watcher watches a directory tree recursively.
+type Watcher struct {
+	root    string
+	ignore  []string
+	rootDev uint64
+	events  chan Event
+
+	fsw  *fsnotify.Watcher
+	dirs map[string]bool // relative paths of watched directories (Run goroutine only)
+
+	mu      sync.Mutex
+	skipped []string
+	started bool
+}
+
+// New prepares a watcher for root, which must be an existing directory.
+// Ignore patterns are path.Match patterns for one path element.
+func New(root string, ignore []string) (*Watcher, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("watcher: %s is not a directory", abs)
+	}
+	for _, p := range ignore {
+		if _, err := path.Match(p, ""); err != nil {
+			return nil, fmt.Errorf("watcher: bad ignore pattern %q: %w", p, err)
+		}
+	}
+	dev, _ := deviceOf(fi)
+	return &Watcher{
+		root:    abs,
+		ignore:  append([]string(nil), ignore...),
+		rootDev: dev,
+		events:  make(chan Event, eventBuffer),
+		dirs:    make(map[string]bool),
+	}, nil
+}
+
+// Events returns the event channel; it is closed when Run returns.
+func (w *Watcher) Events() <-chan Event { return w.events }
+
+// Skipped lists directories (relative, slash-separated) that were neither
+// watched nor scanned because they are on a different device than the root.
+func (w *Watcher) Skipped() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.skipped...)
+}
+
+// ignored reports whether any element of rel matches any ignore pattern.
+func (w *Watcher) ignored(rel string) bool {
+	for _, el := range strings.Split(rel, "/") {
+		for _, p := range w.ignore {
+			if ok, _ := path.Match(p, el); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (w *Watcher) abs(rel string) string {
+	if rel == "" {
+		return w.root
+	}
+	return filepath.Join(w.root, filepath.FromSlash(rel))
+}
+
+func (w *Watcher) emit(ctx context.Context, op Op, rel string, isDir bool) bool {
+	ev := Event{Op: op, Path: rel, IsDir: isDir, Time: time.Now()}
+	select {
+	case w.events <- ev:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// Run watches until ctx is done (returns nil) or a fatal error occurs. It
+// may be called once.
+func (w *Watcher) Run(ctx context.Context) error {
+	w.mu.Lock()
+	if w.started {
+		w.mu.Unlock()
+		return errors.New("watcher: Run called twice")
+	}
+	w.started = true
+	w.mu.Unlock()
+	defer close(w.events)
+
+	fsw, err := fsnotify.NewWatcher()
+	if err != nil {
+		return err
+	}
+	defer fsw.Close()
+	w.fsw = fsw
+
+	if err := w.scan(ctx, "", true); err != nil {
+		return err
+	}
+	return w.loop(ctx, fsw.Events, fsw.Errors)
+}
+
+// loop pumps fsnotify events until ctx is done or a fatal condition occurs.
+func (w *Watcher) loop(ctx context.Context, evs <-chan fsnotify.Event, errs <-chan error) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case ev, ok := <-evs:
+			if !ok {
+				w.emit(ctx, OpOverflow, "", false)
+				return errors.New("watcher: fsnotify event channel closed")
+			}
+			if err := w.handleEvent(ctx, ev); err != nil {
+				return err
+			}
+		case err, ok := <-errs:
+			if !ok {
+				w.emit(ctx, OpOverflow, "", false)
+				return errors.New("watcher: fsnotify error channel closed")
+			}
+			w.handleError(ctx, err)
+		}
+	}
+}
+
+// handleError reports any fsnotify error, including queue overflow, as
+// "unknown changes". Nothing is dropped silently.
+func (w *Watcher) handleError(ctx context.Context, _ error) {
+	w.emit(ctx, OpOverflow, "", false)
+}
+
+func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
+	rel, err := filepath.Rel(w.root, ev.Name)
+	if err != nil {
+		w.emit(ctx, OpOverflow, "", false)
+		return nil
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." {
+		if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+			w.emit(ctx, OpOverflow, "", false)
+			return fmt.Errorf("watcher: root %s was removed or renamed", w.root)
+		}
+		return nil
+	}
+	if w.ignored(rel) {
+		return nil
+	}
+	switch {
+	case ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename):
+		wasDir := w.dropTree(rel)
+		w.emit(ctx, OpRemove, rel, wasDir)
+	case ev.Has(fsnotify.Create):
+		fi, err := os.Lstat(ev.Name)
+		if err != nil { // already gone; the remove event follows or came first
+			w.emit(ctx, OpCreate, rel, false)
+			return nil
+		}
+		if !fi.IsDir() {
+			w.emit(ctx, OpCreate, rel, false)
+			return nil
+		}
+		if !w.sameDevice(fi) {
+			w.skip(rel)
+			return nil
+		}
+		if !w.emit(ctx, OpCreate, rel, true) {
+			return nil
+		}
+		return w.scan(ctx, rel, false)
+	case ev.Has(fsnotify.Write):
+		w.emit(ctx, OpWrite, rel, false)
+	}
+	return nil
+}
+
+func (w *Watcher) sameDevice(fi os.FileInfo) bool {
+	d, ok := deviceOf(fi)
+	return !ok || d == w.rootDev
+}
+
+func (w *Watcher) skip(rel string) {
+	w.mu.Lock()
+	w.skipped = append(w.skipped, rel)
+	w.mu.Unlock()
+}
+
+// scan adds a watch for the directory rel and then walks it, adding watches
+// for every subdirectory. Unless initial, everything found is reported as
+// created: the watch is added before the listing so nothing created in
+// between is missed. Failure to add a watch is fatal only during the
+// initial walk; afterwards it is reported as overflow.
+func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err := w.fsw.Add(w.abs(rel)); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // vanished
+		}
+		return w.scanFailed(ctx, initial, fmt.Errorf("watch %s: %w", w.abs(rel), err))
+	}
+	w.dirs[rel] = true
+	entries, err := os.ReadDir(w.abs(rel))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return w.scanFailed(ctx, initial, fmt.Errorf("read %s: %w", w.abs(rel), err))
+	}
+	for _, e := range entries {
+		child := path.Join(rel, e.Name())
+		if w.ignored(child) {
+			continue
+		}
+		if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() {
+			if !initial && !w.emit(ctx, OpCreate, child, false) {
+				return nil
+			}
+			continue
+		}
+		if fi, err := e.Info(); err == nil && !w.sameDevice(fi) {
+			w.skip(child)
+			continue
+		}
+		if !initial && !w.emit(ctx, OpCreate, child, true) {
+			return nil
+		}
+		if err := w.scan(ctx, child, initial); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *Watcher) scanFailed(ctx context.Context, initial bool, err error) error {
+	if initial {
+		return err
+	}
+	w.emit(ctx, OpOverflow, "", false)
+	return nil
+}
+
+// dropTree forgets rel and every watched directory below it, removing their
+// watches, and reports whether rel was a watched directory.
+func (w *Watcher) dropTree(rel string) bool {
+	wasDir := w.dirs[rel]
+	prefix := rel + "/"
+	for d := range w.dirs {
+		if d == rel || strings.HasPrefix(d, prefix) {
+			_ = w.fsw.Remove(w.abs(d)) // may already be gone with the directory
+			delete(w.dirs, d)
+		}
+	}
+	return wasDir
+}

@@ -142,7 +142,7 @@ type Config struct {
 func DefaultIgnore() []string {
 	return []string{
 		".~lock.*", "~$*", "*.swp", "*.swx", "*~", ".goutputstream-*",
-		"*.part", "*.crdownload", "*.tmp", ".DS_Store", ".Trash-*", ".cloudferry-*",
+		"*.part", "*.partial", "*.crdownload", "*.tmp", ".DS_Store", ".Trash-*", ".cloudferry-*",
 	}
 }
 
