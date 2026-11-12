@@ -1,0 +1,6 @@
+# source: reviewer (x1 X10), re-run by developer (r3.sh R3c). Linked pair; local dir "dir" (contains n.txt) replaced by a file "dir"
+error | partial file rename failed: can't move object - incompatible remotes | obj=dir.a1de7c49.partial     (x4, once per retry)
+error | not deleting files as there were IO errors
+error | Bisync critical error: can't move object - incompatible remotes
+error | Bisync aborted. Must run --resync to recover.
+[exit 7]     remote still has dir/n.txt, local has the file "dir"; nothing deleted

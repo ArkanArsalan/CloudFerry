@@ -1,0 +1,4 @@
+# source: reviewer (x5 X12b), re-run by developer (r4.sh R4c, r6.sh R6b). Linked without --one-file-system
+plain run: Bisync successful, exit 0
+same run + --one-file-system: "Bisync critical error: cannot find prior Path1 or Path2 listings"  [exit 7]
+(state file names contain the backend-flag hash; the pair looks unlinked. Backend flags must be fixed before the first link.)

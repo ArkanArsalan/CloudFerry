@@ -2,7 +2,7 @@
 
 **Current gate: PRD approved 2026-11-11 (D-014). Phase 2 build loop is running on milestone v0.1.** Next gate: milestone report M-0.1, then wait for stakeholder approval.
 
-Status values: `todo` / `in-progress` / `done`. Each task is at most about half a day. Each task goes through developer → QA → review → commit → Task report (`docs/reports/<task-id>.md`). Spikes produce a note in `docs/spikes/` and go through review only.
+Status values: `todo` / `in-progress` / `done`. Each task is at most about half a day. Each task goes through developer → qa-reviewer (one agent, scoped tests, D-029) → commit → Task report (`docs/reports/<task-id>.md`). Spikes produce a note in `docs/spikes/` and are checked by the Planner.
 
 ## Phase 0–1: Setup and PRD
 
@@ -18,7 +18,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | ID | Task | FRs | Status |
 |---|---|---|---|
 | T-0.1.1 | Repo scaffold: `go.mod`, package dirs, `.gitignore`, Makefile (`build`, `test`, `lint`), README stub | — | done |
-| T-0.1.2 | **Spike:** real rclone 1.75.2 bisync against two local dirs with a private config. Pin down: first-run/resync behaviour, conflict naming, `--max-delete` semantics, `--backup-dir1`, `--check-access` marker, exit codes, JSON log shape, recovery after kill. Output `docs/spikes/bisync.md` | 4, 7–11 | in-progress |
+| T-0.1.2 | **Spike:** real rclone 1.75.2 bisync against two local dirs with a private config. Pin down: first-run/resync behaviour, conflict naming, `--max-delete` semantics, `--backup-dir1`, `--check-access` marker, exit codes, JSON log shape, recovery after kill. Output `docs/spikes/bisync.md` | 4, 7–11 | done |
 | T-0.1.3 | Config: TOML load, validation, defaults. Directories and mount-point detection are supplied by `platform/linux` (XDG resolution lives there, D-018) | 1 | done |
 | T-0.1.4 | Journal: append, batched fsync, replay, torn-tail handling, acknowledge-by-sync-start, compaction | 3 | in-progress |
 | T-0.1.5 | Watcher: recursive fsnotify, new/renamed directories, overflow signal, ignore rules | 2, 12 | todo |
@@ -46,6 +46,17 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.3 re-review b2–b5 | T-0.1.8 | Mount check hardening: with stacked mounts at one point, reject if ANY entry there is a rejected filesystem (do not rely on table order); decide fail-closed when no mount contains the path; keep "resolve path before reading mountinfo" (automount) with a comment and test; `link` warns for tmpfs/ramfs; mount-point error suggests "use a folder inside it, e.g. <mp>/Sync". |
 | T-0.1.3 re-review b6 | T-0.1.10 | `CheckLocal` compares against `cfg.Pairs[].Local` as given: the runtime re-check must pass a cfg whose Local paths are symlink-resolved too. |
 | T-0.1.3 re-review b8 | next task touching config | Merge the six test files in `internal/config` into one or two; remove the `pathMatch` → `pathMatchImpl` indirection; turn log-only checks into assertions or delete them. |
+| T-0.1.2 spike + review | T-0.1.5 | Add `*.partial` to the built-in ignore list (config). Watcher never follows symlinks and never crosses mount points. |
+| T-0.1.2 spike + review | T-0.1.6 | Implement D-024 exactly: fixed argument list with a golden test; scrubbed environment (no inherited `RCLONE_*`); forbidden-flag test; outcome classification from log text + exit code (table in `docs/spikes/bisync.md` §3); log parser tolerates non-JSON lines, strips ANSI codes, has no 64 KiB line limit, and always drains stderr; trash run dir via exclusive mkdir, symlink-resolved, no overlap with local; `--workdir` kept short (state file names contain both paths: reject at link if too long); per-run mount scan blocks the pair if any mount is inside local; classify trash-disk-full, file-changed-during-transfer, dir-replaced-by-file; skipped symlinks/special files surfaced. |
+| T-0.1.2 spike + review | T-0.1.8 | Implement D-025 (check + rename + resync path2 + one retry with a new trash dir; marker copied with mtime preserved; `--download` when no common hash; rename target free on both sides; `rclone check` output parsed, any other ERROR aborts). Re-link shows files that will come back. Never recreate a missing marker automatically. User-confirmed one-time `--force` run for a delete-guard trip (D-027). |
+| T-0.1.2 spike + review | T-0.1.9 | Implement D-026 (listing restore, version-gated, max 3, with an end-to-end test of partly-done runs: overwrite, delete, conflict rename, then repair) and lock hygiene per D-024(6). Shutdown per D-028. |
+| T-0.1.2 spike + review | T-0.1.11 | systemd unit `TimeoutStopSec=45`. |
+| T-0.1.2 review B3, B4, B6 | M-0.1 stakeholder test on a real iCloud **test** folder | Does iCloud give hashes to `rclone check`? Modtime precision (link a folder with files copied from iCloud). Is a same-size different-content file detected? Behaviour when the remote listing is partial. |
+| T-0.1.4 review b1 | T-0.1.5 | Watcher and journal: append EVERY event (never skip because an identical entry is pending; coalescing keeps I6 safe). Do not call `Append` from the fsnotify read loop: drain into a channel and append from another goroutine (each Append waits for an fsync, about 1–10 ms on a real disk). On `ErrPathEncoding` (file name not valid UTF-8) append an `OpOverflow` entry instead. |
+| T-0.1.4 review b2 | T-0.1.7 | Syncer and journal: take `m := Mark()` before starting rclone; `Ack(m)` only after success, with that same `m`; never re-read Mark at the end; no Ack on failure; an `OpOverflow` entry pending means a full sync; pending entries can disappear without an Ack (coalescing), so key any status on path, never on seq. |
+| T-0.1.4 review b3 | T-0.1.9 | A journal in the failed state stays failed for that handle: surface it as a pair error and recover by Close + Open. Document recovery from `ErrSeqExhausted` (delete the journal file, full sync). |
+| T-0.1.4 review b5 | T-0.3.4 (per-file status), T-0.2.7 | Do not call `Pending()` per status query (it copies every entry). Add `IsPending(path)` or a path-set snapshot, and `Snapshot() (mark, pending)` read atomically. |
+| T-0.1.4 review b6 | T-0.2.3 (Windows port) | Journal on Windows: no lock (needs `LockFileEx`), compaction's rename over an open file fails (close first or `ReplaceFile`), directory fsync is a no-op. |
 | T-0.1.3 review C5 | T-0.2.5 | Trash purge uses only `Pair.TrashExpired`; test that "forever" never purges and nothing outside the trash dir is touched. |
 | T-0.1.3 review | T-0.2.3 (macOS/Windows ports) | Local path overlap is case-sensitive (right for Linux; APFS and NTFS are not). Windows drive roots are not caught by the root check. NFC/NFD forms of a remote name are not detected as equal. |
 | T-0.1.1 review, Later-3 | first new-command task | Merge the four test files in `cmd/cloudferry/` into one (one stream/exit-code table, the exact-stderr table, `TestVersionOverride`); make "no output on either stream" a per-row flag. |

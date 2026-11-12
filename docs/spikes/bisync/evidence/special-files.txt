@@ -1,0 +1,5 @@
+# source: reviewer (x3 X11), re-run by developer (r3.sh R3f). FIFO and symlinks in the local folder
+notice | Can't follow symlink without -L/--copy-links | obj=rl
+notice | Can't follow symlink without -L/--copy-links | obj=etclink     (symlink to a directory)
+notice | Can't transfer non file/directory | obj=pipe                    (FIFO)
+STATS transfers=0 errors=0   [exit 0]    none of the three appears on the cloud side

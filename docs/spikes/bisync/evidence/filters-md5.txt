@@ -1,0 +1,4 @@
+# source: reviewer (x1 X9), re-run by developer (r3.sh R3e). Linked with --filters-file F; then F.md5 (next to F) deleted
+INFO  : Using filters file F
+ERROR : Bisync critical error: filters file md5 hash not found (must run --resync): F
+ERROR : Bisync aborted. Must run --resync to recover.      [exit 7]

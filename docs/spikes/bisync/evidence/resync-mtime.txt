@@ -1,0 +1,8 @@
+# source: reviewer (x3 X14, x6 X21), re-run by developer (r4.sh R4a/R4b). identical content on both sides, Path2 mtime = Path1 + d
+## --resync
+d=0.0005 0.001 0.0015 0.002 0.5 0.999 : ERROR Modtime not equal in listing. Path1: ...40 UTC, Path2: ...40.0005 UTC   (6 of 6)
+error | Bisync critical error: path1 and path2 are out of sync, run --resync to recover   [exit 7]
+d=1.0 and 1.5: no error
+after the failed run all mtimes were equal (the failed resync equalised them); a second --resync: exit 0
+## normal run on a linked pair, identical new content, d = 0.0005 / 0.5 / 2 s
+info | Files are equal but will copy anyway to update modtime (will not rename)   [exit 0], next run: no changes

@@ -1,0 +1,4 @@
+# source: reviewer (x1 X8), re-run by developer (r3.sh R3d). --backup-dir1 is a symlink that points to <local>/.t
+info | victim.txt: Moved into backup dir          [no overlap error: the check compares path text]
+local/.t/victim.txt now exists (inside the local folder)
+next normal run: ".t/victim.txt: Copied (new)"    the trashed file is uploaded to the cloud as ordinary content

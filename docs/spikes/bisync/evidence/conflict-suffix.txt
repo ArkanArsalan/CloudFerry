@@ -1,0 +1,9 @@
+# source: reviewer (x3 X5b), re-run by developer (r2.sh R2a). --suffix-keep-extension, conflict-loser num
+Moved (server-side) to: .conflict1.hidden        obj=.hidden
+Moved (server-side) to: archive.conflict1.tar.gz obj=archive.tar.gz
+Moved (server-side) to: dir/n.conflict1.txt      obj=dir/n.txt
+Moved (server-side) to: noext.conflict1          obj=noext
+Moved (server-side) to: report.conflict1.txt     obj=report.txt     # equal mtimes: tie
+Moved (server-side) to: report.conflict2.txt     obj=report.txt
+files afterwards: archive.conflict1.tar.gz archive.tar.gz .conflict1.hidden dir/n.conflict1.txt dir/n.txt .hidden noext noext.conflict1 report.conflict1.txt report.conflict2.txt
+(tie case: report.txt itself is gone; both versions are report.conflict1.txt / report.conflict2.txt)

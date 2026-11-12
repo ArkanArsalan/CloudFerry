@@ -1,0 +1,4 @@
+# source: reviewer (x7), re-run by developer (r4.sh R4d). --resync with Path1+Path2 strings of N combined characters
+combined 240: exit 0
+combined 270: ERROR ... file name too long     --resync exit 1   (a normal run exits 7)
+combined 290: same, exit 1

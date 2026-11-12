@@ -1,0 +1,16 @@
+# source: reviewer (x2 X13, inside unshare -rm), re-run by developer (r5.sh). --backup-dir1 on a different filesystem (tmpfs)
+## local file deleted by the cloud side (victim.txt) and local file overwritten (edit.txt)
+info | Copied (new) | obj=edit.txt           # old local content copied into the trash
+info | Deleted | obj=edit.txt
+info | Copied (new) | obj=edit.txt           # new content from the cloud
+info | Copied (new) | obj=victim.txt         # copy into the trash
+info | Deleted | obj=victim.txt              # then delete: NOTE a bare "Deleted" does not tell which side
+info | Moved into backup dir | obj=victim.txt
+STATS deletes=3 transfers=3   [exit 0]    trash: victim.txt ("victim"), edit.txt ("e")
+## trash filesystem full (tmpfs size=4k), 100 kB file deleted on the cloud side
+error | Failed to copy: preallocate: file too big for remaining disk space | obj=bigvictim.bin
+error | Not deleting source as copy failed: preallocate: file too big for remaining disk space
+error | Couldn't move into backup dir: preallocate: file too big for remaining disk space
+error | Bisync critical error: failed to delete 1 files
+error | Bisync aborted. Must run --resync to recover.     [exit 7]    local file bigvictim.bin kept
+(developer re-run: with room again, the next run was exit 0 and copied bigvictim.bin back to the cloud)

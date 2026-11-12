@@ -144,7 +144,7 @@ These hold in every milestone. The code reviewer checks each change against them
 
 ### 4.3 Reliability
 - Retry with backoff; resume after reboot via systemd unit + journal + engine recovery.
-- Daemon shutdown is clean within 10 s; a running rclone is signalled and waited for.
+- Daemon shutdown is clean within 45 s; a running rclone is signalled and waited for up to 35 s (it needs about 31 s to stop gracefully), then killed (D-028).
 - Logs to stderr/journald, structured (`log/slog`), with a `--verbose` level that includes engine output.
 
 ### 4.4 Security
@@ -242,17 +242,21 @@ flowchart LR
 
 ### 5.2 Baseline engine invocation
 
-To be confirmed flag by flag in spike T-0.1.2 against rclone 1.75.2 with a local-directory remote:
+Confirmed by spike T-0.1.2 on rclone 1.75.2 (`docs/spikes/bisync.md`); the full rules are decisions D-024 to D-028:
 
 ```
 rclone bisync <local> <remote>:<path>
   --conflict-resolve newer --conflict-loser num --conflict-suffix conflict
-  --max-delete <percent> --check-access --check-filename <marker>
-  --backup-dir1 <trash>/<pair>/<run-time>
-  --resilient --recover --max-lock 15m
-  --create-empty-src-dirs --filters-file <rules>
-  --use-json-log -v
+  --suffix-keep-extension
+  --max-delete <1..99> --check-access --check-filename .cloudferry-marker
+  --backup-dir1 <data>/trash/<pair>/<run-id>
+  --resilient --recover
+  --create-empty-src-dirs --compare size,modtime
+  --filters-file <rules> --workdir <state>/engine/<pair>/<unit>
+  --use-json-log -v --stats 1s
 ```
+
+rclone runs with a scrubbed environment (no inherited `RCLONE_*`). Outcomes are classified from log text plus exit code, because exit codes alone are ambiguous.
 
 ### 5.3 Package layout
 

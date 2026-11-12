@@ -1,0 +1,22 @@
+# source: reviewer (x1/x3/x4), re-checked by developer with r1.sh. Delete guard (--max-delete 25 unless noted)
+## 4 dirs x 5 files + marker (21 files) + 4 dirs; delete dir a (5 files) and b/f1 = 6 files, --create-empty-src-dirs
+error | too many deletes (>25%, 7 of 25) on Path1 "local/". Run with --force if desired. | obj=Safety abort
+[exit 1]
+## same tree without --create-empty-src-dirs
+ERROR : Safety abort: too many deletes (>25%, 6 of 21) on Path1 "local/". Run with --force if desired.
+[exit 1]
+## 3 files + marker = 4 entries; 1 deleted = 25 %: not strictly greater, runs
+info | Deleted | obj=f1
+info | STATS bytes=0 checks=8 deletes=1 errors=0 transfers=0
+[exit 0]
+## --max-delete 100, all 20 files deleted (marker stays)
+info | STATS bytes=0 checks=42 deletes=20 errors=0 transfers=0
+[exit 0]    # files: local=1 remote=1
+## local emptied except the marker, --max-delete 25 (bisync itself does not refuse; the guard does)
+notice | Failed to bisync: too many deletes
+[exit 1]    # 20 of 21
+## environment variables, 10 of 21 deleted
+RCLONE_FORCE=true + --max-delete 25 on the command line: "Deleted: 10 (files)"  [exit 0]  (guard off)   (reviewer; re-run by developer: same)
+RCLONE_MAX_DELETE=100 + --max-delete 25 on the command line: Safety abort (>25%, 10 of 21), exit 1      (developer re-run: command line wins)
+RCLONE_MAX_DELETE=100, NO --max-delete flag, 15 of 21 deleted (71 %): "Deleted: 15 (files)" exit 0; same run without the variable: Safety abort (>50%, 15 of 21), exit 1  (developer, r1.sh)
+NOTE: the reviewer's RCLONE_MAX_DELETE run had no command-line flag and only 10 of 21 (47.6 %, under the default 50 %), so it did not show the variable switching the guard off.

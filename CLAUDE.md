@@ -9,8 +9,7 @@ Binary: `cloudferry`. Module: `github.com/bezon/cloudferry`. GitHub: https://git
 ## Roles
 - **Planner (main session):** writes PRD and task plan, briefs subagents, checks their output, reports to the stakeholder. Does not write production code.
 - **go-developer** (subagent, Sonnet): implements tasks.
-- **qa-tester** (subagent, Sonnet): writes and runs tests, tries to break the task. Test files only.
-- **code-reviewer** (subagent, Opus): read-only review for data safety, correctness, architecture.
+- **qa-reviewer** (subagent, Sonnet): tests and reviews each task in ONE pass. Test files only. Replaces the separate qa-tester and code-reviewer (Bezon, 2026-11-12: one agent, to save tokens). The old two agent files remain but are not used unless Bezon asks.
 - **Bezon (stakeholder):** approves the PRD and each milestone, decides product questions, does real-iCloud testing.
 
 ## Communication rules
@@ -29,11 +28,17 @@ Binary: `cloudferry`. Module: `github.com/bezon/cloudferry`. GitHub: https://git
 For each task in `docs/TASKS.md`, in order:
 1. Mark it in-progress.
 2. Brief **go-developer**: task ID, FR IDs, files involved, acceptance criteria.
-3. Brief **qa-tester** with the developer report and the same acceptance criteria.
-4. Brief **code-reviewer** with the developer and QA reports.
-5. On QA bugs or CHANGES REQUIRED: back to go-developer, then re-run QA and review. Max 3 rounds, then stop and ask Bezon.
-6. On QA pass + APPROVE: mark done, one git commit with a clear message, post the Task report.
-7. End of each milestone: run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for approval.
+3. Brief **qa-reviewer** (one agent) with the developer report and the same acceptance criteria.
+4. On CHANGES REQUIRED: back to go-developer, then one re-check by qa-reviewer limited to the fixes. Max 3 rounds, then stop and ask Bezon.
+5. On APPROVE: mark done, one git commit with a clear message, post the Task report.
+
+**Keep token use low (Bezon, 2026-11-12).** Do not test everything. Briefs must be short and scoped:
+- Tests cover the acceptance criteria and the data-safety paths (PRD §4.1). No fuzzing, stress loops or exhaustive edge-case tables unless the task is the rclone runner, the syncer, the first link, or trash/delete logic, and even there keep it targeted.
+- Small fixes after an APPROVE-with-conditions are verified by the Planner running the tests, not by another agent round.
+- Minor findings go to the carry-over notes in docs/TASKS.md instead of another round.
+- Spikes: the Planner checks them; no separate review round.
+- Keep Task reports short: what changed, key code for sync/delete/conflict/auth only, verdict, decisions, what needs Bezon.
+6. End of each milestone: run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for approval.
 
 Once there is code, use `graphify-out/GRAPH_REPORT.md` and `graph.json` to understand the codebase instead of re-reading every file.
 

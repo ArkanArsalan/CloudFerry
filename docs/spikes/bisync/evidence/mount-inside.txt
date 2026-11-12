@@ -1,0 +1,9 @@
+# source: reviewer (x2 X12a-c, inside unshare -rm), re-run by developer (r6.sh). tmpfs mounted on <local>/inner with m1..m3.txt; 20 other files + marker
+## linked WITHOUT --one-file-system; mount then disappears (inner is an empty dir), normal run with the guard on (3 of 24)
+info | - Path1    File was deleted          - inner/m1.txt   (m2, m3)
+info | Deleted | obj=inner/m1.txt   (m2, m3)    STATS deletes=3   [exit 0]    remote inner/ is empty afterwards
+## linked without it, normal run WITH --one-file-system
+error | Bisync critical error: cannot find prior Path1 or Path2 listings   [exit 7]   (state names change with backend flags)
+## linked WITH --one-file-system; cloud gets inner/r.txt
+run 1: "File is new - inner/r.txt", "Copied (new) inner/r.txt"   local inner (the mount): m1.txt m2.txt m3.txt r.txt
+run 2: "File was deleted - inner/r.txt", "Deleted inner/r.txt"   [exit 0]   remote inner/ is gone

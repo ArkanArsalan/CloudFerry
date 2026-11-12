@@ -1,0 +1,9 @@
+# source: developer (r7.sh), local to local only. Recommended flags of D-024 (RECFLAGS) plus --filters-file
+## pair linked WITHOUT --compare, then a run with --compare size,modtime
+info | Copied (new) | obj=b.txt      [exit 0]     no resync demanded (local filesystems offer hashes; real iCloud not tested)
+## pair linked with --resync --resync-mode path2 --compare size,modtime --backup-dir1 <trash>; normal runs
+no change: exit 0; new local + new remote file: both Copied (new), exit 0
+conflict, local newer: Moved (server-side) to: a.conflict1.txt ; local and remote both have a.conflict1.txt and a.txt, exit 0
+## same size, different content, same mtime, file NEW on both sides
+error | md5 differ | obj=s.txt  (conflict check; local filesystems have hashes)
+Moved (server-side) to: s.conflict1.txt and s.conflict2.txt   [exit 0]   (tie: the original name disappears)
