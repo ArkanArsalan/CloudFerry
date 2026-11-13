@@ -231,6 +231,8 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}()
 		go func() { defer wg.Done(); _ = d.s.Run(ctx) }()
 	}
+	wg.Add(1)
+	go func() { defer wg.Done(); purgeTrashes(ctx, a, ds, log) }()
 	log.Info("CloudFerry is running", "pairs", len(ds))
 
 	// SIGUSR1 = "sync now" on all pairs; a ticker keeps the state files fresh.
