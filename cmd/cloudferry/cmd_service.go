@@ -1,0 +1,106 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// serviceOps is the platform's background-service control (FR-15).
+type serviceOps interface {
+	Install(binary string) error
+	Uninstall() error
+	Status() (string, error)
+}
+
+// newService is replaced in tests; the platform files set it.
+var newService func() (serviceOps, error)
+
+const serviceUsageText = `Usage: cloudferry service <install|uninstall|status>
+
+  install     write and start the systemd user service "cloudferry.service"
+  uninstall   stop and remove it
+  status      show whether it is enabled and running
+
+Logs: journalctl --user -u cloudferry -f
+`
+
+func cmdService(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, serviceUsageText)
+		return 2
+	}
+	switch args[0] {
+	case "-h", "-help", "--help", "help":
+		fmt.Fprint(stdout, serviceUsageText)
+		return 0
+	case "install", "uninstall", "status":
+		name := args[0]
+		if code, done := parseNoArgs("service "+name, args[1:], stdout, stderr); done {
+			return code
+		}
+		svc, err := newService()
+		if err != nil {
+			fmt.Fprintf(stderr, "cloudferry service %s: %v\n", name, err)
+			return 1
+		}
+		return map[string]func(serviceOps, io.Writer, io.Writer) int{
+			"install": serviceInstall, "uninstall": serviceUninstall, "status": serviceStatus,
+		}[name](svc, stdout, stderr)
+	}
+	fmt.Fprintf(stderr, "cloudferry service: unknown command %q\n\n%s", args[0], serviceUsageText)
+	return 2
+}
+
+func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
+	// The unit runs plain "cloudferry run", so it uses the default config.
+	s, code := loadSetup("service install", "", stderr)
+	if s == nil {
+		return code
+	}
+	linked := false
+	for _, p := range s.cfg.Pairs {
+		if st, err := readState(s.paths(p.Name).State); err == nil && st.Linked {
+			linked = true
+		}
+	}
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry service install: cannot find this program's path: %v\n", err)
+		return 1
+	}
+	if err := svc.Install(exe); err != nil {
+		fmt.Fprintf(stderr, "cloudferry service install: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "CloudFerry now runs as the systemd user service cloudferry.service (%s run).\n", exe)
+	fmt.Fprintln(stdout, "It starts at login and restarts if it fails.")
+	if !linked {
+		fmt.Fprintln(stdout, "Warning: no pair is linked yet, so nothing is synced. Run \"cloudferry link <pair>\", then \"systemctl --user restart cloudferry\".")
+	}
+	fmt.Fprintln(stdout, "See the logs with: journalctl --user -u cloudferry -f")
+	return 0
+}
+
+func serviceUninstall(svc serviceOps, stdout, stderr io.Writer) int {
+	if err := svc.Uninstall(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry service uninstall: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "The CloudFerry service is stopped and removed. Your files and config are untouched.")
+	return 0
+}
+
+func serviceStatus(svc serviceOps, stdout, stderr io.Writer) int {
+	out, err := svc.Status()
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry service status: %v\n", err)
+		return 1
+	}
+	fmt.Fprint(stdout, out)
+	return 0
+}

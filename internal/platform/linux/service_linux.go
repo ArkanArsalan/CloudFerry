@@ -1,0 +1,216 @@
+package linux
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// ServiceName is the only systemd unit CloudFerry ever touches.
+const ServiceName = "cloudferry.service"
+
+// unitMarker starts the first line of a unit file written by CloudFerry. A
+// unit file without it is never replaced or removed.
+const unitMarker = "# Managed by CloudFerry"
+
+// Service manages the systemd user unit cloudferry.service (FR-15).
+type Service struct {
+	UnitDir   string                               // directory holding the unit file
+	Systemctl func(args ...string) ([]byte, error) // nil: run "systemctl --user <args>"
+}
+
+// UserUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config/systemd/user).
+func UserUnitDir(getenv func(string) string) (string, error) {
+	if v := getenv("XDG_CONFIG_HOME"); filepath.IsAbs(v) {
+		return filepath.Join(v, "systemd", "user"), nil
+	}
+	home := getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		return "", errors.New("HOME is not set to an absolute path")
+	}
+	return filepath.Join(filepath.Clean(home), ".config", "systemd", "user"), nil
+}
+
+// NewService returns a Service for the current user.
+func NewService(getenv func(string) string) (*Service, error) {
+	dir, err := UserUnitDir(getenv)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{UnitDir: dir}, nil
+}
+
+func (s *Service) systemctl(args ...string) ([]byte, error) {
+	if s.Systemctl != nil {
+		return s.Systemctl(args...)
+	}
+	return exec.Command("systemctl", append([]string{"--user"}, args...)...).CombinedOutput()
+}
+
+func (s *Service) unitPath() string { return filepath.Join(s.UnitDir, ServiceName) }
+
+// quoteExec quotes a program path for ExecStart when it needs it: "%" and
+// "$" are doubled, and a path with spaces or quotes is put in double quotes.
+func quoteExec(p string) string {
+	p = strings.NewReplacer("%", "%%", "$", "$$").Replace(p)
+	if !strings.ContainsAny(p, " \t\"'\\") {
+		return p
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(p) + `"`
+}
+
+// UnitText is the content of the unit file for the given binary.
+func (s *Service) UnitText(binary string) string {
+	return unitMarker + `. Changes are overwritten by "cloudferry service install".
+[Unit]
+Description=CloudFerry two-way cloud sync
+Documentation=https://github.com/ArkanArsalan/CloudFerry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=` + quoteExec(binary) + ` run
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=45
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
+`
+}
+
+// managed reports whether the file at path exists and carries the marker.
+// A missing file is (false, nil).
+func managed(path string) (exists, marked bool, err error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return true, bytes.HasPrefix(b, []byte(unitMarker)), nil
+}
+
+// Install writes the unit for binary, then enables and starts it. binary must
+// be an absolute path to an existing executable.
+func (s *Service) Install(binary string) error {
+	if !filepath.IsAbs(binary) {
+		return fmt.Errorf("the program path %q is not absolute", binary)
+	}
+	if strings.ContainsAny(binary, "\n\r\x00") {
+		return errors.New("the program path contains a control character")
+	}
+	real, err := filepath.EvalSymlinks(binary)
+	if err != nil {
+		return fmt.Errorf("cannot find the program %s: %w", binary, err)
+	}
+	fi, err := os.Stat(real)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
+		return fmt.Errorf("%s is not an executable file", real)
+	}
+	path := s.unitPath()
+	exists, marked, err := managed(path)
+	if err != nil {
+		return fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	if exists && !marked {
+		return fmt.Errorf("%s already exists and was not written by CloudFerry; not touching it", path)
+	}
+	if err := os.MkdirAll(s.UnitDir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(s.UnitDir, ".cloudferry.service.*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if _, err := tmp.WriteString(s.UnitText(real)); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", ServiceName}} {
+		if out, err := s.systemctl(args...); err != nil {
+			return fmt.Errorf("systemctl --user %s failed: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+// Uninstall stops and disables the unit and removes its file. A unit file
+// without the marker is left alone, and then nothing at all is done.
+func (s *Service) Uninstall() error {
+	path := s.unitPath()
+	exists, marked, err := managed(path)
+	if err != nil {
+		return fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	if exists && !marked {
+		return fmt.Errorf("%s was not written by CloudFerry; not touching it", path)
+	}
+	out, err := s.systemctl("disable", "--now", ServiceName)
+	if err != nil {
+		low := strings.ToLower(string(out))
+		if !strings.Contains(low, "not loaded") && !strings.Contains(low, "does not exist") && !strings.Contains(low, "no such file") {
+			return fmt.Errorf("systemctl --user disable --now %s failed: %v: %s", ServiceName, err, strings.TrimSpace(string(out)))
+		}
+	}
+	if exists {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if out, err := s.systemctl("daemon-reload"); err != nil {
+		return fmt.Errorf("systemctl --user daemon-reload failed: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// Status summarises the unit in a few lines.
+func (s *Service) Status() (string, error) {
+	// is-enabled and is-active exit non-zero for "disabled"/"inactive"; their
+	// output is still the answer.
+	word := func(verb string) string {
+		out, _ := s.systemctl(verb, ServiceName)
+		if w := strings.TrimSpace(string(out)); w != "" {
+			return strings.SplitN(w, "\n", 2)[0]
+		}
+		return "unknown"
+	}
+	enabled, active := word("is-enabled"), word("is-active")
+	res := fmt.Sprintf("enabled: %s\nactive:  %s\n", enabled, active)
+	out, err := s.systemctl("show", "-p", "MainPID,ActiveEnterTimestamp", ServiceName)
+	if err != nil {
+		return res, nil // the two words above are enough
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+		switch {
+		case ok && k == "MainPID" && v != "" && v != "0":
+			res += "main PID: " + v + "\n"
+		case ok && k == "ActiveEnterTimestamp" && v != "":
+			res += "running since: " + v + "\n"
+		}
+	}
+	return res, nil
+}

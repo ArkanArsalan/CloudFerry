@@ -22,6 +22,7 @@ Commands:
   run                              run the sync daemon in the foreground
   sync [--confirm-deletes] [pair]  sync now (asks a running daemon, or syncs once)
   status [pair]                    show the state of every pair
+  service install|uninstall|status run in the background (systemd user service)
   version                          print the version
   help                             show this help
 
@@ -79,6 +80,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdSync(rest[1:], stdout, stderr)
 	case "status":
 		return cmdStatus(rest[1:], stdout, stderr)
+	case "service":
+		return cmdService(rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "cloudferry: unknown command %q\n\n", rest[0])
 		usage(stderr)
