@@ -25,3 +25,4 @@ One line per completed task, newest last.
 - 2026-11-14 B1: daemon API on a unix socket; pause/resume; CLI uses the API.
 - 2026-11-14 B2: event stream with progress, SQLite history (modernc.org/sqlite, +6.6 MB binary), conflicts and trash in the API, cloudferry log and watch.
 - 2026-11-14 B3: desktop notifications (gdbus), login-expiry warning, auth status, cloudferry login with a CloudFerry-owned rclone config (own-config mode; advanced mode unchanged); login spike notes.
+- 2026-11-14 M-B: quick QA over steps A+B: APPROVE; fixed login password exposure in argv (security review), pause clears a pending delete confirmation, history writes queued, stale-lock test race.

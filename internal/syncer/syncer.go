@@ -199,6 +199,7 @@ func (s *Syncer) ConfirmDeletes() {
 func (s *Syncer) Pause() {
 	s.mu.Lock()
 	s.paused = true
+	s.confirm = false // a pending delete confirmation must not survive a pause
 	s.mu.Unlock()
 	s.update(func(*Status) {})
 }

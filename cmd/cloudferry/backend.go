@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bezon/cloudferry/internal/config"
@@ -288,7 +290,14 @@ type eventSink struct {
 
 	mu    sync.Mutex
 	state map[string]stateMark
+
+	q       chan history.Entry // history writes; never blocks a syncer
+	drops   atomic.Int64
+	dropLog atomic.Int64 // unix nanos of the last drop log
+	done    chan struct{}
 }
+
+const historyQueue = 1000
 
 type stateMark struct {
 	key string
@@ -299,15 +308,59 @@ type stateMark struct {
 const stateInterval = time.Second
 
 func newEventSink(hub *ipc.Hub, hist *history.DB, log *slog.Logger) *eventSink {
-	return &eventSink{hub: hub, hist: hist, log: log, state: map[string]stateMark{}}
+	return &eventSink{hub: hub, hist: hist, log: log, state: map[string]stateMark{},
+		q: make(chan history.Entry, historyQueue), done: make(chan struct{})}
 }
 
+// start runs the history worker. It stops when ctx ends, after writing what
+// is queued (for at most 2 seconds). wait blocks until it has stopped.
+func (s *eventSink) start(ctx context.Context) {
+	go func() {
+		defer close(s.done)
+		for {
+			select {
+			case e := <-s.q:
+				s.write(e)
+			case <-ctx.Done():
+				deadline := time.After(2 * time.Second)
+				for {
+					select {
+					case e := <-s.q:
+						s.write(e)
+					case <-deadline:
+						return
+					default:
+						return
+					}
+				}
+			}
+		}
+	}()
+}
+
+func (s *eventSink) wait() { <-s.done }
+
+func (s *eventSink) write(e history.Entry) {
+	if err := s.hist.Add(e); err != nil {
+		s.log.Warn("cannot write to the history", "pair", e.Pair, "error", err.Error())
+	}
+}
+
+// store queues a history entry. It never blocks: when the queue is full the
+// entry is dropped and counted (logged at most once a minute).
 func (s *eventSink) store(e history.Entry) {
 	if s.hist == nil {
 		return
 	}
-	if err := s.hist.Add(e); err != nil {
-		s.log.Warn("cannot write to the history", "pair", e.Pair, "error", err.Error())
+	select {
+	case s.q <- e:
+	default:
+		n := s.drops.Add(1)
+		now := time.Now().UnixNano()
+		last := s.dropLog.Load()
+		if now-last >= int64(time.Minute) && s.dropLog.CompareAndSwap(last, now) {
+			s.log.Warn("the history is too slow; entries dropped", "dropped_total", n)
+		}
 	}
 }
 

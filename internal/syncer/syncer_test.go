@@ -294,6 +294,22 @@ func TestConfirmDeletesAndAuth(t *testing.T) {
 	waitFor(t, "SyncNow retry", 2*time.Second, func() bool { return eng.count() == n+1 })
 }
 
+func TestPauseClearsConfirm(t *testing.T) {
+	cfg := baseCfg()
+	cfg.PollInterval = 30 * time.Millisecond
+	eng := &fakeEngine{script: []engine.Result{{Outcome: engine.DeleteGuard}, {}, {}}}
+	r := newRig(t, cfg, eng)
+	waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
+	r.s.ConfirmDeletes()
+	r.s.Pause()
+	r.s.Resume()
+	r.s.SyncNow()
+	waitFor(t, "run after resume", 2*time.Second, func() bool { return eng.count() >= 2 })
+	if eng.call(1).req.ForceDeletes {
+		t.Fatal("a confirmation survived Pause")
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	eng := &fakeEngine{script: []engine.Result{
 		{Outcome: engine.Retryable}, {Outcome: engine.Retryable}, {Outcome: engine.OK},

@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/bezon/cloudferry/internal/engine"
 )
@@ -40,11 +42,16 @@ func TestClearStaleLock(t *testing.T) {
 	// Alive, but this test binary is not "rclone bisync <workdir>".
 	notRclone := writeLock(t, dir, "notrclone.lck", lockJSON(os.Getpid()))
 	// Alive and looks like rclone bisync on this workdir: $0=rclone, $1=bisync, $2=workdir.
-	sh := exec.Command("sh", "-c", "sleep 30", "rclone", "bisync", dir)
+	sh := exec.Command("sh", "-c", "sleep 30; :", "rclone", "bisync", dir)
 	if err := sh.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sh.Process.Kill(); sh.Wait() }) // only the PID we started
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if cl, ok := pidCmdline(sh.Process.Pid); ok && strings.Contains(cl, "bisync") {
+			break
+		}
+	}
 	live := writeLock(t, dir, "live.lck", lockJSON(sh.Process.Pid))
 	// The numeric form is accepted too.
 	deadNum := writeLock(t, dir, "deadnum.lck", fmt.Sprintf(`{"PID":%d}`, c.ProcessState.Pid()))

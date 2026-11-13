@@ -12,8 +12,8 @@
 | B2 | Event stream, live progress, history store (SQLite), conflict registry | T-0.3.3, T-0.3.5, T-0.3.11, T-0.3.12 | done |
 | B3 | CLI on the API; desktop notifications; auth-expiry detection | T-0.3.7, T-0.3.8, T-0.3.9 | done (merged with B4) |
 | B4 | iCloud login spike + `cloudferry login` with CloudFerry-owned rclone config | T-0.3.14, T-0.3.15, T-0.3.10 | done in B3 (own config not encrypted yet: T-0.3.10 open; real-account login protocol UNVERIFIED) |
-| M-B | in-progress. Short QA pass over A + B. Include: `TestClearStaleLock` live-bisync case seen flaky once under full-suite load (sh exec race on /proc cmdline); Pair.Conflicts holds original paths while API.md example shows a copy name | | todo |
-| C1 | Wails spike + app scaffold talking to the API | T-0.5.1, T-0.5.2 | todo |
+| M-B | done (APPROVE; follow-ups fixed: login password off argv, pause clears confirm, async history writes, stale-lock test race). Short QA pass over A + B. Include: `TestClearStaleLock` live-bisync case seen flaky once under full-suite load (sh exec race on /proc cmdline); Pair.Conflicts holds original paths while API.md example shows a copy name | | todo |
+| C1 | Wails spike + app scaffold talking to the API | T-0.5.1, T-0.5.2 | in-progress |
 | C2 | Tray, status, activity feed, pause/resume, sync now | T-0.5.3, T-0.5.4, T-0.5.6 | todo |
 | C3 | Conflict resolver, settings, Connect iCloud (webview login) | T-0.5.5, T-0.5.7, T-0.5.8 | todo |
 | M-C | Short QA pass over C; app runs | | todo |

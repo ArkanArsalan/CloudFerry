@@ -250,6 +250,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	sink.start(ctx)
 	// The API comes up before any syncer runs. Another daemon on the socket
 	// (or an unusable socket) is fatal: one daemon per user.
 	ipc.Version = version
@@ -327,6 +328,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	<-ctx.Done()
 	log.Info("stopping: waiting for running syncs to stop")
 	wg.Wait() // syncers return once rclone has stopped (the runner's timeout)
+	sink.wait()
 	for _, d := range ds {
 		d.sw.mu.Lock()
 		d.sw.write(d.s.Status()) // last status, always
