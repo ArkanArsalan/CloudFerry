@@ -54,6 +54,9 @@ const (
 	StateOffline      State = "offline"
 	StateAuthRequired State = "auth-required"
 	StateBlocked      State = "blocked"
+	// StateError is shown while the change journal cannot be written. It is
+	// sticky: only a restart clears it. Syncing continues underneath.
+	StateError State = "error"
 )
 
 const maxConflicts = 100
@@ -98,6 +101,9 @@ type Syncer struct {
 	// confirm: a valid ConfirmDeletes is pending for the next SyncNow run.
 	guardTripped bool
 	confirm      bool
+	// journalErr is non-empty once an Append failed (other than for a path
+	// encoding); Status then reports StateError with this text.
+	journalErr string
 
 	// State owned by the Run goroutine.
 	running   bool
@@ -173,6 +179,9 @@ func (s *Syncer) Status() Status {
 
 func (s *Syncer) copyLocked() Status {
 	st := s.st
+	if s.journalErr != "" {
+		st.State, st.Reason = StateError, s.journalErr
+	}
 	st.Conflicts = append([]string(nil), s.st.Conflicts...)
 	st.Skipped = append([]string(nil), s.st.Skipped...)
 	st.WouldDelete = append([]string(nil), s.st.WouldDelete...)
@@ -215,7 +224,10 @@ func (s *Syncer) intake(ctx context.Context) {
 			_, err = s.j.Append(journal.Entry{Time: ev.Time, Op: journal.OpOverflow})
 		}
 		if err != nil {
-			s.update(func(st *Status) { st.Reason = "journal append failed: " + err.Error() })
+			s.mu.Lock()
+			s.journalErr = "the change journal cannot be written: " + err.Error() + "; restart cloudferry"
+			s.mu.Unlock()
+			s.update(func(*Status) {})
 		}
 		select {
 		case s.change <- struct{}{}:
@@ -384,7 +396,9 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 		switch r.res.Outcome {
 		case rclonecmd.OK:
 			s.succeeded(r)
-		case rclonecmd.Retryable, rclonecmd.LockHeld:
+		case rclonecmd.Retryable, rclonecmd.LockHeld, rclonecmd.Fatal:
+			// Fatal is an unrecognised rclone failure (D-034): retry with
+			// backoff and show rclone's text; the guards stay in force.
 			s.backoff(StateBackoff, reason)
 		case rclonecmd.Offline:
 			s.backoff(StateOffline, reason)
@@ -395,7 +409,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 			if !s.tryRepair(ctx) {
 				return
 			}
-		default: // DeleteGuard, AccessCheckFailed, NeedsRelink, NotLinked, NeedsRepair, Fatal, unknown
+		default: // DeleteGuard, AccessCheckFailed, NeedsRelink, NotLinked, NeedsRepair, unknown
 			s.setState(StateBlocked, reason)
 			return
 		}

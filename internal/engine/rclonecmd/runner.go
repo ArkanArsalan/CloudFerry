@@ -82,6 +82,7 @@ type Result struct {
 	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
 	Errors                   []string
 	LocalRenamed             []string // "old -> new" local files renamed by ApplyLink, in order
+	LinkStateKept            string   // ApplyLink failure only: dir the incomplete bisync files were moved to
 	TrashDir                 string   // the run's trash dir (removed again if it stayed empty)
 	Duration                 time.Duration
 }

@@ -19,9 +19,24 @@ const MarkerName = ".cloudferry-marker"
 // if the content differs: bisync keeps an md5 of this file in its workdir, and
 // the .md5 file next to it is state that is never touched here.
 func WriteFilters(path string, ignore []string) error {
-	for _, p := range ignore { // reject everything before anything is written
+	content, err := FiltersContent(ignore)
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, content) {
+		return nil
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeFileAtomic(path, content)
+}
+
+// FiltersContent returns the exact content WriteFilters writes for ignore, or
+// an error if a pattern is invalid. Nothing is written.
+func FiltersContent(ignore []string) ([]byte, error) {
+	for _, p := range ignore { // reject everything before anything is built
 		if err := checkPattern(p); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var b bytes.Buffer
@@ -29,22 +44,18 @@ func WriteFilters(path string, ignore []string) error {
 	// built-in ignore list contains ".cloudferry-*" (first match wins).
 	fmt.Fprintf(&b, "+ %s\n", MarkerName)
 	for _, p := range ignore {
-		if err := checkPattern(p); err != nil {
-			return err
-		}
 		fmt.Fprintf(&b, "- %s\n- %s/**\n", p, p)
 	}
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b.Bytes()) {
-		return nil
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
+	return b.Bytes(), nil
+}
+
+func writeFileAtomic(path string, content []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".filters-*.tmp")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(b.Bytes()); err != nil {
+	if _, err := tmp.Write(content); err != nil {
 		tmp.Close()
 		return err
 	}

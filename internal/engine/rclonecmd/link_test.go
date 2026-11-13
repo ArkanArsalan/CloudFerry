@@ -172,3 +172,31 @@ func TestResyncOnlyInLinkArgs(t *testing.T) {
 		}
 	}
 }
+
+// A failed first link moves its bisync files into failed-<timestamp>/ (nothing
+// deleted) so the link can be run again (D-034).
+func TestLinkFailureKeepsStateAndAllowsRetry(t *testing.T) {
+	e, req := newLinkEnv(t)
+	ctx := context.Background()
+	p := previewWithRemote(t, e, req)
+	if err := os.Remove(filepath.Join(e.remote, MarkerName)); err != nil { // the access check will fail
+		t.Fatal(err)
+	}
+	e.write(e.work, "x.lst-new", "leftover") // a partial listing of the failed run
+	res, err := e.runner.ApplyLink(ctx, req, p)
+	if err == nil && res.Outcome == OK {
+		t.Fatalf("link without the cloud marker succeeded: %+v", res)
+	}
+	if res.LinkStateKept == "" || filepath.Dir(res.LinkStateKept) != e.work {
+		t.Fatalf("LinkStateKept %q", res.LinkStateKept)
+	}
+	if _, serr := os.Stat(filepath.Join(res.LinkStateKept, "x.lst-new")); serr != nil {
+		t.Fatalf("listing not kept: %v", serr)
+	}
+	if m, _ := filepath.Glob(filepath.Join(e.work, "*.lst*")); len(m) != 0 {
+		t.Fatalf("bisync files left in the workdir: %v", m)
+	}
+	if _, err := e.runner.PreviewLink(ctx, req); err != nil {
+		t.Fatalf("preview after a failed link: %v", err)
+	}
+}

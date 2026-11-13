@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -29,12 +30,12 @@ func (r *Runner) ClearStaleLock(workDir string) (removed bool, err error) {
 		if rerr != nil {
 			continue
 		}
-		var info struct{ PID int }
-		if json.Unmarshal(b, &info) != nil || info.PID <= 0 {
+		pid := lockPID(b)
+		if pid <= 0 {
 			continue
 		}
-		if pidAlive(info.PID) {
-			cmdline, ok := pidCmdline(info.PID)
+		if pidAlive(pid) {
+			cmdline, ok := pidCmdline(pid)
 			if !ok || isBisyncOn(cmdline, workDir) {
 				continue // live bisync, or cannot tell: leave it
 			}
@@ -46,6 +47,20 @@ func (r *Runner) ClearStaleLock(workDir string) (removed bool, err error) {
 		}
 	}
 	return removed, err
+}
+
+// lockPID reads the PID of a bisync lock file. rclone 1.75.2 writes it as a
+// JSON string ("PID":"341706"); a number is accepted too. 0 means unreadable.
+func lockPID(b []byte) int {
+	var info struct{ PID json.RawMessage }
+	if json.Unmarshal(b, &info) != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.Trim(strings.TrimSpace(string(info.PID)), `"`))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 func isBisyncOn(cmdline, workDir string) bool {

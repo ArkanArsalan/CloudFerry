@@ -37,6 +37,7 @@ func TestClassify(t *testing.T) {
 		{"signal exit", -1, nil, Retryable},
 		{"graceful sigterm", 143, []string{lvl("info", "Signal received: terminated"), lvl("notice", "Graceful shutdown completed successfully")}, Retryable},
 		{"offline", 7, []string{lvl("error", "Failed to copy: dial tcp: lookup x: no such host")}, Offline},
+		{"tls timeout", 7, []string{lvl("error", "Failed to copy: Get https://x: net/http: TLS handshake timeout")}, Offline},
 		{"auth", 7, []string{lvl("error", "Failed to create file system: invalid session token")}, AuthRequired},
 		{"auth word in file name", 7, []string{`{"level":"error","msg":"Failed to copy: odd: 2fa-codes.txt","object":"2fa-codes.txt"}`}, Fatal},
 		{"fatal", 2, []string{lvl("notice", "Fatal error: unknown flag: --x")}, Fatal},

@@ -237,7 +237,6 @@ func TestBlockedOutcomes(t *testing.T) {
 		{"AccessCheckFailed", rclonecmd.Result{Outcome: rclonecmd.AccessCheckFailed}, nil},
 		{"NeedsRelink", rclonecmd.Result{Outcome: rclonecmd.NeedsRelink}, nil},
 		{"NeedsRepair", rclonecmd.Result{Outcome: rclonecmd.NeedsRepair}, nil},
-		{"Fatal", rclonecmd.Result{Outcome: rclonecmd.Fatal}, nil},
 		{"InnerMount", rclonecmd.Result{}, &rclonecmd.InnerMountError{Mounts: []string{"m"}}},
 	}
 	for _, c := range cases {
@@ -379,5 +378,99 @@ func TestPermanentEngineErrorBlocks(t *testing.T) {
 	time.Sleep(300 * time.Millisecond) // several backoff intervals (40 ms) and polls
 	if n := eng.count(); n != 1 {
 		t.Fatalf("engine called %d times after a permanent error, want 1", n)
+	}
+}
+
+// Fatal (an unrecognised rclone failure) retries with backoff and shows the
+// rclone text; it never blocks the pair (D-034).
+func TestFatalGoesToBackoff(t *testing.T) {
+	cfg := baseCfg()
+	cfg.BackoffMin = 20 * time.Millisecond
+	eng := &fakeEngine{script: []rclonecmd.Result{{Outcome: rclonecmd.Fatal, Message: "rclone failed: odd"}}}
+	r := newRig(t, cfg, eng)
+	waitFor(t, "backoff", 2*time.Second, func() bool { return r.s.Status().State == StateBackoff })
+	if st := r.s.Status(); st.Reason != "rclone failed: odd" {
+		t.Fatalf("reason %q", st.Reason)
+	}
+	waitFor(t, "retry", 2*time.Second, func() bool { return eng.count() >= 2 })
+}
+
+// failingJournal wraps a real journal and fails Append and/or Ack.
+type failingJournal struct {
+	*journal.Journal
+	appendErr, ackErr error
+}
+
+func (f *failingJournal) Append(e journal.Entry) (uint64, error) {
+	if f.appendErr != nil {
+		return 0, f.appendErr
+	}
+	return f.Journal.Append(e)
+}
+
+func (f *failingJournal) Ack(m uint64) error {
+	if f.ackErr != nil {
+		return f.ackErr
+	}
+	return f.Journal.Ack(m)
+}
+
+func newFailingRig(t *testing.T, fj *failingJournal, eng *fakeEngine) (*Syncer, chan watcher.Event) {
+	t.Helper()
+	ev := make(chan watcher.Event, 8)
+	s, err := New(baseCfg(), eng, fj, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return s, ev
+}
+
+func openJournal(t *testing.T) *journal.Journal {
+	t.Helper()
+	j, err := journal.Open(filepath.Join(t.TempDir(), "j.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { j.Close() })
+	return j
+}
+
+// A journal that cannot be written makes the status "error" for good, while
+// syncing carries on.
+func TestJournalAppendFailureIsSticky(t *testing.T) {
+	fj := &failingJournal{Journal: openJournal(t), appendErr: fmt.Errorf("disk full")}
+	eng := &fakeEngine{}
+	s, ev := newFailingRig(t, fj, eng)
+	waitFor(t, "first sync", 2*time.Second, func() bool { return eng.count() >= 1 })
+	ev <- watcher.Event{Op: watcher.OpWrite, Path: "a", Time: time.Now()}
+	waitFor(t, "error state", 2*time.Second, func() bool { return s.Status().State == StateError })
+	if r := s.Status().Reason; r != "the change journal cannot be written: disk full; restart cloudferry" {
+		t.Fatalf("reason %q", r)
+	}
+	s.SyncNow()
+	waitFor(t, "sync continues", 2*time.Second, func() bool { return eng.count() >= 2 })
+	time.Sleep(100 * time.Millisecond)
+	if st := s.Status(); st.State != StateError {
+		t.Fatalf("error state overwritten: %+v", st)
+	}
+}
+
+// A failed Ack after an OK sync leaves the entries pending and only sets Reason.
+func TestAckFailureKeepsEntriesPending(t *testing.T) {
+	j := openJournal(t)
+	if _, err := j.Append(journal.Entry{Time: time.Now(), Op: journal.Op(watcher.OpWrite), Path: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	fj := &failingJournal{Journal: j, ackErr: fmt.Errorf("no space")}
+	eng := &fakeEngine{}
+	s, _ := newFailingRig(t, fj, eng)
+	waitFor(t, "ack failure shown", 2*time.Second, func() bool { return s.Status().Reason != "" })
+	st := s.Status()
+	if st.State != StateIdle || st.Reason != "journal ack failed: no space" || st.Pending != 1 || st.LastSync.IsZero() {
+		t.Fatalf("%+v", st)
 	}
 }

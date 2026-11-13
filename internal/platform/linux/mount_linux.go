@@ -204,3 +204,35 @@ func innerMounts(path string, mounts []mount) []string {
 	sort.Strings(out)
 	return out
 }
+
+// FSType returns the filesystem type of the mount that contains path (the
+// longest matching mount point), for example "ext4" or "tmpfs". A path that
+// does not exist yet is judged by its nearest existing ancestor.
+func FSType(path string) (string, error) {
+	resolved, err := resolveExisting(path)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open("/proc/self/mountinfo")
+	if err != nil {
+		return "", fmt.Errorf("read mount table: %w", err)
+	}
+	defer f.Close()
+	mounts, err := parseMountInfo(f)
+	if err != nil {
+		return "", fmt.Errorf("read mount table: %w", err)
+	}
+	return fsTypeOf(resolved, mounts), nil
+}
+
+func fsTypeOf(resolvedPath string, mounts []mount) string {
+	p := filepath.Clean(resolvedPath)
+	best, bestLen := "", -1
+	for _, m := range mounts {
+		mp := filepath.Clean(m.Point)
+		if containsPath(mp, p) && len(mp) >= bestLen {
+			best, bestLen = m.FS, len(mp)
+		}
+	}
+	return best
+}

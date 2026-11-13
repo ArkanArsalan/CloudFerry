@@ -23,3 +23,6 @@ max_delete_percent = 25    # default 25; 1 to 99; larger deletes are blocked
 trash_retention = "30d"    # default 30d; "forever" keeps the local trash; otherwise at least 24h ("d" = days, "m" = minutes)
 ignore = ["*.bak"]         # extra patterns added to the built-in ignore list; one file-name pattern per entry,
                            # no "/", "{", "}" or "**"
+                           # "not x" is written [^x] (not [!x]).
+                           # Changing this list after the pair is linked needs a re-link, which v0.1
+                           # cannot do yet: such a pair is refused until the old list is restored.

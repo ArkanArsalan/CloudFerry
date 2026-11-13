@@ -73,12 +73,15 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry link: pair %q is already linked (since %s). Use \"cloudferry run\" or \"cloudferry sync\".\n", p.Name, st.LinkedAt.Format(time.RFC1123))
 		return 1
 	}
-	if err := pp.prepare(p); err != nil {
+	if err := pp.prepare(p, false); err != nil {
 		fmt.Fprintf(stderr, "cloudferry link: %v\n", err)
 		return 1
 	}
 	lreq := rclonecmd.LinkRequest{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
 
+	if t, err := fsType(local); err == nil && (t == "tmpfs" || t == "ramfs") {
+		fmt.Fprintf(stdout, "WARNING: %s is on a %s filesystem (kept in memory): its contents vanish on reboot, and CloudFerry would then see an empty folder.\n", local, t)
+	}
 	fmt.Fprintf(stdout, "Checking what differs between %s and %s ...\n", local, dest(p))
 	pv, err := a.runner.PreviewLink(ctx, lreq)
 	if err != nil {
@@ -116,6 +119,9 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "  %s\n", r)
 			}
 		}
+		if res.LinkStateKept != "" {
+			fmt.Fprintf(stderr, "Running link again is safe; the incomplete link state was kept in %s\n", res.LinkStateKept)
+		}
 		fmt.Fprintf(stderr, "No file was deleted. Running \"cloudferry link %s\" again is safe.\n", p.Name)
 		return 1
 	}
@@ -127,6 +133,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "Linked pair %q. Next step: run \"cloudferry run\" to keep it in sync (or \"cloudferry sync\" for one sync).\n", p.Name)
+	fmt.Fprintln(stdout, "If cloudferry is already running (terminal or service), restart it so it picks up this pair.")
 	return 0
 }
 

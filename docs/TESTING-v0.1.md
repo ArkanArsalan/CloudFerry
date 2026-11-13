@@ -1,8 +1,8 @@
-# First real test of CloudFerry v0.1 (early build)
+# Testing CloudFerry v0.1 on your Fedora machine
 
 This is a test with a **throwaway** folder. Use files you can lose. Do not point CloudFerry at real documents yet.
 
-What is not there yet: the background service (it runs in a terminal), the automatic repair after a per-file error, and the end-to-end test suite. Those come before the v0.1 milestone.
+If you already cloned `~/CloudFerry-build` earlier, update it first: `cd ~/CloudFerry-build && git pull && make build`.
 
 ## 1. Build
 
@@ -75,17 +75,33 @@ echo "edited on fedora $(date)" >> ~/CloudFerryTest/notes.txt
 - **Delete:** delete one file locally; it disappears on the iPhone. With only 4 files, deleting 2 or more at once trips the delete guard (more than 25 %): `status` then shows the pair blocked, and nothing is deleted until you run `./bin/cloudferry sync --confirm-deletes test` (stop `run` first).
 - **Conflict (optional):** edit the same file on both sides between syncs (stop `run`, edit on both, start `run`). The newer edit keeps the name; the other becomes `name.conflict1.ext` on both sides.
 
+- **Offline:** with `run` active, turn Wi-Fi off, edit a file, wait a minute: `status` should say `offline` (not `blocked`). Turn Wi-Fi on: the edit goes up by itself.
+- **Trash:** a file that a sync removes or overwrites on the laptop is kept in `~/.local/share/cloudferry/trash/test/<run>/`.
+
 Stop with Ctrl+C in terminal 1.
 
-## 6. What to send me
+## 6. Background service (optional, after step 5 works)
+
+```bash
+./bin/cloudferry service install      # starts now and at every login
+./bin/cloudferry service status
+journalctl --user -u cloudferry -f    # its log
+```
+
+Before `sync --confirm-deletes`, stop it with `systemctl --user stop cloudferry`. Remove it with `./bin/cloudferry service uninstall`.
+
+## 7. What to send me
 
 - The link preview text (step 4), especially whether it shows a "compared by size only" warning.
 - The output of `./bin/cloudferry status` after step 5.
-- Anything in terminal 1 marked `ERROR` or `WARN`, and anything that surprised you.
+- Anything in terminal 1 (or the journal) marked `ERROR` or `WARN`.
+- If `status` ever shows `blocked` or `backoff` with an rclone message, copy that message: it tells me how iCloud reports expired logins and network errors, which could not be tested here.
+- Anything that surprised you.
 
 ## Undo everything
 
 ```bash
+./bin/cloudferry service uninstall   # if you installed it
 rm -rf ~/CloudFerryTest ~/.config/cloudferry ~/.local/state/cloudferry ~/.local/share/cloudferry
 ```
 and delete the `CloudFerry-Test` folder in iCloud Drive from the iPhone.

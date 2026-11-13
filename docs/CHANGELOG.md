@@ -18,3 +18,4 @@ One line per completed task, newest last.
 - 2026-11-13 T-0.1.9: Stale rclone lock clearing, version-gated automatic listing repair (max 3), permanent errors block, delete-guard file list in status. Process D-032: QA/review once per milestone.
 - 2026-11-13 T-0.1.11: systemd user service (cloudferry service install/uninstall/status); touches only its own marked unit.
 - 2026-11-13 T-0.1.12: End-to-end tests for UC-1..5 and UC-7 in test/e2e (real binary, real rclone, local remote); README quickstart.
+- 2026-11-14 M-0.1: v0.1 milestone QA+review (all invariants enforced); fixed stale-lock PID format (blocker), unknown errors now retry, failed link can be retried, ignore-list change refused, clearer messages (D-034). Milestone report docs/reports/M-0.1.md.

@@ -128,7 +128,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pair
 	if err != nil {
 		return fail(err)
 	}
-	if err := pp.prepare(p); err != nil {
+	if err := pp.prepare(p, st.Linked); err != nil {
 		return fail(err)
 	}
 	j, err := journal.Open(pp.Journal)

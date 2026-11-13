@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ErrAlreadyLinked: the work dir already holds bisync listings. v0.1 supports
@@ -212,6 +213,18 @@ func (r *Runner) ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Res
 		// attempt equalised the mtimes, so exactly one retry with a new trash dir.
 		res, err = r.resyncOnce(ctx, req)
 	}
+	if err != nil || res.Outcome != OK {
+		// A failed first link must not block the next attempt (D-034).
+		kept, kerr := keepFailedLinkState(req)
+		res.LinkStateKept = kept
+		if kerr != nil {
+			if err == nil {
+				res.Message += fmt.Sprintf(" (the incomplete link state could not be moved aside: %v)", kerr)
+			} else {
+				err = fmt.Errorf("%w (the incomplete link state could not be moved aside: %v)", err, kerr)
+			}
+		}
+	}
 	if err != nil {
 		return fail(res, err)
 	}
@@ -220,6 +233,39 @@ func (r *Runner) ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Res
 		res.Message += " (local files already renamed: " + strings.Join(done, ", ") + ")"
 	}
 	return res, nil
+}
+
+// keepFailedLinkState moves the bisync files of a failed first link (*.lst,
+// *.lst-*, *.lck in the work dir, and the filters .md5 if it lives there) into
+// <workdir>/failed-<UTC timestamp>/. Nothing is deleted. It returns the new
+// directory, or "" when there was nothing to move.
+func keepFailedLinkState(req LinkRequest) (string, error) {
+	var files []string
+	for _, pat := range []string{"*.lst", "*.lst-*", "*.lck"} {
+		m, err := filepath.Glob(filepath.Join(globEscape(req.WorkDir), pat))
+		if err != nil {
+			return "", err
+		}
+		files = append(files, m...)
+	}
+	if md5 := req.FiltersFile + ".md5"; filepath.Dir(md5) == filepath.Clean(req.WorkDir) {
+		if _, err := os.Lstat(md5); err == nil {
+			files = append(files, md5)
+		}
+	}
+	if len(files) == 0 {
+		return "", nil
+	}
+	dir := filepath.Join(req.WorkDir, "failed-"+time.Now().UTC().Format("20060102T150405.000000000Z"))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", err
+	}
+	for _, f := range files {
+		if err := os.Rename(f, filepath.Join(dir, filepath.Base(f))); err != nil {
+			return dir, err
+		}
+	}
+	return dir, nil
 }
 
 // resyncOnce runs linkArgs with a fresh trash run dir, removed again if empty.

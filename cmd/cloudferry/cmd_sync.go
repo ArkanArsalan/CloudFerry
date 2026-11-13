@@ -84,7 +84,7 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 	if len(daemons) > 0 {
 		if *confirm {
 			fmt.Fprintf(stderr, "cloudferry sync: a running CloudFerry (PID %d) is using pair %q. "+
-				"--confirm-deletes only works when no daemon is running: stop it first (Ctrl-C in its terminal), then run this again.\n", daemons[0], rest[0])
+				"--confirm-deletes only works when no daemon is running: stop it first (Ctrl-C in its terminal, or `systemctl --user stop cloudferry` if it runs as a service), then run this again.\n", daemons[0], rest[0])
 			return 1
 		}
 		sent := map[int]bool{}
@@ -159,7 +159,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 			return syncFailed
 		}
 	}
-	if err := pp.prepare(p); err != nil {
+	if err := pp.prepare(p, true); err != nil {
 		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
 		return syncFailed
 	}
@@ -183,6 +183,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 			fmt.Fprintf(stdout, "rclone needs repair after an interrupted sync, but the repair failed: %v\n", rerr)
 		} else {
 			fmt.Fprintln(stdout, "repaired rclone state after an interrupted run; syncing once more ...")
+			req.ForceDeletes = false // the retry never carries the force flag (D-034)
 			res, err = a.runner.Sync(ctx, req)
 		}
 	}
@@ -244,7 +245,7 @@ func oneShotStatus(prev *syncer.Status, name string, res rclonecmd.Result, err e
 		if n := len(st.Conflicts); n > 100 {
 			st.Conflicts = append([]string(nil), st.Conflicts[n-100:]...)
 		}
-	case rclonecmd.Retryable, rclonecmd.LockHeld:
+	case rclonecmd.Retryable, rclonecmd.LockHeld, rclonecmd.Fatal:
 		st.State = syncer.StateBackoff
 	case rclonecmd.Offline:
 		st.State = syncer.StateOffline

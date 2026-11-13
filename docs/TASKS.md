@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: PRD approved 2026-11-11 (D-014). Phase 2 build loop is running on milestone v0.1.** Next gate: milestone report M-0.1, then wait for stakeholder approval.
+**Current gate: milestone v0.1 complete (report `docs/reports/M-0.1.md`, 2026-11-14). WAITING for Bezon's real-iCloud test and approval before starting v0.2.**
 
 Status values: `todo` / `in-progress` / `done`. Each task is at most about half a day. Each task goes through developer → Planner verification → commit → Task report (`docs/reports/<task-id>.md`). One qa-reviewer pass per milestone, after its last task (D-032). Spikes produce a note in `docs/spikes/` and are checked by the Planner.
 
@@ -29,7 +29,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | done |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | done |
 | T-0.1.12 | End-to-end suite in `test/e2e/` (D-033): real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | done |
-| M-0.1 | Milestone QA+review pass (D-032), milestone report, graphify, stakeholder real-iCloud test on a test folder | | in-progress |
+| M-0.1 | Milestone QA+review pass (D-032), milestone report, graphify, stakeholder real-iCloud test on a test folder | | waiting for stakeholder (QA+review and fixes done; graphify not installed) |
 
 ### Carry-over notes from reviews (include in the brief of the named task)
 
@@ -64,6 +64,9 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.8 qa-review | later (minor) | Rename planning does not see a cloud DIRECTORY with the candidate name, nor case-only differences; no loss (cloud wins, local copy in trash). A file name containing ": file not in " could hide one error line from `checkErrors`; exit code and `!` lines are the backstop. |
 | T-0.1.10 qa-review | T-0.1.9 | Daemon does not reload config or notice a later `link` without a restart (document; reload is v0.3). When a pair's watcher dies, consider restarting it once the folder is back. |
 | T-0.1.10 qa-review | T-0.3.2 (IPC) | Replace the PID-file + SIGUSR1 mechanism with the socket API (no PID reuse risk). |
+| M-0.1 review | T-0.2.8 | Fault injection: real rclone lock-file format fixture; the Fatal-retry policy (D-034); journal failed state end to end. |
+| M-0.1 review | T-0.2.4 | Re-resolve each pair's local folder before every run (today it is resolved once at start; a later symlink swap is caught only by the marker). Restart a pair's watcher when its folder comes back. |
+| M-0.1 review | v0.2 housekeeping | Merge the test files in cmd/cloudferry (8) and internal/config (5) into one or two per package (carried from T-0.1.1 Later-3 and T-0.1.3 b8). `service install` has no `--config`: the service always uses the default config file. |
 | T-0.1.7 qa-review | T-0.1.8 | The syncer only reads `Config.Linked`: after a successful link, build a new Syncer (or add `SetLinked`); never mutate the config of a running one. |
 | T-0.1.7 qa-review | T-0.1.9 | An engine error other than `ErrInnerMount` (e.g. rclone binary missing) goes to automatic backoff forever: classify permanent errors as blocked. Add a test that a failed Ack leaves entries pending and only sets Reason. |
 | T-0.1.7 qa-review | T-0.1.10 | `ConfirmDeletes` is only meaningful together with `SyncNow`, from the delete-guard prompt. Show `watcher.Unreadable()`, `Skipped()` and `LastError()` in `status`. |

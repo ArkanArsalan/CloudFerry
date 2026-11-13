@@ -21,3 +21,6 @@ func platformEnv() (config.Env, func(string) ([]string, error), error) {
 		CheckSyncDir: linux.CheckSyncDir,
 	}, linux.InnerMounts, nil
 }
+
+// fsType is the filesystem type of the mount holding a path.
+var fsType = linux.FSType

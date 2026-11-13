@@ -26,7 +26,7 @@ func TestClearStaleLock(t *testing.T) {
 	dir := t.TempDir()
 	r := &Runner{}
 	lockJSON := func(pid int) string {
-		return fmt.Sprintf(`{"Session":"x","PID":%d,"TimeRenewed":"","TimeExpires":""}`, pid)
+		return fmt.Sprintf(`{"Session":"x","PID":"%d","TimeRenewed":"","TimeExpires":""}`, pid)
 	}
 
 	// A PID that is certainly dead: a child we started and reaped.
@@ -44,6 +44,8 @@ func TestClearStaleLock(t *testing.T) {
 	}
 	t.Cleanup(func() { sh.Process.Kill(); sh.Wait() }) // only the PID we started
 	live := writeLock(t, dir, "live.lck", lockJSON(sh.Process.Pid))
+	// The numeric form is accepted too.
+	deadNum := writeLock(t, dir, "deadnum.lck", fmt.Sprintf(`{"PID":%d}`, c.ProcessState.Pid()))
 	bad := writeLock(t, dir, "bad.lck", "not json")
 	other := writeLock(t, dir, "keep.lst", "listing") // never touched
 
@@ -51,7 +53,7 @@ func TestClearStaleLock(t *testing.T) {
 	if err != nil || !removed {
 		t.Fatalf("removed=%v err=%v", removed, err)
 	}
-	for p, wantKept := range map[string]bool{dead: false, notRclone: false, live: true, bad: true, other: true} {
+	for p, wantKept := range map[string]bool{dead: false, deadNum: false, notRclone: false, live: true, bad: true, other: true} {
 		if _, err := os.Stat(p); (err == nil) != wantKept {
 			t.Errorf("%s: kept=%v, want %v", filepath.Base(p), err == nil, wantKept)
 		}

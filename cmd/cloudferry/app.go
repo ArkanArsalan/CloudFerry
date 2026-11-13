@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/bezon/cloudferry/internal/config"
@@ -108,14 +110,67 @@ func (s *setup) paths(name string) pairPaths {
 	}
 }
 
-// prepare creates the directories (0700) and writes the filters file.
-func (pp pairPaths) prepare(p config.Pair) error {
+// prepare creates the directories (0700) and writes the filters file. For a
+// linked pair the file is never rewritten: bisync stores its hash at link
+// time, so changed ignore rules are refused (D-034).
+func (pp pairPaths) prepare(p config.Pair, linked bool) error {
 	for _, d := range []string{filepath.Dir(pp.Journal), pp.WorkDir, filepath.Dir(pp.Filters), pp.Trash, filepath.Dir(pp.State)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
 	}
+	if linked {
+		want, err := rclonecmd.FiltersContent(p.IgnorePatterns())
+		if err != nil {
+			return err
+		}
+		old, err := os.ReadFile(pp.Filters)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			// nothing to protect; written below
+		case err != nil:
+			return err
+		case !bytes.Equal(old, want):
+			return filtersChangedError(p.Name, old, want)
+		}
+	}
 	return rclonecmd.WriteFilters(pp.Filters, p.IgnorePatterns())
+}
+
+// filtersChangedError names the patterns added to and removed from the
+// ignore list since the pair was linked.
+func filtersChangedError(name string, old, want []byte) error {
+	patterns := func(b []byte) map[string]bool {
+		m := map[string]bool{}
+		for _, l := range strings.Split(string(b), "\n") {
+			if t, ok := strings.CutPrefix(l, "- "); ok && !strings.HasSuffix(t, "/**") {
+				m[t] = true
+			}
+		}
+		return m
+	}
+	o, n := patterns(old), patterns(want)
+	var added, removed []string
+	for k := range n {
+		if !o[k] {
+			added = append(added, k)
+		}
+	}
+	for k := range o {
+		if !n[k] {
+			removed = append(removed, k)
+		}
+	}
+	sort.Strings(added)
+	sort.Strings(removed)
+	msg := fmt.Sprintf("the ignore rules for pair %s changed since it was linked; v0.1 cannot re-link yet: restore the previous ignore list in the config", name)
+	if len(added) > 0 {
+		msg += "; added: " + strings.Join(added, ", ")
+	}
+	if len(removed) > 0 {
+		msg += "; removed: " + strings.Join(removed, ", ")
+	}
+	return errors.New(msg)
 }
 
 // resolveRclone turns daemon.rclone_path into an absolute path once.
