@@ -13,3 +13,4 @@ One line per completed task, newest last.
 - 2026-11-12 T-0.1.4: Change journal (append-only, group commit, crash-safe replay, mark/ack, compaction, single-writer lock, durable damage record). Approved after fixes.
 - 2026-11-13 T-0.1.6: rclone runner (fixed bisync command, scrubbed environment, per-run trash dir, typed outcomes, filter file with marker). 1 round + small fixes; qa-reviewer APPROVE.
 - 2026-11-13 T-0.1.7: Syncer (debounce, max wait, poll, start-up sync, single flight, mark/ack, backoff, blocked states that wait for the user) and watcher hardening. 1 round + one fix.
+- 2026-11-13 T-0.1.8: Safe first link (preview, confirmed apply, local copies renamed so both versions are kept, resync path2 with trash). 1 round + one fix.

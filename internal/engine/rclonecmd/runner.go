@@ -63,7 +63,8 @@ type Result struct {
 	Conflicts                []string
 	Skipped                  []string
 	Errors                   []string
-	TrashDir                 string // the run's trash dir (removed again if it stayed empty)
+	LocalRenamed             []string // "old -> new" local files renamed by ApplyLink, in order
+	TrashDir                 string   // the run's trash dir (removed again if it stayed empty)
 	Duration                 time.Duration
 }
 
@@ -172,11 +173,17 @@ func (r *Runner) Sync(ctx context.Context, req Request) (Result, error) {
 	// Only this one directory is ever removed, and only if empty.
 	defer os.Remove(trash)
 
+	return r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
+}
+
+// execute runs rclone with args, feeds its log to the classifier and returns
+// the typed Result. It is the only place that starts a bisync process.
+func (r *Runner) execute(ctx context.Context, args []string, trash string, onProgress func(Progress)) (Result, error) {
 	stop := r.StopTimeout
 	if stop <= 0 {
 		stop = DefaultStopTimeout
 	}
-	cmd := exec.Command(r.RclonePath, Args(req, trash, r.RcloneConfig)...)
+	cmd := exec.Command(r.RclonePath, args...)
 	cmd.Env = buildEnv(os.Environ())
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -191,7 +198,7 @@ func (r *Runner) Sync(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("rclonecmd: starting rclone: %w", err)
 	}
 
-	st := newLogState(req.OnProgress)
+	st := newLogState(onProgress)
 	var readers sync.WaitGroup
 	for _, rd := range []io.Reader{stdout, stderr} {
 		readers.Add(1)

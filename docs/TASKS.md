@@ -24,9 +24,9 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.5 | Watcher: recursive fsnotify, new/renamed directories, overflow signal, ignore rules | 2, 12 | done |
 | T-0.1.6 | rclone runner (`engine/rclonecmd`): build bisync args, run without shell, cancel, classify result from exit code + JSON log; fake rclone binary for tests | 4, 7, 8, 9a | done |
 | T-0.1.7 | Syncer: pair state machine, debounce + max wait, single-flight, poll timer, startup sync, journal acknowledgement | 4, 5, 6 | done |
-| T-0.1.8 | Safe first link (library in `engine/rclonecmd`): create the dedicated cloud folder, marker, preview of differences, rename differing local copies, resync path2 with trash, one retry (D-025). The `cloudferry link` command itself is wired in T-0.1.10 | 8, 10, 38 | in-progress |
+| T-0.1.8 | Safe first link (library in `engine/rclonecmd`): create the dedicated cloud folder, marker, preview of differences, rename differing local copies, resync path2 with trash, one retry (D-025). The `cloudferry link` command itself is wired in T-0.1.10 | 8, 10, 38 | done |
 | T-0.1.9 | Reliability: backoff, offline detection, crash/stale-lock recovery, clean shutdown | 11 | todo |
-| T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | todo |
+| T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | in-progress |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | todo |
 | T-0.1.12 | End-to-end suite: real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | todo |
 | M-0.1 | Milestone report, graphify, stakeholder real-iCloud test on a test folder | | todo |
@@ -59,6 +59,9 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.6 qa-review | T-0.1.8 | The link command needs its own invocation path (the runner's `Request` cannot express `--resync` by design); model it on the `link()` helper in `real_test.go`. Docs: in ignore patterns, "not x" is `[^x]`, not `[!x]` (same in rclone and Go). |
 | T-0.1.6 qa-review | T-0.1.9 | A `DeleteGuard` result should carry what would be deleted (from the log) for `status` and later the UI. Offline/auth log patterns are unverified until the milestone test on a real account. |
 | T-0.1.6 qa-review | T-0.2.3 (Windows port) | `buildEnv` must also pass SystemRoot, APPDATA, USERPROFILE on Windows; the runner has no graceful stop there. |
+| T-0.1.8 qa-review | T-0.1.10 | `cloudferry link`: show the preview (uploads, downloads, files kept twice with their new names, whether the cloud folder will be created, the size-only warning) and ask for confirmation; on a failed apply show `Result.LocalRenamed` and say that running link again is safe (the renamed files then appear as local-only). |
+| T-0.1.8 qa-review | M-0.1 real-iCloud test | First link on a small test folder: does iCloud give a common hash (watch for the size-only warning; `--download` reads every file, so keep the test folder small)? A cloud name differing only in letter case from a local name; a file edited while linking; running preview twice. |
+| T-0.1.8 qa-review | later (minor) | Rename planning does not see a cloud DIRECTORY with the candidate name, nor case-only differences; no loss (cloud wins, local copy in trash). A file name containing ": file not in " could hide one error line from `checkErrors`; exit code and `!` lines are the backstop. |
 | T-0.1.7 qa-review | T-0.1.8 | The syncer only reads `Config.Linked`: after a successful link, build a new Syncer (or add `SetLinked`); never mutate the config of a running one. |
 | T-0.1.7 qa-review | T-0.1.9 | An engine error other than `ErrInnerMount` (e.g. rclone binary missing) goes to automatic backoff forever: classify permanent errors as blocked. Add a test that a failed Ack leaves entries pending and only sets Reason. |
 | T-0.1.7 qa-review | T-0.1.10 | `ConfirmDeletes` is only meaningful together with `SyncNow`, from the delete-guard prompt. Show `watcher.Unreadable()`, `Skipped()` and `LastError()` in `status`. |
