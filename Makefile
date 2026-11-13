@@ -1,7 +1,12 @@
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: build test e2e race lint clean
+# Desktop app (preview): a separate Go module in app/, built with Wails v3 (docs/spikes/desktop-app.md).
+WAILS_VERSION := v3.1.0
+# purego: no cgo, no GTK/WebKit dev packages; the app loads GTK 4 and WebKitGTK 6.0 at run time.
+APP_TAGS := purego,production
+
+.PHONY: build test e2e race lint clean app-deps app app-dev
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry
@@ -20,4 +25,20 @@ lint:
 	go vet ./...
 
 clean:
-	rm -rf bin dist
+	rm -rf bin dist app/build/bin app/frontend/dist
+
+# The Wails CLI itself is built without cgo, so it needs no GTK/WebKit dev packages either.
+app-deps:
+	CGO_ENABLED=0 go install -tags purego github.com/wailsapp/wails/v3/cmd/wails3@$(WAILS_VERSION)
+	cd app/frontend && npm ci
+
+app:
+	cd app && wails3 generate bindings -f '-tags purego' -d frontend/bindings -clean=true -ts -i
+	cd app/frontend && npm run build
+	cd app && CGO_ENABLED=0 go build -tags $(APP_TAGS) -trimpath -ldflags "-s -w" -o build/bin/cloudferry-app .
+
+# Vite dev server plus the app (a non-production build loads FRONTEND_DEVSERVER_URL).
+app-dev:
+	mkdir -p app/frontend/dist && touch app/frontend/dist/.keep
+	cd app/frontend && npm run dev -- --port 9245 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
+	cd app && FRONTEND_DEVSERVER_URL=http://127.0.0.1:9245 CGO_ENABLED=0 go run -tags purego .

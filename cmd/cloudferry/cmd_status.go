@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/ipc"
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
 
@@ -69,7 +69,7 @@ func apiTime(t *time.Time) time.Time {
 }
 
 // printAPIPair prints one pair from the daemon's answer, like the file form.
-func printAPIPair(w io.Writer, p ipc.Pair) {
+func printAPIPair(w io.Writer, p api.Pair) {
 	fmt.Fprintf(w, "%s: %s \u2194 %s\n", p.Name, p.Local, p.Remote)
 	if p.Linked {
 		fmt.Fprintln(w, "  linked:      yes")
@@ -120,15 +120,15 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	w := &errWriter{w: stdout}
 	// A running daemon is the source of truth (FR-19): ask it. Without one,
 	// fall back to the state files.
-	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
-	api, apiErr := cl.Status()
-	if apiErr != nil && !errors.Is(apiErr, ipc.ErrNoDaemon) {
+	cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
+	st, apiErr := cl.Status()
+	if apiErr != nil && !errors.Is(apiErr, api.ErrNoDaemon) {
 		fmt.Fprintf(stderr, "cloudferry status: the running CloudFerry does not answer properly: %v\n", apiErr)
 		return 1
 	}
 	if apiErr == nil {
-		byName := map[string]ipc.Pair{}
-		for _, ap := range api.Pairs {
+		byName := map[string]api.Pair{}
+		for _, ap := range st.Pairs {
 			byName[ap.Name] = ap
 		}
 		for _, p := range pairs {
@@ -138,7 +138,7 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 			}
 			fmt.Fprintf(w, "%s: %s \u2194 %s\n  not running: the daemon skipped this pair (see its log)\n\n", p.Name, p.Local, dest(p))
 		}
-		fmt.Fprintf(w, "daemon running (PID %d)\n", api.Daemon.PID)
+		fmt.Fprintf(w, "daemon running (PID %d)\n", st.Daemon.PID)
 		if w.err != nil {
 			fmt.Fprintf(stderr, "cloudferry status: cannot write to standard output: %v\n", w.err)
 			return 1

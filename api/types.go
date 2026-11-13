@@ -1,11 +1,14 @@
-package ipc
+// Package api is the public client side of the CloudFerry daemon API
+// (docs/API.md): the JSON types and a client for the unix socket. It uses only
+// the standard library so other programs (the desktop app) can import it.
+package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
-
-	"github.com/bezon/cloudferry/internal/history"
 )
 
 // Pair states as written in Pair.State (docs/API.md).
@@ -38,8 +41,8 @@ type Pair struct {
 	AuthAgeDays *int `json:"auth_age_days"`
 }
 
-// normalize makes nil lists encode as [] instead of null.
-func (p *Pair) normalize() {
+// Normalize makes nil lists encode as [] instead of null.
+func (p *Pair) Normalize() {
 	for _, l := range []*[]string{&p.Conflicts, &p.WouldDelete, &p.Skipped, &p.Unreadable} {
 		if *l == nil {
 			*l = []string{}
@@ -72,10 +75,42 @@ type (
 	}
 )
 
+// SocketPath is where the daemon listens inside the runtime directory.
+func SocketPath(runtimeDir string) string { return filepath.Join(runtimeDir, "daemon.sock") }
+
+// Event is one line of the event stream (docs/API.md). Data is the kind's JSON.
+type Event struct {
+	Seq  int64           `json:"seq"`
+	Time time.Time       `json:"time"`
+	Pair string          `json:"pair"`
+	Kind string          `json:"kind"`
+	Data json.RawMessage `json:"data"`
+}
+
+// HistoryEntry is one history row (docs/API.md).
+type HistoryEntry struct {
+	ID      int64     `json:"id"`
+	Time    time.Time `json:"time"`
+	Pair    string    `json:"pair"`
+	Kind    string    `json:"kind"`
+	Op      string    `json:"op"`
+	Path    string    `json:"path"`
+	Message string    `json:"message"`
+}
+
+// HistoryFilter selects history entries. Zero fields match everything.
+type HistoryFilter struct {
+	Pair   string `json:"pair"`
+	Kind   string `json:"kind"`
+	Q      string `json:"q"`      // case-insensitive (ASCII) substring of path or message
+	Before int64  `json:"before"` // only entries with id < Before (paging); 0 = from the newest
+	Limit  int    `json:"limit"`  // default 50, at most 500
+}
+
 // HistoryPage is the answer of GET /v1/history. NextBefore is null on the last page.
 type HistoryPage struct {
-	Entries    []history.Entry `json:"entries"`
-	NextBefore *int64          `json:"next_before"`
+	Entries    []HistoryEntry `json:"entries"`
+	NextBefore *int64         `json:"next_before"`
 }
 
 // Conflict is one conflict copy that still exists (GET /v1/conflicts).

@@ -57,6 +57,9 @@ func anyUnder(path string, dirs ...string) bool {
 	return false
 }
 
+// isStd reports whether an import path is in the standard library (no dot in the first element).
+func isStd(imp string) bool { return !strings.Contains(strings.SplitN(imp, "/", 2)[0], ".") }
+
 func TestImportRules(t *testing.T) {
 	core := []string{"internal/syncer", "internal/journal", "internal/watcher", "internal/config", "internal/history", "internal/ipc"}
 	for _, p := range listPackages(t) {
@@ -73,6 +76,9 @@ func TestImportRules(t *testing.T) {
 			if imp == "os/exec" && anyUnder(p.ImportPath, append(core, "internal/engine")...) &&
 				!under(p.ImportPath, "internal/engine/rclonecmd") {
 				bad("only internal/engine/rclonecmd may start processes")
+			}
+			if under(p.ImportPath, "api") && (isInternal || !isStd(imp)) {
+				bad("package api must use only the standard library (the desktop app imports it)")
 			}
 			if isInternal && under(p.ImportPath, "internal/config") {
 				bad("internal/config must not import internal packages")

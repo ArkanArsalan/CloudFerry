@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
 	"github.com/bezon/cloudferry/internal/history"
@@ -165,7 +166,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw}
 	var sinkEvent func(string, any)
 	if sink != nil {
-		sinkEvent = sink.handler(p.Name, func() ipc.Pair { return pairOf(pd) })
+		sinkEvent = sink.handler(p.Name, func() api.Pair { return pairOf(pd) })
 	}
 	if sinkEvent != nil || rules != nil {
 		cfg.OnEvent = func(kind string, data any) {
@@ -254,7 +255,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// The API comes up before any syncer runs. Another daemon on the socket
 	// (or an unusable socket) is fatal: one daemon per user.
 	ipc.Version = version
-	ln, err := ipc.Listen(ipc.SocketPath(s.env.Dirs.Runtime))
+	ln, err := ipc.Listen(api.SocketPath(s.env.Dirs.Runtime))
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)
 		for _, d := range ds {

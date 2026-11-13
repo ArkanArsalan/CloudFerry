@@ -7,9 +7,9 @@ import (
 	"io"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
@@ -27,7 +27,7 @@ func checkConfirmDeletes(pair string, st pairState) error {
 }
 
 // syncViaDaemon is "sync" (and "sync --confirm-deletes") against a running daemon.
-func syncViaDaemon(cl *ipc.Client, h ipc.Health, rest []string, confirm bool, stdout, stderr io.Writer) int {
+func syncViaDaemon(cl *api.Client, h api.Health, rest []string, confirm bool, stdout, stderr io.Writer) int {
 	var err error
 	switch {
 	case confirm:
@@ -76,10 +76,10 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 		pairs = []config.Pair{p}
 	}
 	// A running daemon does the work through its API (FR-19).
-	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+	cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
 	if h, err := cl.Health(); err == nil {
 		return syncViaDaemon(cl, h, rest, *confirm, stdout, stderr)
-	} else if !errors.Is(err, ipc.ErrNoDaemon) {
+	} else if !errors.Is(err, api.ErrNoDaemon) {
 		fmt.Fprintf(stderr, "cloudferry sync: the running CloudFerry does not answer properly: %v\n", err)
 		return 1
 	}

@@ -44,3 +44,18 @@ make build   # produces ./bin/cloudferry
 make test
 make lint
 ```
+
+## Desktop app (preview)
+
+A window and tray icon that show the live status of the running daemon. It is a separate Go module in `app/` (Wails v3, React); `make test` and `go build ./...` in the root never need it. Choice and reasons: [docs/spikes/desktop-app.md](docs/spikes/desktop-app.md).
+
+Requirements: Go 1.27, node 22 with npm, and the run-time libraries GTK 4 and WebKitGTK 6.0 (`sudo dnf install gtk4 webkitgtk6.0`; usually already there). The default build is cgo-free (`-tags purego`), so no `-devel` packages are needed. On GNOME the tray icon needs the AppIndicator extension.
+
+```
+make app-deps    # Wails CLI v3.1.0 (into ~/go/bin; put it on PATH) and npm ci
+make app         # builds app/build/bin/cloudferry-app
+cloudferry run   # in one terminal: the daemon (the app never starts it)
+./app/build/bin/cloudferry-app
+```
+
+`make app-dev` runs the frontend with hot reload. If the daemon is not running the app says so and connects by itself when it starts. Closing the window hides it to the tray; use the tray menu to quit.

@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/history"
@@ -48,10 +49,10 @@ func timePtr(t time.Time) *time.Time {
 	return &u
 }
 
-func (b *daemonBackend) pair(d *pairDaemon) ipc.Pair { return pairOf(d) }
+func (b *daemonBackend) pair(d *pairDaemon) api.Pair { return pairOf(d) }
 
 // pairOf is the API view of one pair.
-func pairOf(d *pairDaemon) ipc.Pair {
+func pairOf(d *pairDaemon) api.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
 	linked, watchFail, authOK := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK()
@@ -63,7 +64,7 @@ func pairOf(d *pairDaemon) ipc.Pair {
 	if pr, ok := provider.Get(d.pair.Provider); ok {
 		webURL = pr.WebURL(d.pair.RemotePath)
 	}
-	return ipc.Pair{
+	return api.Pair{
 		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pair), Provider: d.pair.Provider,
 		Linked: linked, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
@@ -72,18 +73,18 @@ func pairOf(d *pairDaemon) ipc.Pair {
 	}
 }
 
-func (b *daemonBackend) Status() ipc.Status {
-	st := ipc.Status{Pairs: []ipc.Pair{}}
+func (b *daemonBackend) Status() api.Status {
+	st := api.Status{Pairs: []api.Pair{}}
 	for _, d := range b.ds {
 		st.Pairs = append(st.Pairs, b.pair(d))
 	}
 	return st
 }
 
-func (b *daemonBackend) Pair(name string) (ipc.Pair, bool) {
+func (b *daemonBackend) Pair(name string) (api.Pair, bool) {
 	d := b.find(name)
 	if d == nil {
-		return ipc.Pair{}, false
+		return api.Pair{}, false
 	}
 	return b.pair(d), true
 }
@@ -91,7 +92,7 @@ func (b *daemonBackend) Pair(name string) (ipc.Pair, bool) {
 func (b *daemonBackend) lookup(name string) (*pairDaemon, error) {
 	d := b.find(name)
 	if d == nil {
-		return nil, fmt.Errorf("%w: there is no running pair %q", ipc.ErrNotFound, name)
+		return nil, fmt.Errorf("%w: there is no running pair %q", api.ErrNotFound, name)
 	}
 	return d, nil
 }
@@ -104,9 +105,9 @@ func (b *daemonBackend) SyncNow(name string) error {
 	st := d.s.Status()
 	switch {
 	case st.Paused:
-		return fmt.Errorf("%w: pair %q is paused; resume it first", ipc.ErrConflict, name)
+		return fmt.Errorf("%w: pair %q is paused; resume it first", api.ErrConflict, name)
 	case st.State == syncer.StateUnlinked:
-		return fmt.Errorf("%w: pair %q is not linked yet (run cloudferry link %s)", ipc.ErrConflict, name, name)
+		return fmt.Errorf("%w: pair %q is not linked yet (run cloudferry link %s)", api.ErrConflict, name, name)
 	}
 	d.s.SyncNow()
 	return nil
@@ -134,25 +135,25 @@ func (d *pairDaemon) setPaused(paused bool) error {
 	return nil
 }
 
-func (b *daemonBackend) Pause(name string) (ipc.Pair, error) {
+func (b *daemonBackend) Pause(name string) (api.Pair, error) {
 	d, err := b.lookup(name)
 	if err != nil {
-		return ipc.Pair{}, err
+		return api.Pair{}, err
 	}
 	if err := d.setPaused(true); err != nil {
-		return ipc.Pair{}, err
+		return api.Pair{}, err
 	}
 	d.s.Pause()
 	return b.pair(d), nil
 }
 
-func (b *daemonBackend) Resume(name string) (ipc.Pair, error) {
+func (b *daemonBackend) Resume(name string) (api.Pair, error) {
 	d, err := b.lookup(name)
 	if err != nil {
-		return ipc.Pair{}, err
+		return api.Pair{}, err
 	}
 	if err := d.setPaused(false); err != nil {
-		return ipc.Pair{}, err
+		return api.Pair{}, err
 	}
 	d.s.Resume()
 	return b.pair(d), nil
@@ -168,11 +169,11 @@ func (b *daemonBackend) ConfirmDeletes(name string) error {
 	}
 	st := d.s.Status()
 	if st.Paused {
-		return fmt.Errorf("%w: pair %q is paused; resume it first", ipc.ErrConflict, name)
+		return fmt.Errorf("%w: pair %q is paused; resume it first", api.ErrConflict, name)
 	}
 	if st.State != syncer.StateBlocked || st.Outcome != engine.DeleteGuard.String() {
 		return fmt.Errorf("%w: pair %q is not blocked by the delete guard, so there is nothing to confirm. "+
-			"It is only allowed after a sync was stopped for deleting too many files", ipc.ErrConflict, name)
+			"It is only allowed after a sync was stopped for deleting too many files", api.ErrConflict, name)
 	}
 	d.s.ConfirmDeletes()
 	d.s.SyncNow()
@@ -181,7 +182,7 @@ func (b *daemonBackend) ConfirmDeletes(name string) error {
 
 func (b *daemonBackend) History(f history.Filter) ([]history.Entry, int64, error) {
 	if b.hist == nil {
-		return nil, 0, fmt.Errorf("%w: the history store could not be opened (see the daemon log)", ipc.ErrUnavailable)
+		return nil, 0, fmt.Errorf("%w: the history store could not be opened (see the daemon log)", api.ErrUnavailable)
 	}
 	return b.hist.Query(f)
 }
@@ -203,15 +204,15 @@ const maxConflictPages = 4
 
 // Conflicts lists the recorded conflicts whose copy still exists in the
 // pair's local folder, newest first.
-func (b *daemonBackend) Conflicts(pair string) ([]ipc.Conflict, error) {
+func (b *daemonBackend) Conflicts(pair string) ([]api.Conflict, error) {
 	ds, err := b.selected(pair)
 	if err != nil {
 		return nil, err
 	}
 	if b.hist == nil {
-		return nil, fmt.Errorf("%w: the history store could not be opened (see the daemon log)", ipc.ErrUnavailable)
+		return nil, fmt.Errorf("%w: the history store could not be opened (see the daemon log)", api.ErrUnavailable)
 	}
-	var out []ipc.Conflict
+	var out []api.Conflict
 	for _, d := range ds {
 		var before int64
 		for page := 0; page < maxConflictPages; page++ {
@@ -224,7 +225,7 @@ func (b *daemonBackend) Conflicts(pair string) ([]ipc.Conflict, error) {
 					continue
 				}
 				if _, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Message))); err == nil {
-					out = append(out, ipc.Conflict{Pair: d.pair.Name, Path: e.Path, Copy: e.Message, Time: e.Time})
+					out = append(out, api.Conflict{Pair: d.pair.Name, Path: e.Path, Copy: e.Message, Time: e.Time})
 				}
 			}
 			if next == 0 {
@@ -237,19 +238,19 @@ func (b *daemonBackend) Conflicts(pair string) ([]ipc.Conflict, error) {
 	return out, nil
 }
 
-func (b *daemonBackend) Trash(pair string) ([]ipc.TrashItem, error) {
+func (b *daemonBackend) Trash(pair string) ([]api.TrashItem, error) {
 	ds, err := b.selected(pair)
 	if err != nil {
 		return nil, err
 	}
-	var out []ipc.TrashItem
+	var out []api.TrashItem
 	for _, d := range ds {
 		items, err := trash.Trash{Root: d.trashRoot}.List()
 		if err != nil {
 			return nil, fmt.Errorf("pair %s: %w", d.pair.Name, err)
 		}
 		for _, it := range items {
-			out = append(out, ipc.TrashItem{Pair: d.pair.Name, RunID: it.RunID, RunTime: it.RunTime.UTC(), Path: it.Path, Size: it.Size})
+			out = append(out, api.TrashItem{Pair: d.pair.Name, RunID: it.RunID, RunTime: it.RunTime.UTC(), Path: it.Path, Size: it.Size})
 		}
 	}
 	return out, nil
@@ -263,11 +264,11 @@ func (b *daemonBackend) RestoreTrash(pair, runID, path string) (string, error) {
 		return "", err
 	}
 	if b.check == nil {
-		return "", fmt.Errorf("%w: restoring is not available", ipc.ErrUnavailable)
+		return "", fmt.Errorf("%w: restoring is not available", api.ErrUnavailable)
 	}
 	local, problems := b.check(d.pair)
 	if problems != nil {
-		return "", fmt.Errorf("%w: pair %q is refused: %s", ipc.ErrConflict, pair, strings.Join(problems, "; "))
+		return "", fmt.Errorf("%w: pair %q is refused: %s", api.ErrConflict, pair, strings.Join(problems, "; "))
 	}
 	tr := trash.Trash{Root: d.trashRoot}
 	items, err := tr.List()
@@ -279,7 +280,7 @@ func (b *daemonBackend) RestoreTrash(pair, runID, path string) (string, error) {
 			return tr.Restore(it, local)
 		}
 	}
-	return "", fmt.Errorf("%w: there is no file %q in run %s of pair %s", ipc.ErrNotFound, path, runID, pair)
+	return "", fmt.Errorf("%w: there is no file %q in run %s of pair %s", api.ErrNotFound, path, runID, pair)
 }
 
 // eventSink turns the syncers' events into API events and history entries.
@@ -365,7 +366,7 @@ func (s *eventSink) store(e history.Entry) {
 }
 
 // handler returns the syncer.Config.OnEvent of one pair; pair is its API view.
-func (s *eventSink) handler(name string, pair func() ipc.Pair) func(kind string, data any) {
+func (s *eventSink) handler(name string, pair func() api.Pair) func(kind string, data any) {
 	return func(kind string, data any) {
 		now := time.Now()
 		switch v := data.(type) {
@@ -383,14 +384,14 @@ func (s *eventSink) handler(name string, pair func() ipc.Pair) func(kind string,
 				s.hub.Publish(name, "state", p)
 			}
 		case engine.Progress:
-			s.hub.Publish(name, "progress", ipc.ProgressData{Bytes: v.Bytes, TotalBytes: v.TotalBytes, Transfers: v.Transfers, File: v.CurrentFile})
+			s.hub.Publish(name, "progress", api.ProgressData{Bytes: v.Bytes, TotalBytes: v.TotalBytes, Transfers: v.Transfers, File: v.CurrentFile})
 		case engine.Transfer:
 			if kind == "conflict" {
-				s.hub.Publish(name, "conflict", ipc.ConflictData{Path: v.Path, Copy: v.Copy})
+				s.hub.Publish(name, "conflict", api.ConflictData{Path: v.Path, Copy: v.Copy})
 				s.store(history.Entry{Time: now, Pair: name, Kind: history.KindConflict, Path: v.Path, Message: v.Copy})
 				return
 			}
-			s.hub.Publish(name, "transfer", ipc.TransferData{Op: v.Op, Path: v.Path})
+			s.hub.Publish(name, "transfer", api.TransferData{Op: v.Op, Path: v.Path})
 			if v.Op != engine.OpConflict { // a conflict is stored as its own entry
 				s.store(history.Entry{Time: now, Pair: name, Kind: history.KindTransfer, Op: v.Op, Path: v.Path})
 			}
@@ -398,7 +399,7 @@ func (s *eventSink) handler(name string, pair func() ipc.Pair) func(kind string,
 			s.store(history.Entry{Time: now, Pair: name, Kind: history.KindSync,
 				Message: fmt.Sprintf("%d copied, %d deleted, %d conflicts, %s", v.Copied, v.Deleted, v.Conflicts, v.Duration.Round(time.Millisecond))})
 		case string:
-			s.hub.Publish(name, "error", ipc.ErrorData{Message: v})
+			s.hub.Publish(name, "error", api.ErrorData{Message: v})
 			s.store(history.Entry{Time: now, Pair: name, Kind: history.KindError, Message: v})
 		}
 	}

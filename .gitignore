@@ -27,3 +27,8 @@ graphify-out/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Desktop app (preview)
+/app/frontend/node_modules/
+/app/frontend/dist/
+/app/build/bin/

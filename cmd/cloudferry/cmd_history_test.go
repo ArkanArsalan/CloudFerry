@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/history"
-	"github.com/bezon/cloudferry/internal/ipc"
 )
 
 // A real in-process daemon (private rclone and temp dirs): a local edit that
@@ -21,7 +21,7 @@ func TestDaemonHistoryAndEvents(t *testing.T) {
 	e.linked(t)
 	stop, sock := e.startDaemon(t)
 	defer stop()
-	cl := &ipc.Client{SocketPath: sock}
+	cl := &api.Client{SocketPath: sock}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -30,7 +30,7 @@ func TestDaemonHistoryAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := <-ch
-	var p ipc.Pair
+	var p api.Pair
 	if first.Kind != "state" || first.Pair != "t" || json.Unmarshal(first.Data, &p) != nil || !p.Linked ||
 		p.WebURL == "" || p.AuthHelp == "" {
 		t.Fatalf("first event %+v, pair %+v: want a state event with the provider's web_url and auth_help", first, p)
@@ -59,7 +59,7 @@ func TestDaemonHistoryAndEvents(t *testing.T) {
 	for !sawTransfer {
 		select {
 		case ev := <-ch:
-			var td ipc.TransferData
+			var td api.TransferData
 			if ev.Kind == "transfer" && json.Unmarshal(ev.Data, &td) == nil && td.Op == "upload" && td.Path == "edit.txt" {
 				sawTransfer = true
 			}

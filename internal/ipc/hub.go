@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	"github.com/bezon/cloudferry/api"
 )
 
 // Hub limits.
@@ -12,15 +14,6 @@ const (
 	subBuffer = 256  // events a live subscriber may lag behind before it is dropped
 )
 
-// Event is one line of the event stream (docs/API.md). Data is the kind's JSON.
-type Event struct {
-	Seq  int64           `json:"seq"`
-	Time time.Time       `json:"time"`
-	Pair string          `json:"pair"`
-	Kind string          `json:"kind"`
-	Data json.RawMessage `json:"data"`
-}
-
 // Hub is the in-memory event hub: it numbers events, keeps the last HubSize
 // for replay and fans out to live subscribers. Publish never blocks: a
 // subscriber that falls subBuffer events behind is dropped (its channel is
@@ -28,12 +21,12 @@ type Event struct {
 type Hub struct {
 	mu   sync.Mutex
 	seq  int64
-	ring [HubSize]Event // event n lives at ring[(n-1)%HubSize]
-	subs map[chan Event]struct{}
+	ring [HubSize]api.Event // event n lives at ring[(n-1)%HubSize]
+	subs map[chan api.Event]struct{}
 }
 
 // NewHub returns an empty hub.
-func NewHub() *Hub { return &Hub{subs: map[chan Event]struct{}{}} }
+func NewHub() *Hub { return &Hub{subs: map[chan api.Event]struct{}{}} }
 
 // Publish assigns the next sequence number and the time, stores the event and
 // delivers it to the live subscribers. data is encoded as JSON once.
@@ -42,7 +35,7 @@ func (h *Hub) Publish(pair, kind string, data any) {
 	if err != nil {
 		raw = []byte("null")
 	}
-	ev := Event{Time: time.Now().UTC(), Pair: pair, Kind: kind, Data: raw}
+	ev := api.Event{Time: time.Now().UTC(), Pair: pair, Kind: kind, Data: raw}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.seq++
@@ -68,8 +61,8 @@ func (h *Hub) Seq() int64 {
 // Subscribe registers a live subscriber and, in the same step, returns the
 // buffered events with Seq > since (none if since < 0). live is closed when
 // the subscriber is dropped or cancel is called; cancel is safe to repeat.
-func (h *Hub) Subscribe(since int64) (replay []Event, live <-chan Event, cancel func()) {
-	ch := make(chan Event, subBuffer)
+func (h *Hub) Subscribe(since int64) (replay []api.Event, live <-chan api.Event, cancel func()) {
+	ch := make(chan api.Event, subBuffer)
 	h.mu.Lock()
 	if since >= 0 {
 		for n := max(since+1, h.seq-HubSize+1); n <= h.seq; n++ {

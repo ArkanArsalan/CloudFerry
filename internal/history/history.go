@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (D-013: no cgo)
 )
 
@@ -38,24 +39,11 @@ const (
 // timeLayout is fixed width and UTC, so that text order is time order.
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
-// Entry is one row. The JSON names are the API's HistoryEntry (docs/API.md).
-type Entry struct {
-	ID      int64     `json:"id"`
-	Time    time.Time `json:"time"`
-	Pair    string    `json:"pair"`
-	Kind    string    `json:"kind"`
-	Op      string    `json:"op"`
-	Path    string    `json:"path"`
-	Message string    `json:"message"`
-}
-
-// Filter selects entries. Zero fields match everything.
-type Filter struct {
-	Pair, Kind string
-	Q          string // case-insensitive (ASCII) substring of path or message
-	Before     int64  // only entries with id < Before (paging); 0 = from the newest
-	Limit      int    // default 50, at most 500
-}
+// Entry and Filter are the API types (docs/API.md); see package api.
+type (
+	Entry  = api.HistoryEntry
+	Filter = api.HistoryFilter
+)
 
 // DB is an open history database. Safe for concurrent use.
 type DB struct{ db *sql.DB }

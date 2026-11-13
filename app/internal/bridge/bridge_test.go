@@ -1,0 +1,115 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bezon/cloudferry/api"
+)
+
+type rec struct {
+	mu  sync.Mutex
+	got []string // "name" or "name:seq"
+}
+
+func (r *rec) Emit(name string, data any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch d := data.(type) {
+	case api.Event:
+		r.got = append(r.got, name+":"+d.Kind+":"+itoa(d.Seq))
+	case DaemonState:
+		if d.Up {
+			r.got = append(r.got, name+":up")
+		} else {
+			r.got = append(r.got, name+":down")
+		}
+	}
+}
+
+func (r *rec) has(want string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, g := range r.got {
+		if g == want {
+			return true
+		}
+	}
+	return false
+}
+
+func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// fakeDaemon serves /v1/events: it sends the given events, then ends the stream.
+func fakeDaemon(t *testing.T, sock string, sinces chan<- string, evs ...api.Event) *http.Server {
+	t.Helper()
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/events", func(w http.ResponseWriter, r *http.Request) {
+		sinces <- r.URL.Query().Get("since")
+		enc := json.NewEncoder(w)
+		for _, e := range evs {
+			enc.Encode(e)
+		}
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	return srv
+}
+
+func TestRunForwardsEventsAndReconnectsWithSince(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	r := &rec{}
+	s := New(sock, r)
+	s.Retry = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { Follow(ctx, s); close(done) }()
+
+	waitFor := func(want string) {
+		t.Helper()
+		for i := 0; i < 200 && !r.has(want); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !r.has(want) {
+			t.Fatalf("event %q never arrived; got %v", want, r.got)
+		}
+	}
+
+	// No daemon yet: the frontend is told it is down.
+	waitFor(EventDaemon + ":down")
+
+	sinces := make(chan string, 10)
+	srv := fakeDaemon(t, sock, sinces,
+		api.Event{Seq: 7, Pair: "p", Kind: "state", Data: json.RawMessage(`{}`)},
+		api.Event{Seq: 8, Pair: "p", Kind: "transfer", Data: json.RawMessage(`{}`)})
+	waitFor(EventDaemon + ":up")
+	waitFor(EventStream + ":transfer:8")
+	srv.Close() // the daemon goes away
+
+	waitFor(EventDaemon + ":down")
+	// It comes back (new socket file): the client asks for events after seq 8.
+	srv = fakeDaemon(t, sock, sinces, api.Event{Seq: 9, Pair: "p", Kind: "error", Data: json.RawMessage(`{}`)})
+	defer srv.Close()
+	waitFor(EventStream + ":error:9")
+
+	var seen []string
+	for len(sinces) > 0 {
+		seen = append(seen, <-sinces)
+	}
+	if len(seen) < 2 || seen[0] != "" || seen[len(seen)-1] != "8" {
+		t.Fatalf("since values = %q, want first empty (no replay) and last 8", seen)
+	}
+	cancel()
+	<-done
+}

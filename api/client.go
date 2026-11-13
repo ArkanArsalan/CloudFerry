@@ -1,4 +1,4 @@
-package ipc
+package api
 
 import (
 	"bufio"
@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/bezon/cloudferry/internal/history"
 )
 
 // Client talks to the daemon over its unix socket.
@@ -34,8 +32,8 @@ func (c *Client) http() *http.Client {
 	}
 }
 
-// do sends one request; a 2xx body is decoded into out (if not nil).
-func (c *Client) do(method, path string, out any) error { return c.doBody(method, path, nil, out) }
+// Do sends one request to an API path; a 2xx body is decoded into out (if not nil).
+func (c *Client) Do(method, path string, out any) error { return c.doBody(method, path, nil, out) }
 
 func dialError(err error) error {
 	var oe *net.OpError
@@ -103,52 +101,52 @@ func pairPath(name, action string) string {
 // Health asks whether the daemon is up.
 func (c *Client) Health() (Health, error) {
 	var h Health
-	err := c.do("GET", "/v1/health", &h)
+	err := c.Do("GET", "/v1/health", &h)
 	return h, err
 }
 
 // Status returns the daemon and all pairs.
 func (c *Client) Status() (Status, error) {
 	var s Status
-	err := c.do("GET", "/v1/status", &s)
+	err := c.Do("GET", "/v1/status", &s)
 	return s, err
 }
 
 // Pair returns one pair.
 func (c *Client) Pair(name string) (Pair, error) {
 	var p Pair
-	err := c.do("GET", pairPath(name, ""), &p)
+	err := c.Do("GET", pairPath(name, ""), &p)
 	return p, err
 }
 
 // Sync asks for a sync of one pair now.
-func (c *Client) Sync(name string) error { return c.do("POST", pairPath(name, "sync"), nil) }
+func (c *Client) Sync(name string) error { return c.Do("POST", pairPath(name, "sync"), nil) }
 
 // SyncAll asks for a sync of every pair now.
-func (c *Client) SyncAll() error { return c.do("POST", "/v1/sync", nil) }
+func (c *Client) SyncAll() error { return c.Do("POST", "/v1/sync", nil) }
 
 // Pause pauses a pair.
 func (c *Client) Pause(name string) (Pair, error) {
 	var p Pair
-	err := c.do("POST", pairPath(name, "pause"), &p)
+	err := c.Do("POST", pairPath(name, "pause"), &p)
 	return p, err
 }
 
 // Resume resumes a pair.
 func (c *Client) Resume(name string) (Pair, error) {
 	var p Pair
-	err := c.do("POST", pairPath(name, "resume"), &p)
+	err := c.Do("POST", pairPath(name, "resume"), &p)
 	return p, err
 }
 
 // ConfirmDeletes allows one forced sync after a delete-guard stop.
 func (c *Client) ConfirmDeletes(name string) error {
-	return c.do("POST", pairPath(name, "confirm-deletes"), nil)
+	return c.Do("POST", pairPath(name, "confirm-deletes"), nil)
 }
 
 // History returns one page of past activity, newest first, and the Before
 // value of the next page (0 when there is none).
-func (c *Client) History(f history.Filter) ([]history.Entry, int64, error) {
+func (c *Client) History(f HistoryFilter) ([]HistoryEntry, int64, error) {
 	q := url.Values{}
 	for k, v := range map[string]string{"pair": f.Pair, "kind": f.Kind, "q": f.Q} {
 		if v != "" {
@@ -162,7 +160,7 @@ func (c *Client) History(f history.Filter) ([]history.Entry, int64, error) {
 		q.Set("limit", strconv.Itoa(f.Limit))
 	}
 	var page HistoryPage
-	if err := c.do("GET", "/v1/history?"+q.Encode(), &page); err != nil {
+	if err := c.Do("GET", "/v1/history?"+q.Encode(), &page); err != nil {
 		return nil, 0, err
 	}
 	var next int64
@@ -175,14 +173,14 @@ func (c *Client) History(f history.Filter) ([]history.Entry, int64, error) {
 // Conflicts lists the conflict copies that still exist (all pairs if pair is "").
 func (c *Client) Conflicts(pair string) ([]Conflict, error) {
 	var cs []Conflict
-	err := c.do("GET", "/v1/conflicts?pair="+url.QueryEscape(pair), &cs)
+	err := c.Do("GET", "/v1/conflicts?pair="+url.QueryEscape(pair), &cs)
 	return cs, err
 }
 
 // Trash lists trash items (all pairs if pair is "").
 func (c *Client) Trash(pair string) ([]TrashItem, error) {
 	var items []TrashItem
-	err := c.do("GET", "/v1/trash?pair="+url.QueryEscape(pair), &items)
+	err := c.Do("GET", "/v1/trash?pair="+url.QueryEscape(pair), &items)
 	return items, err
 }
 

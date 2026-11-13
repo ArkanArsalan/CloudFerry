@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/bezon/cloudferry/internal/ipc"
+	"github.com/bezon/cloudferry/api"
 )
 
 const (
@@ -37,13 +37,13 @@ func pauseResume(cmd, synopsis string, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "cloudferry %s: %v\n", cmd, err)
 		return 1
 	}
-	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+	cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
 	call, msg := cl.Pause, "paused: no new syncs start, changes are still recorded (resume with \"cloudferry resume %s\")\n"
 	if cmd == "resume" {
 		call, msg = cl.Resume, "resumed: syncing again (a sync was requested)\n"
 	}
 	if _, err = call(p.Name); err != nil {
-		if errors.Is(err, ipc.ErrNoDaemon) {
+		if errors.Is(err, api.ErrNoDaemon) {
 			fmt.Fprintf(stderr, "cloudferry %s: cloudferry is not running; start it with `cloudferry run` or `cloudferry service install`\n", cmd)
 		} else {
 			fmt.Fprintf(stderr, "cloudferry %s: %v\n", cmd, err)

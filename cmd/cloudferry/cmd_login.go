@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/ipc"
 )
 
 const loginSynopsis = "cloudferry login [--config file] <pair>"
@@ -396,7 +396,7 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 	case !st.Linked:
 		fmt.Fprintf(stdout, "Next step: run \"cloudferry link %s\".\n", p.Name)
 	default:
-		cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+		cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
 		if err := cl.Sync(p.Name); err == nil {
 			fmt.Fprintf(stdout, "Asked the running CloudFerry to sync %s now.\n", p.Name)
 		} else {

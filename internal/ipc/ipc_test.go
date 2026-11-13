@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bezon/cloudferry/api"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,32 +13,30 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/bezon/cloudferry/internal/history"
 )
 
 type fakeBackend struct {
 	hub   *Hub
 	mu    sync.Mutex
-	pairs map[string]*Pair
+	pairs map[string]*api.Pair
 	syncs []string
 }
 
 func newFake() *fakeBackend {
-	return &fakeBackend{hub: NewHub(), pairs: map[string]*Pair{"t": {Name: "t", State: "idle", Linked: true}}}
+	return &fakeBackend{hub: NewHub(), pairs: map[string]*api.Pair{"t": {Name: "t", State: "idle", Linked: true}}}
 }
 
-func (f *fakeBackend) Status() Status {
+func (f *fakeBackend) Status() api.Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Status{Pairs: []Pair{*f.pairs["t"]}}
+	return api.Status{Pairs: []api.Pair{*f.pairs["t"]}}
 }
-func (f *fakeBackend) Pair(n string) (Pair, bool) {
+func (f *fakeBackend) Pair(n string) (api.Pair, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, ok := f.pairs[n]
 	if !ok {
-		return Pair{}, false
+		return api.Pair{}, false
 	}
 	return *p, true
 }
@@ -45,18 +44,18 @@ func (f *fakeBackend) SyncNow(n string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.pairs[n]; !ok {
-		return fmt.Errorf("%w: no pair %q", ErrNotFound, n)
+		return fmt.Errorf("%w: no pair %q", api.ErrNotFound, n)
 	}
 	f.syncs = append(f.syncs, n)
 	return nil
 }
 func (f *fakeBackend) SyncAll() { _ = f.SyncNow("t") }
-func (f *fakeBackend) set(n string, paused bool) (Pair, error) {
+func (f *fakeBackend) set(n string, paused bool) (api.Pair, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, ok := f.pairs[n]
 	if !ok {
-		return Pair{}, fmt.Errorf("%w: no pair %q", ErrNotFound, n)
+		return api.Pair{}, fmt.Errorf("%w: no pair %q", api.ErrNotFound, n)
 	}
 	p.Paused, p.State = paused, "idle"
 	if paused {
@@ -64,15 +63,19 @@ func (f *fakeBackend) set(n string, paused bool) (Pair, error) {
 	}
 	return *p, nil
 }
-func (f *fakeBackend) Pause(n string) (Pair, error)                           { return f.set(n, true) }
-func (f *fakeBackend) Resume(n string) (Pair, error)                          { return f.set(n, false) }
-func (f *fakeBackend) History(history.Filter) ([]history.Entry, int64, error) { return nil, 0, nil }
-func (f *fakeBackend) Conflicts(string) ([]Conflict, error)                   { return nil, nil }
-func (f *fakeBackend) Trash(string) ([]TrashItem, error)                      { return nil, nil }
-func (f *fakeBackend) RestoreTrash(string, string, string) (string, error)    { return "", ErrNotFound }
-func (f *fakeBackend) Events() *Hub                                           { return f.hub }
+func (f *fakeBackend) Pause(n string) (api.Pair, error)  { return f.set(n, true) }
+func (f *fakeBackend) Resume(n string) (api.Pair, error) { return f.set(n, false) }
+func (f *fakeBackend) History(api.HistoryFilter) ([]api.HistoryEntry, int64, error) {
+	return nil, 0, nil
+}
+func (f *fakeBackend) Conflicts(string) ([]api.Conflict, error) { return nil, nil }
+func (f *fakeBackend) Trash(string) ([]api.TrashItem, error)    { return nil, nil }
+func (f *fakeBackend) RestoreTrash(string, string, string) (string, error) {
+	return "", api.ErrNotFound
+}
+func (f *fakeBackend) Events() *Hub { return f.hub }
 func (f *fakeBackend) ConfirmDeletes(n string) error {
-	return fmt.Errorf("%w: not blocked", ErrConflict)
+	return fmt.Errorf("%w: not blocked", api.ErrConflict)
 }
 
 // start serves b on a socket in a fresh temp dir and returns a stop func that
@@ -99,7 +102,7 @@ func start(t *testing.T, path string, b Backend) (stop func() error) {
 
 func TestRoundTripAndContract(t *testing.T) {
 	f := newFake()
-	c := &Client{SocketPath: SocketPath(t.TempDir())}
+	c := &api.Client{SocketPath: api.SocketPath(t.TempDir())}
 	start(t, c.SocketPath, f)
 
 	if h, err := c.Health(); err != nil || h.PID != os.Getpid() {
@@ -127,25 +130,25 @@ func TestRoundTripAndContract(t *testing.T) {
 	if p, err := c.Resume("t"); err != nil || p.Paused {
 		t.Fatalf("resume: %+v %v", p, err)
 	}
-	if _, err := c.Pair("nope"); !errors.Is(err, ErrNotFound) {
+	if _, err := c.Pair("nope"); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("unknown pair: %v", err)
 	}
-	if err := c.Sync("nope"); !errors.Is(err, ErrNotFound) {
+	if err := c.Sync("nope"); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("sync unknown pair: %v", err)
 	}
-	if err := c.ConfirmDeletes("t"); !errors.Is(err, ErrConflict) {
+	if err := c.ConfirmDeletes("t"); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("confirm: %v", err)
 	}
-	var ae *APIError
-	if err := c.do("GET", "/v1/other", nil); !errors.As(err, &ae) || ae.Code != CodeNotFound || ae.HTTPStatus != 404 {
+	var ae *api.APIError
+	if err := c.Do("GET", "/v1/other", nil); !errors.As(err, &ae) || ae.Code != api.CodeNotFound || ae.HTTPStatus != 404 {
 		t.Errorf("unknown path: %v", err)
 	}
-	if err := (&Client{SocketPath: filepath.Join(t.TempDir(), "x.sock")}).Sync("t"); !errors.Is(err, ErrNoDaemon) {
+	if err := (&api.Client{SocketPath: filepath.Join(t.TempDir(), "x.sock")}).Sync("t"); !errors.Is(err, api.ErrNoDaemon) {
 		t.Errorf("no daemon: %v", err)
 	}
 
-	// The key set of Pair is the one in docs/API.md.
-	b, _ := json.Marshal(Pair{})
+	// The key set of api.Pair is the one in docs/API.md.
+	b, _ := json.Marshal(api.Pair{})
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	var got []string
@@ -157,13 +160,13 @@ func TestRoundTripAndContract(t *testing.T) {
 	sort.Strings(got)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Pair keys\n got %v\nwant %v", got, want)
+		t.Errorf("api.Pair keys\n got %v\nwant %v", got, want)
 	}
 }
 
 func TestSocketLifecycle(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
-	path := SocketPath(dir)
+	path := api.SocketPath(dir)
 	stop := start(t, path, newFake())
 	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("dir: %v %v", fi, err)
@@ -174,7 +177,7 @@ func TestSocketLifecycle(t *testing.T) {
 	if err := Serve(context.Background(), path, newFake()); err == nil {
 		t.Fatal("a second Serve on the same socket must fail")
 	}
-	if _, err := (&Client{SocketPath: path}).Health(); err != nil {
+	if _, err := (&api.Client{SocketPath: path}).Health(); err != nil {
 		t.Fatalf("first server damaged by the second: %v", err)
 	}
 	if err := stop(); err != nil {
@@ -196,7 +199,7 @@ func TestSocketLifecycle(t *testing.T) {
 		t.Fatalf("expected a stale socket file: %v", err)
 	}
 	stop2 := start(t, path, newFake())
-	if _, err := (&Client{SocketPath: path}).Health(); err != nil {
+	if _, err := (&api.Client{SocketPath: path}).Health(); err != nil {
 		t.Fatalf("stale socket not replaced: %v", err)
 	}
 	_ = stop2()
@@ -241,7 +244,7 @@ func TestHub(t *testing.T) {
 
 func TestEventsEndpoint(t *testing.T) {
 	f := newFake()
-	c := &Client{SocketPath: SocketPath(t.TempDir())}
+	c := &api.Client{SocketPath: api.SocketPath(t.TempDir())}
 	start(t, c.SocketPath, f)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -249,7 +252,7 @@ func TestEventsEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := func() Event {
+	next := func() api.Event {
 		select {
 		case ev, ok := <-ch:
 			if !ok {
@@ -259,10 +262,10 @@ func TestEventsEndpoint(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timeout waiting for an event")
 		}
-		return Event{}
+		return api.Event{}
 	}
 	ev := next()
-	var p Pair
+	var p api.Pair
 	if ev.Kind != "state" || ev.Pair != "t" || json.Unmarshal(ev.Data, &p) != nil || p.State != "idle" {
 		t.Fatalf("first event = %+v (pair %+v)", ev, p)
 	}
@@ -271,14 +274,14 @@ func TestEventsEndpoint(t *testing.T) {
 	if ev.Kind != "transfer" || ev.Seq != 1 || ev.Pair != "t" || ev.Time.IsZero() || string(ev.Data) != `{"op":"upload","path":"a.txt"}` {
 		t.Errorf("live event = %+v", ev)
 	}
-	var ae *APIError
+	var ae *api.APIError
 	if _, err := c.Events(ctx, 0); err != nil { // since=0 is valid
 		t.Fatal(err)
 	}
-	if err := c.do("GET", "/v1/events?since=x", nil); !errors.As(err, &ae) || ae.Code != CodeBadRequest {
+	if err := c.Do("GET", "/v1/events?since=x", nil); !errors.As(err, &ae) || ae.Code != api.CodeBadRequest {
 		t.Errorf("bad since: %v", err)
 	}
-	if err := c.do("GET", "/v1/files/status?path=/x", nil); !errors.As(err, &ae) || ae.HTTPStatus != 501 || ae.Code != CodeUnavailable {
+	if err := c.Do("GET", "/v1/files/status?path=/x", nil); !errors.As(err, &ae) || ae.HTTPStatus != 501 || ae.Code != api.CodeUnavailable {
 		t.Errorf("files/status: %v", err)
 	}
 }

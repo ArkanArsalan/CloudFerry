@@ -6,8 +6,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/history"
-	"github.com/bezon/cloudferry/internal/ipc"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 
 // daemonError prints a client error; "not running" gets the usual hint.
 func daemonError(cmd string, err error, stderr io.Writer) int {
-	if errors.Is(err, ipc.ErrNoDaemon) {
+	if errors.Is(err, api.ErrNoDaemon) {
 		fmt.Fprintf(stderr, "cloudferry %s: cloudferry is not running; start it with `cloudferry run` or `cloudferry service install`\n", cmd)
 	} else {
 		fmt.Fprintf(stderr, "cloudferry %s: %v\n", cmd, err)
@@ -44,7 +44,7 @@ func cmdLog(args []string, stdout, stderr io.Writer) int {
 	if s == nil {
 		return code
 	}
-	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+	cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
 	es, _, err := cl.History(history.Filter{Pair: *pair, Kind: *kind, Q: strings.Join(rest, " "), Limit: *n})
 	if err != nil {
 		return daemonError("log", err, stderr)
@@ -75,7 +75,7 @@ func cmdWatch(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+	cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
 	ch, err := cl.Events(ctx, -1)
 	if err != nil {
 		return daemonError("watch", err, stderr)

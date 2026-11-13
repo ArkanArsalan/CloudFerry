@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
 	"github.com/bezon/cloudferry/internal/watcher"
@@ -78,11 +78,11 @@ func TestBackendConfirmDeletesOnlyWhenGuardBlocked(t *testing.T) {
 		return idle.s.Status().State == syncer.StateIdle && guard.s.Status().State == syncer.StateBlocked && other.s.Status().State == syncer.StateBlocked
 	})
 	for _, name := range []string{"idle", "other"} {
-		if err := b.ConfirmDeletes(name); !errors.Is(err, ipc.ErrConflict) {
+		if err := b.ConfirmDeletes(name); !errors.Is(err, api.ErrConflict) {
 			t.Errorf("%s: err = %v, want ErrConflict", name, err)
 		}
 	}
-	if err := b.ConfirmDeletes("missing"); !errors.Is(err, ipc.ErrNotFound) {
+	if err := b.ConfirmDeletes("missing"); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("missing: %v", err)
 	}
 	if n := len(oeng.calls()); n != 1 {
@@ -100,12 +100,12 @@ func TestBackendConfirmDeletesOnlyWhenGuardBlocked(t *testing.T) {
 // startDaemon runs the daemon in-process and waits for its socket.
 func (e *testEnv) startDaemon(t *testing.T) (stop func() int, sock string) {
 	t.Helper()
-	sock = ipc.SocketPath(filepath.Join(e.root, "xr", "cloudferry"))
+	sock = api.SocketPath(filepath.Join(e.root, "xr", "cloudferry"))
 	ctx, cancel := context.WithCancel(context.Background())
 	var logs lockedBuf
 	done := make(chan int, 1)
 	go func() { done <- runDaemon(ctx, []string{"--config", e.cfg}, &logs, &logs) }()
-	cl := &ipc.Client{SocketPath: sock}
+	cl := &api.Client{SocketPath: sock}
 	waitCond(t, "the daemon's socket\n"+logs.String(), func() bool { _, err := cl.Health(); return err == nil })
 	var once sync.Once
 	code := -1
