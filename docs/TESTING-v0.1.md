@@ -6,11 +6,16 @@ What is not there yet: the background service (it runs in a terminal), the autom
 
 ## 1. Build
 
+Build from a clean copy of the GitHub version, so you never test code that is still being worked on in `~/Projects/CloudFerry`:
+
 ```bash
-cd ~/Projects/CloudFerry
+git clone https://github.com/ArkanArsalan/CloudFerry ~/CloudFerry-build
+cd ~/CloudFerry-build
 make build
 ./bin/cloudferry version
 ```
+
+All commands below are run from `~/CloudFerry-build`. To get a newer version later: `cd ~/CloudFerry-build && git pull && make build`.
 
 ## 2. Make a test folder with a few files
 
@@ -60,7 +65,7 @@ Terminal 1:
 
 Terminal 2:
 ```bash
-cd ~/Projects/CloudFerry
+cd ~/CloudFerry-build
 echo "edited on fedora $(date)" >> ~/CloudFerryTest/notes.txt
 ./bin/cloudferry status
 ```
