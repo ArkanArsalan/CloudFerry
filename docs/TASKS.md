@@ -26,7 +26,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.7 | Syncer: pair state machine, debounce + max wait, single-flight, poll timer, startup sync, journal acknowledgement | 4, 5, 6 | done |
 | T-0.1.8 | Safe first link (library in `engine/rclonecmd`): create the dedicated cloud folder, marker, preview of differences, rename differing local copies, resync path2 with trash, one retry (D-025). The `cloudferry link` command itself is wired in T-0.1.10 | 8, 10, 38 | done |
 | T-0.1.9 | Reliability: backoff, offline detection, crash/stale-lock recovery, clean shutdown | 11 | todo |
-| T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | in-progress |
+| T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | done |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | todo |
 | T-0.1.12 | End-to-end suite: real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | todo |
 | M-0.1 | Milestone report, graphify, stakeholder real-iCloud test on a test folder | | todo |
@@ -62,6 +62,8 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.8 qa-review | T-0.1.10 | `cloudferry link`: show the preview (uploads, downloads, files kept twice with their new names, whether the cloud folder will be created, the size-only warning) and ask for confirmation; on a failed apply show `Result.LocalRenamed` and say that running link again is safe (the renamed files then appear as local-only). |
 | T-0.1.8 qa-review | M-0.1 real-iCloud test | First link on a small test folder: does iCloud give a common hash (watch for the size-only warning; `--download` reads every file, so keep the test folder small)? A cloud name differing only in letter case from a local name; a file edited while linking; running preview twice. |
 | T-0.1.8 qa-review | later (minor) | Rename planning does not see a cloud DIRECTORY with the candidate name, nor case-only differences; no loss (cloud wins, local copy in trash). A file name containing ": file not in " could hide one error line from `checkErrors`; exit code and `!` lines are the backstop. |
+| T-0.1.10 qa-review | T-0.1.9 | Daemon does not reload config or notice a later `link` without a restart (document; reload is v0.3). When a pair's watcher dies, consider restarting it once the folder is back. |
+| T-0.1.10 qa-review | T-0.3.2 (IPC) | Replace the PID-file + SIGUSR1 mechanism with the socket API (no PID reuse risk). |
 | T-0.1.7 qa-review | T-0.1.8 | The syncer only reads `Config.Linked`: after a successful link, build a new Syncer (or add `SetLinked`); never mutate the config of a running one. |
 | T-0.1.7 qa-review | T-0.1.9 | An engine error other than `ErrInnerMount` (e.g. rclone binary missing) goes to automatic backoff forever: classify permanent errors as blocked. Add a test that a failed Ack leaves entries pending and only sets Reason. |
 | T-0.1.7 qa-review | T-0.1.10 | `ConfirmDeletes` is only meaningful together with `SyncNow`, from the delete-guard prompt. Show `watcher.Unreadable()`, `Skipped()` and `LastError()` in `status`. |

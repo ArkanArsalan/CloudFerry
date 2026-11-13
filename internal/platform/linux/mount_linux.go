@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -171,4 +172,35 @@ func badFS(t string) bool {
 		return true
 	}
 	return false
+}
+
+// InnerMounts returns the mount points strictly inside path (not path
+// itself), sorted. Failure to read the mount table is an error (fail closed).
+// path should already be symlink-resolved.
+func InnerMounts(path string) ([]string, error) {
+	f, err := os.Open("/proc/self/mountinfo")
+	if err != nil {
+		return nil, fmt.Errorf("read mount table: %w", err)
+	}
+	defer f.Close()
+	mounts, err := parseMountInfo(f)
+	if err != nil {
+		return nil, fmt.Errorf("read mount table: %w", err)
+	}
+	return innerMounts(path, mounts), nil
+}
+
+func innerMounts(path string, mounts []mount) []string {
+	p := filepath.Clean(path)
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range mounts {
+		mp := filepath.Clean(m.Point)
+		if mp != p && containsPath(p, mp) && !seen[mp] {
+			seen[mp] = true
+			out = append(out, mp)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

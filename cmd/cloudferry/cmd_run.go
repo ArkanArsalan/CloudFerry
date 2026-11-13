@@ -1,0 +1,263 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/bezon/cloudferry/internal/config"
+	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/bezon/cloudferry/internal/watcher"
+)
+
+const runSynopsis = "cloudferry run [--config file]"
+
+// cmdRun is the daemon in the foreground: SIGINT or SIGTERM stops it cleanly.
+func cmdRun(args []string, stdout, stderr io.Writer) int {
+	ctx, cancel := signalContext()
+	defer cancel()
+	return runDaemon(ctx, args, stdout, stderr)
+}
+
+// stateWriter records one pair's status in its state file and logs state
+// changes. File writes are limited to one per second unless the state
+// changed.
+type stateWriter struct {
+	mu        sync.Mutex
+	log       *slog.Logger
+	path      string
+	name      string
+	st        pairState // linked flag and time are fixed while the daemon runs
+	w         *watcher.Watcher
+	lastWrite time.Time
+	lastKey   string
+	logged    map[string]bool
+	watchFail string // set when the watcher stopped with an error
+}
+
+func (sw *stateWriter) onChange(st syncer.Status) {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	key := string(st.State) + "|" + st.Reason + "|" + st.Outcome
+	changed := key != sw.lastKey
+	if changed {
+		sw.lastKey = key
+		attrs := []any{"pair", sw.name, "state", string(st.State), "pending", st.Pending}
+		if st.Reason != "" {
+			attrs = append(attrs, "reason", st.Reason)
+		}
+		if st.Outcome != "" {
+			attrs = append(attrs, "last_result", st.Outcome)
+		}
+		level := slog.LevelInfo
+		if st.State == syncer.StateBlocked || st.State == syncer.StateAuthRequired {
+			level = slog.LevelWarn
+		}
+		sw.log.Log(context.Background(), level, "pair state", attrs...)
+	}
+	sw.warnWatcher()
+	if changed || time.Since(sw.lastWrite) >= time.Second {
+		sw.write(st)
+	}
+}
+
+// warnWatcher logs each folder the watcher skipped or could not read, once.
+func (sw *stateWriter) warnWatcher() {
+	for _, f := range []struct {
+		what  string
+		items []string
+	}{{"skipped folder (on another device or filesystem)", sw.w.Skipped()}, {"unreadable folder", sw.w.Unreadable()}} {
+		for _, it := range f.items {
+			if k := f.what + it; !sw.logged[k] {
+				sw.logged[k] = true
+				sw.log.Warn("watcher: "+f.what, "pair", sw.name, "folder", it)
+			}
+		}
+	}
+}
+
+func (sw *stateWriter) write(st syncer.Status) {
+	sw.lastWrite = time.Now()
+	if sw.watchFail != "" {
+		st.Reason = sw.watchFail
+	}
+	sw.st.Status = &st
+	sw.st.WatchSkipped, sw.st.WatchUnreadable, sw.st.WatchError = sw.w.Skipped(), sw.w.Unreadable(), sw.w.LastError()
+	if err := writeState(sw.path, sw.st); err != nil {
+		sw.log.Error("cannot write the state file", "pair", sw.name, "error", err.Error())
+	}
+}
+
+// pairDaemon is everything one pair owns while the daemon runs.
+type pairDaemon struct {
+	pair config.Pair
+	lock *pairLock
+	j    *journal.Journal
+	w    *watcher.Watcher
+	s    *syncer.Syncer
+	sw   *stateWriter
+}
+
+func (d *pairDaemon) close() {
+	d.j.Close()
+	d.lock.Release()
+}
+
+// prepareDaemon checks one pair and builds its parts; nothing runs yet. The
+// error is plain English ready to log.
+func (a *app) prepareDaemon(p config.Pair, log *slog.Logger) (*pairDaemon, error) {
+	pp := a.paths(p.Name)
+	lock, err := lockPair(a.env.Dirs.Runtime, p.Name, "run")
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*pairDaemon, error) { lock.Release(); return nil, err }
+
+	local, problems := a.checkPair(p)
+	if problems != nil {
+		return fail(fmt.Errorf("refused: %s", strings.Join(problems, "; ")))
+	}
+	st, err := readState(pp.State)
+	if err != nil {
+		return fail(err)
+	}
+	if err := pp.prepare(p); err != nil {
+		return fail(err)
+	}
+	j, err := journal.Open(pp.Journal)
+	if err != nil {
+		return fail(fmt.Errorf("cannot open the change journal: %w", err))
+	}
+	if j.Damaged() {
+		log.Warn("the change journal was damaged; the next sync will treat everything as changed", "pair", p.Name)
+	}
+	w, err := watcher.New(local, p.IgnorePatterns())
+	if err != nil {
+		j.Close()
+		return fail(fmt.Errorf("cannot watch the local folder: %w", err))
+	}
+	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}}
+	s, err := syncer.New(syncer.Config{
+		Name: p.Name, Request: a.request(p, local, pp),
+		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
+		Linked: st.Linked, OnChange: sw.onChange,
+	}, a.runner, j, w.Events())
+	if err != nil {
+		j.Close()
+		return fail(err)
+	}
+	if !st.Linked {
+		log.Warn("pair is not linked yet: changes are recorded but nothing is synced. Run \"cloudferry link "+p.Name+"\", then restart the daemon", "pair", p.Name)
+	}
+	return &pairDaemon{pair: p, lock: lock, j: j, w: w, s: s, sw: sw}, nil
+}
+
+// runDaemon runs until ctx is cancelled. Exit 0 after a clean stop; 1 if
+// every pair was refused.
+func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("run")
+	if _, code, done := parseArgs(fs, "run", runSynopsis, args, 0, 0, stdout, stderr); done {
+		return code
+	}
+	s, code := loadSetup("run", *cfgFlag, stderr)
+	if s == nil {
+		return code
+	}
+	a, err := s.newApp(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)
+		return 1
+	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+
+	ignoreSyncSignal() // never let a stray "sync now" kill us between steps
+	usr1, stopUsr1 := notifySync()
+	defer stopUsr1()
+
+	var ds []*pairDaemon
+	for _, p := range s.cfg.Pairs {
+		d, err := a.prepareDaemon(p, log)
+		if err != nil {
+			log.Error("pair skipped", "pair", p.Name, "problem", err.Error())
+			continue
+		}
+		ds = append(ds, d)
+	}
+	if len(ds) == 0 {
+		fmt.Fprintln(stderr, "cloudferry run: no pair can run (see the messages above)")
+		return 1
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	var watchersLeft atomic.Int32
+	watchersLeft.Store(int32(len(ds)))
+	var allGone atomic.Bool
+	const gone = "local folder %s for pair %s is gone or cannot be watched: syncing for this pair is unreliable; fix the folder and restart \"cloudferry run\""
+	for _, d := range ds {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if err := d.w.Run(ctx); err != nil && ctx.Err() == nil {
+				msg := fmt.Sprintf(gone, d.pair.Local, d.pair.Name)
+				log.Error(msg, "error", err.Error())
+				d.sw.mu.Lock()
+				d.sw.watchFail = msg
+				d.sw.write(d.s.Status())
+				d.sw.mu.Unlock()
+				if watchersLeft.Add(-1) == 0 {
+					allGone.Store(true)
+					fmt.Fprintln(stderr, "cloudferry run: "+msg)
+					cancel()
+				}
+			}
+		}()
+		go func() { defer wg.Done(); _ = d.s.Run(ctx) }()
+	}
+	log.Info("CloudFerry is running", "pairs", len(ds))
+
+	// SIGUSR1 = "sync now" on all pairs; a ticker keeps the state files fresh.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-usr1:
+				log.Info("sync requested")
+				for _, d := range ds {
+					d.s.SyncNow()
+				}
+			case <-tick.C:
+				for _, d := range ds {
+					d.sw.onChange(d.s.Status())
+				}
+			}
+		}
+	}()
+
+	<-ctx.Done()
+	log.Info("stopping: waiting for running syncs to stop")
+	wg.Wait() // syncers return once rclone has stopped (the runner's timeout)
+	for _, d := range ds {
+		d.sw.mu.Lock()
+		d.sw.write(d.s.Status()) // last status, always
+		d.sw.mu.Unlock()
+		d.close()
+	}
+	log.Info("stopped")
+	if allGone.Load() {
+		return 1
+	}
+	return 0
+}

@@ -192,3 +192,14 @@ func TestCheckSyncDirSymlinkAndRelative(t *testing.T) {
 		t.Error("symlink loop: want an error")
 	}
 }
+
+func TestInnerMounts(t *testing.T) {
+	ms := []mount{{"/", "ext4"}, {"/a/b", "ext4"}, {"/a/b/c", "fuse.rclone"}, {"/a/bc", "ext4"}, {"/a/b/c", "x"}, {"/a/b/d e", "tmpfs"}}
+	got := innerMounts("/a/b", ms)
+	if len(got) != 2 || got[0] != "/a/b/c" || got[1] != "/a/b/d e" {
+		t.Errorf("got %v", got)
+	}
+	if got := innerMounts("/a/b/c", ms); len(got) != 0 {
+		t.Errorf("got %v, want none", got)
+	}
+}

@@ -1,0 +1,242 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/bezon/cloudferry/internal/config"
+	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/bezon/cloudferry/internal/syncer"
+)
+
+const syncSynopsis = "cloudferry sync [--confirm-deletes] [--config file] [pair]"
+
+// checkConfirmDeletes allows a forced run only for a pair whose state file
+// says it is blocked by the delete guard (invariant I4).
+func checkConfirmDeletes(pair string, st pairState) error {
+	if !guardBlocked(st) {
+		return fmt.Errorf("pair %q is not blocked by the delete guard, so --confirm-deletes does not apply. "+
+			"It is only allowed after a sync was stopped for deleting too many files (see \"cloudferry status %s\")", pair, pair)
+	}
+	return nil
+}
+
+func cmdSync(args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("sync")
+	confirm := fs.Bool("confirm-deletes", false, "run one sync that is allowed to pass the delete guard (only for a pair it blocked)")
+	rest, code, done := parseArgs(fs, "sync", syncSynopsis, args, 0, 1, stdout, stderr)
+	if done {
+		return code
+	}
+	if *confirm && len(rest) != 1 {
+		fmt.Fprintf(stderr, "cloudferry sync: --confirm-deletes needs exactly one pair name\nUsage: %s\n", syncSynopsis)
+		return 2
+	}
+	s, code := loadSetup("sync", *cfgFlag, stderr)
+	if s == nil {
+		return code
+	}
+	pairs := s.cfg.Pairs
+	named := len(rest) == 1
+	if named {
+		p, err := s.pair(rest[0])
+		if err != nil {
+			fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+			return 1
+		}
+		pairs = []config.Pair{p}
+	}
+	ctx, cancel := signalContext()
+	defer cancel()
+	a, err := s.newApp(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+		return 1
+	}
+
+	ignoreSyncSignal() // before any lock: see cmdLink
+	var free []config.Pair
+	var daemons []int // PIDs of daemons holding a pair's lock
+	for _, p := range pairs {
+		lock, err := lockPair(s.env.Dirs.Runtime, p.Name, "sync")
+		var le *lockedError
+		switch {
+		case errors.As(err, &le):
+			if le.Role != "" && le.Role != "run" {
+				fmt.Fprintf(stderr, "cloudferry sync: a one-time %s for pair %s is running right now; try again when it has finished\n", le.Role, p.Name)
+				return 1
+			}
+			daemons = append(daemons, le.PID)
+			continue
+		case err != nil:
+			fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+			return 1
+		}
+		defer lock.Release()
+		free = append(free, p)
+	}
+
+	failed, synced := 0, 0
+	if len(daemons) > 0 {
+		if *confirm {
+			fmt.Fprintf(stderr, "cloudferry sync: a running CloudFerry (PID %d) is using pair %q. "+
+				"--confirm-deletes only works when no daemon is running: stop it first (Ctrl-C in its terminal), then run this again.\n", daemons[0], rest[0])
+			return 1
+		}
+		sent := map[int]bool{}
+		for _, pid := range daemons {
+			if pid <= 0 || !pidAlive(pid) {
+				fmt.Fprintln(stderr, "cloudferry sync: a CloudFerry process holds the lock but its PID cannot be read; try again in a moment")
+				failed++
+			} else if !sent[pid] {
+				if err := signalSync(pid); err != nil {
+					fmt.Fprintf(stderr, "cloudferry sync: cannot signal the running CloudFerry (PID %d): %v\n", pid, err)
+					failed++
+				} else {
+					sent[pid] = true
+					fmt.Fprintf(stdout, "asked the running CloudFerry (PID %d) to sync now\n", pid)
+					synced++
+				}
+			}
+		}
+	}
+	for _, p := range free {
+		switch syncOne(ctx, a, p, named, *confirm, stdout, stderr) {
+		case syncOK:
+			synced++
+		case syncSkipped:
+		default:
+			failed++
+		}
+	}
+	if failed == 0 && synced == 0 {
+		fmt.Fprintln(stderr, "cloudferry sync: no linked pair to sync. Run \"cloudferry link <pair>\" first.")
+		return 1
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+type syncResult int
+
+const (
+	syncOK syncResult = iota
+	syncFailed
+	syncSkipped // not linked, in an all-pairs run
+)
+
+// syncOne runs ONE sync of one pair directly (no daemon). The caller holds
+// the pair's lock.
+func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, stdout, stderr io.Writer) syncResult {
+	local, problems := a.checkPair(p)
+	if problems != nil {
+		refuse(stderr, p.Name, problems)
+		return syncFailed
+	}
+	pp := a.paths(p.Name)
+	st, err := readState(pp.State)
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+		return syncFailed
+	}
+	if !st.Linked {
+		if !named {
+			fmt.Fprintf(stdout, "skipping pair %q: not linked yet (run cloudferry link %s)\n", p.Name, p.Name)
+			return syncSkipped
+		}
+		fmt.Fprintf(stderr, "cloudferry sync: pair %q is not linked yet: run cloudferry link %s\n", p.Name, p.Name)
+		return syncFailed
+	}
+	if confirm {
+		if err := checkConfirmDeletes(p.Name, st); err != nil {
+			fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+			return syncFailed
+		}
+	}
+	if err := pp.prepare(p); err != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+		return syncFailed
+	}
+	j, err := journal.Open(pp.Journal)
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: cannot open the change journal of pair %q: %v\n", p.Name, err)
+		return syncFailed
+	}
+	defer j.Close()
+
+	req := a.request(p, local, pp)
+	req.ForceDeletes = confirm // one user-confirmed run (I4); never set otherwise
+	m := j.Mark()              // only entries written before the run may be acknowledged
+	fmt.Fprintf(stdout, "Syncing %q (%s <-> %s) ...\n", p.Name, local, dest(p))
+	res, err := a.runner.Sync(ctx, req)
+	if err == nil && res.Outcome == rclonecmd.OK {
+		if ackErr := j.Ack(m); ackErr != nil {
+			fmt.Fprintf(stderr, "warning: could not acknowledge the journal: %v\n", ackErr)
+		}
+	}
+	st.Status = oneShotStatus(st.Status, p.Name, res, err, j.PendingCount(), time.Now())
+	if werr := writeState(pp.State, st); werr != nil {
+		fmt.Fprintf(stderr, "warning: could not write the state file: %v\n", werr)
+	}
+
+	switch {
+	case err != nil:
+		fmt.Fprintf(stderr, "cloudferry sync: pair %q: the sync could not run: %v\n", p.Name, err)
+		return syncFailed
+	case res.Outcome != rclonecmd.OK:
+		fmt.Fprintf(stderr, "cloudferry sync: pair %q: %s\n", p.Name, describeOutcome(res.Outcome, p.Name, p.MaxDeletePercent))
+		if res.Message != "" {
+			fmt.Fprintf(stderr, "  rclone said: %s\n", res.Message)
+		}
+		return syncFailed
+	}
+	fmt.Fprintf(stdout, "pair %q is in sync: %d copied, %d deleted (moved to the trash), %d renamed.\n", p.Name, res.Copied, res.Deleted, res.Renamed)
+	for _, c := range res.Conflicts {
+		fmt.Fprintf(stdout, "  conflict (both versions kept): %s\n", c)
+	}
+	return syncOK
+}
+
+// oneShotStatus turns the result of a direct run into the status recorded in
+// the state file, with the same state mapping as the syncer.
+func oneShotStatus(prev *syncer.Status, name string, res rclonecmd.Result, err error, pending int, now time.Time) *syncer.Status {
+	st := syncer.Status{Name: name}
+	if prev != nil {
+		st = *prev
+		st.Conflicts = append([]string(nil), prev.Conflicts...)
+	}
+	st.LastAttempt, st.Pending = now, pending
+	st.State, st.Reason, st.Outcome = syncer.StateBackoff, "", "error"
+	if err != nil {
+		st.Reason = err.Error()
+		if errors.Is(err, rclonecmd.ErrInnerMount) {
+			st.State = syncer.StateBlocked
+		}
+		return &st
+	}
+	st.Outcome, st.Reason = res.Outcome.String(), res.Message
+	switch res.Outcome {
+	case rclonecmd.OK:
+		st.State, st.Reason, st.LastSync, st.NextRetry = syncer.StateIdle, "", now, time.Time{}
+		st.Skipped = append([]string(nil), res.Skipped...)
+		st.Conflicts = append(st.Conflicts, res.Conflicts...)
+		if n := len(st.Conflicts); n > 100 {
+			st.Conflicts = append([]string(nil), st.Conflicts[n-100:]...)
+		}
+	case rclonecmd.Retryable, rclonecmd.LockHeld:
+		st.State = syncer.StateBackoff
+	case rclonecmd.Offline:
+		st.State = syncer.StateOffline
+	case rclonecmd.AuthRequired:
+		st.State = syncer.StateAuthRequired
+	default:
+		st.State = syncer.StateBlocked
+	}
+	return &st
+}
