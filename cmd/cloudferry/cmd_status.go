@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
 
+	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
 
@@ -59,8 +61,39 @@ func listLimited(w io.Writer, label string, items []string, max int) {
 	}
 }
 
-// cmdStatus reads the state files and lock files. It never takes a lock and
-// never runs rclone.
+func apiTime(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
+}
+
+// printAPIPair prints one pair from the daemon's answer, like the file form.
+func printAPIPair(w io.Writer, p ipc.Pair) {
+	fmt.Fprintf(w, "%s: %s \u2194 %s\n", p.Name, p.Local, p.Remote)
+	if p.Linked {
+		fmt.Fprintln(w, "  linked:      yes")
+	} else {
+		fmt.Fprintf(w, "  linked:      no (run \"cloudferry link %s\")\n", p.Name)
+	}
+	fmt.Fprintf(w, "  state:       %s\n", p.State)
+	if p.Reason != "" {
+		fmt.Fprintf(w, "  reason:      %s\n", p.Reason)
+	}
+	fmt.Fprintf(w, "  last sync:   %s\n", ago(apiTime(p.LastSync)))
+	fmt.Fprintf(w, "  pending:     %d change(s) waiting to be synced\n", p.Pending)
+	if p.Outcome != "" {
+		fmt.Fprintf(w, "  last result: %s (%s)\n", p.Outcome, ago(apiTime(p.LastAttempt)))
+	}
+	listLimited(w, "conflicts (both versions are kept)", p.Conflicts, 10)
+	listLimited(w, "files the stopped sync would have deleted (nothing was deleted)", p.WouldDelete, 10)
+	listLimited(w, "folders the watcher skipped", p.Skipped, 10)
+	listLimited(w, "folders the watcher could not read", p.Unreadable, 10)
+	fmt.Fprintln(w)
+}
+
+// cmdStatus asks the daemon if it runs; otherwise it reads the state files and
+// lock files. It never takes a lock and never runs rclone.
 func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	fs, cfgFlag := cmdFlags("status")
 	rest, code, done := parseArgs(fs, "status", statusSynopsis, args, 0, 1, stdout, stderr)
@@ -82,6 +115,33 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 		pairs = append(pairs, p)
 	}
 	w := &errWriter{w: stdout}
+	// A running daemon is the source of truth (FR-19): ask it. Without one,
+	// fall back to the state files.
+	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+	api, apiErr := cl.Status()
+	if apiErr != nil && !errors.Is(apiErr, ipc.ErrNoDaemon) {
+		fmt.Fprintf(stderr, "cloudferry status: the running CloudFerry does not answer properly: %v\n", apiErr)
+		return 1
+	}
+	if apiErr == nil {
+		byName := map[string]ipc.Pair{}
+		for _, ap := range api.Pairs {
+			byName[ap.Name] = ap
+		}
+		for _, p := range pairs {
+			if ap, ok := byName[p.Name]; ok {
+				printAPIPair(w, ap)
+				continue
+			}
+			fmt.Fprintf(w, "%s: %s \u2194 %s\n  not running: the daemon skipped this pair (see its log)\n\n", p.Name, p.Local, dest(p))
+		}
+		fmt.Fprintf(w, "daemon running (PID %d)\n", api.Daemon.PID)
+		if w.err != nil {
+			fmt.Fprintf(stderr, "cloudferry status: cannot write to standard output: %v\n", w.err)
+			return 1
+		}
+		return 0
+	}
 	daemonPID := 0 // a live "run" holder
 	otherPID, otherRole := 0, ""
 	for _, p := range s.cfg.Pairs {

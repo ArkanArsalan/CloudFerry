@@ -20,8 +20,10 @@ const usageText = `Usage: cloudferry <command>
 Commands:
   link [--yes] <pair>              first link of a pair: preview, confirm, then link
   run                              run the sync daemon in the foreground
-  sync [--confirm-deletes] [pair]  sync now (asks a running daemon, or syncs once)
+  sync [--confirm-deletes] [pair]  sync now (asks the running daemon, or syncs once)
   status [pair]                    show the state of every pair
+  pause <pair>                     stop syncing a pair (changes are still recorded)
+  resume <pair>                    start syncing a pair again
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   version                          print the version
@@ -81,6 +83,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdSync(rest[1:], stdout, stderr)
 	case "status":
 		return cmdStatus(rest[1:], stdout, stderr)
+	case "pause":
+		return cmdPause(rest[1:], stdout, stderr)
+	case "resume":
+		return cmdResume(rest[1:], stdout, stderr)
 	case "trash":
 		return cmdTrash(rest[1:], stdout, stderr)
 	case "service":

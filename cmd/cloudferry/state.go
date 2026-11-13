@@ -16,8 +16,10 @@ import (
 // pairState is <state>/pairs/<pair>.json (D-031): written by link, by the
 // daemon and by a one-shot sync; read by status.
 type pairState struct {
-	Linked    bool           `json:"linked"`
-	LinkedAt  time.Time      `json:"linked_at"`
+	Linked   bool      `json:"linked"`
+	LinkedAt time.Time `json:"linked_at"`
+	// Paused survives restarts: the daemon starts such a pair paused.
+	Paused    bool           `json:"paused,omitempty"`
 	Status    *syncer.Status `json:"status,omitempty"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	// Watcher findings recorded by the daemon.

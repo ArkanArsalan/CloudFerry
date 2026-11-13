@@ -12,6 +12,7 @@ import (
 
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
 	"github.com/bezon/cloudferry/internal/watcher"
@@ -83,16 +84,18 @@ func (sw *stateWriter) warnWatcher() {
 	}
 }
 
-func (sw *stateWriter) write(st syncer.Status) {
+func (sw *stateWriter) write(st syncer.Status) error {
 	sw.lastWrite = time.Now()
 	if sw.watchFail != "" {
 		st.Reason = sw.watchFail
 	}
 	sw.st.Status = &st
 	sw.st.WatchSkipped, sw.st.WatchUnreadable, sw.st.WatchError = sw.w.Skipped(), sw.w.Unreadable(), sw.w.LastError()
-	if err := writeState(sw.path, sw.st); err != nil {
+	err := writeState(sw.path, sw.st)
+	if err != nil {
 		sw.log.Error("cannot write the state file", "pair", sw.name, "error", err.Error())
 	}
+	return err
 }
 
 // pairDaemon is everything one pair owns while the daemon runs.
@@ -147,7 +150,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pair
 	cfg := syncer.Config{
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
-		Linked: st.Linked, OnChange: sw.onChange,
+		Linked: st.Linked, Paused: st.Paused, OnChange: sw.onChange,
 	}
 	if repair {
 		// The pair lock is held (above) while the syncer calls this.
@@ -157,6 +160,9 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pair
 	if err != nil {
 		j.Close()
 		return fail(err)
+	}
+	if st.Paused {
+		log.Info("pair is paused (resume it with \"cloudferry resume "+p.Name+"\")", "pair", p.Name)
 	}
 	if !st.Linked {
 		log.Warn("pair is not linked yet: changes are recorded but nothing is synced. Run \"cloudferry link "+p.Name+"\", then restart the daemon", "pair", p.Name)
@@ -206,7 +212,25 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The API comes up before any syncer runs. Another daemon on the socket
+	// (or an unusable socket) is fatal: one daemon per user.
+	ipc.Version = version
+	ln, err := ipc.Listen(ipc.SocketPath(s.env.Dirs.Runtime))
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)
+		for _, d := range ds {
+			d.close()
+		}
+		return 1
+	}
 	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if err := ipc.ServeListener(ctx, ln, &daemonBackend{ds: ds}); err != nil {
+			log.Error("the API server stopped", "error", err.Error())
+		}
+	}()
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool

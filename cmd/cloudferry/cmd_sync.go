@@ -9,6 +9,7 @@ import (
 
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
@@ -23,6 +24,30 @@ func checkConfirmDeletes(pair string, st pairState) error {
 			"It is only allowed after a sync was stopped for deleting too many files (see \"cloudferry status %s\")", pair, pair)
 	}
 	return nil
+}
+
+// syncViaDaemon is "sync" (and "sync --confirm-deletes") against a running daemon.
+func syncViaDaemon(cl *ipc.Client, h ipc.Health, rest []string, confirm bool, stdout, stderr io.Writer) int {
+	var err error
+	switch {
+	case confirm:
+		if err = cl.ConfirmDeletes(rest[0]); err == nil {
+			fmt.Fprintf(stdout, "confirmed: the running CloudFerry (PID %d) runs one sync for pair %q that may pass the delete guard\n", h.PID, rest[0])
+		}
+	case len(rest) == 1:
+		if err = cl.Sync(rest[0]); err == nil {
+			fmt.Fprintf(stdout, "asked the running CloudFerry (PID %d) to sync pair %q now\n", h.PID, rest[0])
+		}
+	default:
+		if err = cl.SyncAll(); err == nil {
+			fmt.Fprintf(stdout, "asked the running CloudFerry (PID %d) to sync now\n", h.PID)
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func cmdSync(args []string, stdout, stderr io.Writer) int {
@@ -49,6 +74,14 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		pairs = []config.Pair{p}
+	}
+	// A running daemon does the work through its API (FR-19).
+	cl := &ipc.Client{SocketPath: ipc.SocketPath(s.env.Dirs.Runtime)}
+	if h, err := cl.Health(); err == nil {
+		return syncViaDaemon(cl, h, rest, *confirm, stdout, stderr)
+	} else if !errors.Is(err, ipc.ErrNoDaemon) {
+		fmt.Fprintf(stderr, "cloudferry sync: the running CloudFerry does not answer properly: %v\n", err)
+		return 1
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
@@ -82,27 +115,10 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 
 	failed, synced := 0, 0
 	if len(daemons) > 0 {
-		if *confirm {
-			fmt.Fprintf(stderr, "cloudferry sync: a running CloudFerry (PID %d) is using pair %q. "+
-				"--confirm-deletes only works when no daemon is running: stop it first (Ctrl-C in its terminal, or `systemctl --user stop cloudferry` if it runs as a service), then run this again.\n", daemons[0], rest[0])
-			return 1
-		}
-		sent := map[int]bool{}
-		for _, pid := range daemons {
-			if pid <= 0 || !pidAlive(pid) {
-				fmt.Fprintln(stderr, "cloudferry sync: a CloudFerry process holds the lock but its PID cannot be read; try again in a moment")
-				failed++
-			} else if !sent[pid] {
-				if err := signalSync(pid); err != nil {
-					fmt.Fprintf(stderr, "cloudferry sync: cannot signal the running CloudFerry (PID %d): %v\n", pid, err)
-					failed++
-				} else {
-					sent[pid] = true
-					fmt.Fprintf(stdout, "asked the running CloudFerry (PID %d) to sync now\n", pid)
-					synced++
-				}
-			}
-		}
+		// A daemon holds the lock but its API did not answer above: an older
+		// cloudferry, or one that is just starting or stopping.
+		fmt.Fprintf(stderr, "cloudferry sync: a running CloudFerry (PID %d) is using this pair but does not answer on its socket; try again in a moment, or restart it\n", daemons[0])
+		return 1
 	}
 	for _, p := range free {
 		switch syncOne(ctx, a, p, named, *confirm, stdout, stderr) {

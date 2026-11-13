@@ -35,6 +35,7 @@ type Config struct {
 	BackoffMin   time.Duration  // default 30s
 	BackoffMax   time.Duration  // default 30m
 	Linked       bool           // first link done by the user; if false nothing ever syncs
+	Paused       bool           // start paused (the user paused the pair earlier)
 	OnChange     func(Status)   // optional; called on every state change, outside any lock
 	// Repair restores rclone's listings after a NeedsRepair outcome (D-026).
 	// nil means no automatic repair: such a pair is blocked at once.
@@ -57,6 +58,9 @@ const (
 	// StateError is shown while the change journal cannot be written. It is
 	// sticky: only a restart clears it. Syncing continues underneath.
 	StateError State = "error"
+	// StatePaused is what Status shows while the pair is paused (unless the
+	// journal error is set). The state machine keeps its own state underneath.
+	StatePaused State = "paused"
 )
 
 const maxConflicts = 100
@@ -68,6 +72,7 @@ const maxRepairs = 3
 type Status struct {
 	Name                             string
 	State                            State
+	Paused                           bool
 	Reason                           string
 	Outcome                          string
 	LastSync, LastAttempt, NextRetry time.Time
@@ -104,6 +109,8 @@ type Syncer struct {
 	// journalErr is non-empty once an Append failed (other than for a path
 	// encoding); Status then reports StateError with this text.
 	journalErr string
+	// paused: no new sync starts; events are still journaled.
+	paused bool
 
 	// State owned by the Run goroutine.
 	running   bool
@@ -140,6 +147,7 @@ func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Synce
 		done:    make(chan syncResult, 1),
 		st:      Status{Name: cfg.Name, State: StateIdle},
 	}
+	s.paused = cfg.Paused
 	if !cfg.Linked {
 		s.st.State = StateUnlinked
 		s.st.Reason = "not linked yet: run `cloudferry link`"
@@ -168,6 +176,29 @@ func (s *Syncer) ConfirmDeletes() {
 	s.mu.Unlock()
 }
 
+// Pause stops new syncs from starting; a running one finishes and changes
+// keep being journaled. Allowed in every state, also for an unlinked pair.
+func (s *Syncer) Pause() {
+	s.mu.Lock()
+	s.paused = true
+	s.mu.Unlock()
+	s.update(func(*Status) {})
+}
+
+// Resume leaves the paused state and asks for a sync (not for an unlinked
+// pair, which never syncs). The state shown is then whatever the result
+// logic says again.
+func (s *Syncer) Resume() {
+	s.mu.Lock()
+	was := s.paused
+	s.paused = false
+	s.mu.Unlock()
+	s.update(func(*Status) {})
+	if was {
+		s.SyncNow()
+	}
+}
+
 // Status returns a snapshot; safe from any goroutine.
 func (s *Syncer) Status() Status {
 	s.mu.Lock()
@@ -179,8 +210,11 @@ func (s *Syncer) Status() Status {
 
 func (s *Syncer) copyLocked() Status {
 	st := s.st
+	st.Paused = s.paused
 	if s.journalErr != "" {
 		st.State, st.Reason = StateError, s.journalErr
+	} else if s.paused {
+		st.State = StatePaused
 	}
 	st.Conflicts = append([]string(nil), s.st.Conflicts...)
 	st.Skipped = append([]string(nil), s.st.Skipped...)
@@ -295,8 +329,11 @@ func (s *Syncer) nextDue() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	s.mu.Lock()
-	state := s.st.State
+	state, paused := s.st.State, s.paused
 	s.mu.Unlock()
+	if paused {
+		return time.Time{}, false
+	}
 	switch state {
 	case StateIdle:
 		if s.cfg.PollInterval <= 0 {
@@ -344,6 +381,12 @@ func (s *Syncer) onChange() {
 // Only a run started from the SyncNow path (userStarted) can carry a pending
 // confirmation into ForceDeletes; the confirmation is cleared by any start.
 func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
+	s.mu.Lock()
+	paused := s.paused
+	s.mu.Unlock()
+	if paused {
+		return
+	}
 	m := s.j.Mark()
 	req := s.cfg.Request
 	s.mu.Lock()

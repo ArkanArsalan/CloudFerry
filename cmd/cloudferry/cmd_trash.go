@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -175,6 +176,22 @@ func trashEmpty(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry trash empty: %v\n", err)
 		return 1
 	}
+	// Emptying during a sync could remove files being moved into the trash
+	// right now, so no other CloudFerry process may use the pair.
+	lock, err := lockPair(s.env.Dirs.Runtime, p.Name, "trash")
+	var le *lockedError
+	switch {
+	case errors.As(err, &le) && (le.Role == "" || le.Role == "run"):
+		fmt.Fprintln(stderr, "cloudferry trash empty: stop cloudferry first (systemctl --user stop cloudferry, or Ctrl-C) \u2014 emptying the trash during a sync could remove files being moved there right now")
+		return 1
+	case errors.As(err, &le):
+		fmt.Fprintf(stderr, "cloudferry trash empty: a one-time %s for pair %s is running right now; try again when it has finished\n", le.Role, p.Name)
+		return 1
+	case err != nil:
+		fmt.Fprintf(stderr, "cloudferry trash empty: %v\n", err)
+		return 1
+	}
+	defer lock.Release()
 	tr := trash.Trash{Root: s.paths(p.Name).Trash}
 	items, err := tr.List()
 	if err != nil {

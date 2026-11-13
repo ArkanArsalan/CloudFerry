@@ -474,3 +474,30 @@ func TestAckFailureKeepsEntriesPending(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+func TestPauseResume(t *testing.T) {
+	cfg := baseCfg()
+	cfg.PollInterval = 30 * time.Millisecond
+	r := newRig(t, cfg, &fakeEngine{})
+	waitFor(t, "start sync", 2*time.Second, func() bool { return r.eng.count() == 1 })
+	r.s.Pause()
+	time.Sleep(60 * time.Millisecond) // let a running poll finish
+	n := r.eng.count()
+	for i := 0; i < 3; i++ {
+		r.send(fmt.Sprint("f", i))
+	}
+	r.s.SyncNow() // an explicit request does not start a sync either
+	time.Sleep(10 * cfg.PollInterval)
+	if got := r.eng.count(); got != n {
+		t.Fatalf("%d syncs started while paused", got-n)
+	}
+	waitFor(t, "journaled", 2*time.Second, func() bool { return r.j.PendingCount() == 3 })
+	if st := r.s.Status(); st.State != StatePaused || !st.Paused {
+		t.Fatalf("status while paused: %+v", st)
+	}
+	r.s.Resume()
+	waitFor(t, "sync after resume", 2*time.Second, func() bool { return r.eng.count() > n })
+	if st := r.s.Status(); st.State == StatePaused || st.Paused {
+		t.Fatalf("still paused: %+v", st)
+	}
+}
