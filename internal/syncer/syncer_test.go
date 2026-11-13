@@ -1,0 +1,337 @@
+package syncer
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/bezon/cloudferry/internal/watcher"
+)
+
+type call struct {
+	at  time.Time
+	req rclonecmd.Request
+}
+
+// fakeEngine records calls, returns scripted results (then OK) and can block.
+type fakeEngine struct {
+	mu      sync.Mutex
+	calls   []call
+	script  []rclonecmd.Result
+	errs    []error
+	active  int
+	maxAct  int
+	block   chan struct{} // if non-nil, Sync waits for close or ctx
+	entered chan struct{}
+}
+
+func (f *fakeEngine) Sync(ctx context.Context, req rclonecmd.Request) (rclonecmd.Result, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, call{time.Now(), req})
+	i := len(f.calls) - 1
+	f.active++
+	if f.active > f.maxAct {
+		f.maxAct = f.active
+	}
+	block, entered := f.block, f.entered
+	var res rclonecmd.Result
+	var err error
+	if i < len(f.script) {
+		res = f.script[i]
+	}
+	if i < len(f.errs) {
+		err = f.errs[i]
+	}
+	f.mu.Unlock()
+	if entered != nil {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	f.active--
+	f.mu.Unlock()
+	return res, err
+}
+
+func (f *fakeEngine) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func (f *fakeEngine) call(i int) call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls[i]
+}
+
+type rig struct {
+	s      *Syncer
+	eng    *fakeEngine
+	j      *journal.Journal
+	ev     chan watcher.Event
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func newRig(t *testing.T, cfg Config, eng *fakeEngine) *rig {
+	t.Helper()
+	j, err := journal.Open(filepath.Join(t.TempDir(), "j.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { j.Close() })
+	ev := make(chan watcher.Event, 64)
+	s, err := New(cfg, eng, j, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &rig{s: s, eng: eng, j: j, ev: ev, cancel: cancel, done: make(chan error, 1)}
+	go func() { r.done <- s.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-r.done })
+	return r
+}
+
+func (r *rig) send(path string) {
+	r.ev <- watcher.Event{Op: watcher.OpWrite, Path: path, Time: time.Now()}
+}
+
+func waitFor(t *testing.T, what string, d time.Duration, cond func() bool) {
+	t.Helper()
+	end := time.Now().Add(d)
+	for !cond() {
+		if time.Now().After(end) {
+			t.Fatalf("timeout waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func baseCfg() Config {
+	return Config{
+		Name:       "p",
+		Request:    rclonecmd.Request{Local: "/x", Dest: "/y"},
+		Debounce:   40 * time.Millisecond,
+		MaxWait:    200 * time.Millisecond,
+		BackoffMin: 40 * time.Millisecond,
+		BackoffMax: time.Second,
+		Linked:     true,
+	}
+}
+
+func TestUnlinked(t *testing.T) {
+	cfg := baseCfg()
+	cfg.Linked = false
+	cfg.PollInterval = 20 * time.Millisecond
+	r := newRig(t, cfg, &fakeEngine{})
+	r.send("a")
+	r.send("b")
+	r.s.SyncNow()
+	waitFor(t, "journaled", 2*time.Second, func() bool { return r.j.PendingCount() == 2 })
+	time.Sleep(200 * time.Millisecond)
+	if n := r.eng.count(); n != 0 {
+		t.Fatalf("engine called %d times while unlinked", n)
+	}
+	if st := r.s.Status(); st.State != StateUnlinked || st.Reason == "" {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestStartAndDebounce(t *testing.T) {
+	r := newRig(t, baseCfg(), &fakeEngine{})
+	waitFor(t, "start sync", 2*time.Second, func() bool { return r.eng.count() == 1 })
+	time.Sleep(100 * time.Millisecond)
+
+	var lastEv time.Time
+	for i := 0; i < 5; i++ {
+		r.send(fmt.Sprint("f", i))
+		lastEv = time.Now()
+		time.Sleep(10 * time.Millisecond)
+	}
+	waitFor(t, "debounced sync", 2*time.Second, func() bool { return r.eng.count() == 2 })
+	if got := r.eng.call(1).at.Sub(lastEv); got < 30*time.Millisecond {
+		t.Fatalf("sync %v after last event, want about Debounce", got)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if n := r.eng.count(); n != 2 {
+		t.Fatalf("burst produced %d syncs, want 1 extra", n)
+	}
+
+	// Continuous events beyond MaxWait force a sync before they stop.
+	stop := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(stop) && r.eng.count() < 3 {
+		r.send("c")
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r.eng.count() < 3 {
+		t.Fatal("no sync forced by MaxWait while events continued")
+	}
+}
+
+func TestSingleFlightMarkAck(t *testing.T) {
+	eng := &fakeEngine{block: make(chan struct{}), entered: make(chan struct{}, 4)}
+	r := newRig(t, baseCfg(), eng)
+	<-eng.entered
+	// Entries written before the sync's Mark are covered by it; here the
+	// start sync's mark is 0, so everything below is "during" the call.
+	r.send("a")
+	r.send("b")
+	r.s.SyncNow()
+	waitFor(t, "journaled", 2*time.Second, func() bool { return r.j.PendingCount() == 2 })
+	time.Sleep(100 * time.Millisecond)
+	if n := eng.count(); n != 1 {
+		t.Fatalf("%d calls while blocked", n)
+	}
+	// Call 2 will block on a fresh gate; then release call 1.
+	gate2 := make(chan struct{})
+	eng.mu.Lock()
+	old := eng.block
+	eng.block = gate2
+	eng.mu.Unlock()
+	close(old)
+	waitFor(t, "follow-up", 2*time.Second, func() bool { return eng.count() == 2 })
+	// Call 1 succeeded with mark 0: entries appended during it stay pending.
+	if n := r.j.PendingCount(); n != 2 {
+		t.Fatalf("pending %d after first sync, want 2", n)
+	}
+	close(gate2)
+	// The follow-up's mark covers both entries.
+	waitFor(t, "ack", 2*time.Second, func() bool { return r.j.PendingCount() == 0 })
+	time.Sleep(200 * time.Millisecond)
+	if n := eng.count(); n != 2 {
+		t.Fatalf("%d calls, want exactly one follow-up", n)
+	}
+	eng.mu.Lock()
+	maxAct := eng.maxAct
+	eng.mu.Unlock()
+	if maxAct != 1 {
+		t.Fatalf("%d concurrent engine calls", maxAct)
+	}
+}
+
+func TestBlockedOutcomes(t *testing.T) {
+	cases := []struct {
+		name string
+		res  rclonecmd.Result
+		err  error
+	}{
+		{"DeleteGuard", rclonecmd.Result{Outcome: rclonecmd.DeleteGuard, Message: "m"}, nil},
+		{"AccessCheckFailed", rclonecmd.Result{Outcome: rclonecmd.AccessCheckFailed}, nil},
+		{"NeedsRelink", rclonecmd.Result{Outcome: rclonecmd.NeedsRelink}, nil},
+		{"NeedsRepair", rclonecmd.Result{Outcome: rclonecmd.NeedsRepair}, nil},
+		{"Fatal", rclonecmd.Result{Outcome: rclonecmd.Fatal}, nil},
+		{"InnerMount", rclonecmd.Result{}, &rclonecmd.InnerMountError{Mounts: []string{"m"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := baseCfg()
+			cfg.PollInterval = 30 * time.Millisecond
+			eng := &fakeEngine{script: []rclonecmd.Result{c.res, c.res}, errs: []error{c.err, c.err}}
+			r := newRig(t, cfg, eng)
+			r.send("a") // journaled before or after the start sync
+			waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
+			base := eng.count()
+			r.send("b")
+			time.Sleep(250 * time.Millisecond)
+			if n := eng.count(); n != base {
+				t.Fatalf("engine called again: %d -> %d", base, n)
+			}
+			if r.j.PendingCount() == 0 {
+				t.Fatal("entries were acknowledged")
+			}
+			r.s.SyncNow()
+			waitFor(t, "SyncNow call", 2*time.Second, func() bool { return eng.count() == base+1 })
+			time.Sleep(100 * time.Millisecond)
+			if n := eng.count(); n != base+1 {
+				t.Fatalf("SyncNow triggered %d calls", n-base)
+			}
+		})
+	}
+}
+
+func TestConfirmDeletesAndAuth(t *testing.T) {
+	cfg := baseCfg()
+	cfg.PollInterval = 30 * time.Millisecond
+	eng := &fakeEngine{script: []rclonecmd.Result{
+		{Outcome: rclonecmd.DeleteGuard}, {}, {}, {Outcome: rclonecmd.AuthRequired},
+	}}
+	r := newRig(t, cfg, eng)
+	waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
+	r.s.ConfirmDeletes()
+	r.s.SyncNow()
+	waitFor(t, "forced run", 2*time.Second, func() bool { return eng.count() >= 2 })
+	r.s.SyncNow()
+	waitFor(t, "third run", 2*time.Second, func() bool { return eng.count() >= 3 })
+	if eng.call(0).req.ForceDeletes || !eng.call(1).req.ForceDeletes || eng.call(2).req.ForceDeletes {
+		t.Fatal("ForceDeletes must be true only on the run right after ConfirmDeletes")
+	}
+	r.s.SyncNow()
+	waitFor(t, "auth", 2*time.Second, func() bool { return r.s.Status().State == StateAuthRequired })
+	n := eng.count()
+	r.send("x")
+	time.Sleep(250 * time.Millisecond)
+	if eng.count() != n {
+		t.Fatal("automatic retry while auth-required")
+	}
+	r.s.SyncNow()
+	waitFor(t, "SyncNow retry", 2*time.Second, func() bool { return eng.count() == n+1 })
+}
+
+func TestBackoff(t *testing.T) {
+	eng := &fakeEngine{script: []rclonecmd.Result{
+		{Outcome: rclonecmd.Retryable}, {Outcome: rclonecmd.Retryable}, {Outcome: rclonecmd.OK},
+		{Outcome: rclonecmd.Offline},
+	}}
+	cfg := baseCfg()
+	cfg.BackoffMin = 60 * time.Millisecond
+	r := newRig(t, cfg, eng)
+	waitFor(t, "recovered", 3*time.Second, func() bool {
+		st := r.s.Status()
+		return eng.count() == 3 && st.State == StateIdle
+	})
+	gap1 := eng.call(1).at.Sub(eng.call(0).at)
+	gap2 := eng.call(2).at.Sub(eng.call(1).at)
+	if gap1 < 50*time.Millisecond || gap2 < gap1*3/2 {
+		t.Fatalf("gaps %v, %v: want second about twice the first", gap1, gap2)
+	}
+	if st := r.s.Status(); st.Failures != 0 || st.LastSync.IsZero() {
+		t.Fatalf("status %+v", st)
+	}
+	r.s.SyncNow()
+	waitFor(t, "offline", 2*time.Second, func() bool { return r.s.Status().State == StateOffline })
+}
+
+func TestShutdownDuringSync(t *testing.T) {
+	eng := &fakeEngine{block: make(chan struct{}), entered: make(chan struct{}, 1)}
+	r := newRig(t, baseCfg(), eng)
+	<-eng.entered
+	before := runtime.NumGoroutine()
+	_ = before
+	r.cancel()
+	select {
+	case err := <-r.done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	r.done <- nil // let the cleanup receive
+	waitFor(t, "goroutines gone", 2*time.Second, func() bool { return runtime.NumGoroutine() <= before-2 })
+}

@@ -337,3 +337,36 @@ func itoa(i int) string {
 	}
 	return s
 }
+
+func TestUnreadableDirNotFatal(t *testing.T) {
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("needs a non-root unix user")
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	locked := filepath.Join(root, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "ok"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	h := startAt(t, root, nil)
+	h.expect(OpOverflow, "", 2*time.Second)
+	if u := h.w.Unreadable(); len(u) != 1 || u[0] != "locked" {
+		t.Fatalf("Unreadable = %v", u)
+	}
+	if h.w.LastError() == "" {
+		t.Fatal("LastError empty")
+	}
+	h.write("ok/f", "x")
+	h.expect(OpCreate, "ok/f", 2*time.Second)
+	select {
+	case err := <-h.done:
+		t.Fatalf("Run returned: %v", err)
+	default:
+	}
+}

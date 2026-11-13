@@ -1,0 +1,434 @@
+package syncer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/bezon/cloudferry/internal/watcher"
+)
+
+// Engine runs one sync. *rclonecmd.Runner satisfies it.
+type Engine interface {
+	Sync(ctx context.Context, req rclonecmd.Request) (rclonecmd.Result, error)
+}
+
+// Journal is the part of *journal.Journal the syncer needs.
+type Journal interface {
+	Append(journal.Entry) (uint64, error)
+	Mark() uint64
+	Ack(uint64) error
+	PendingCount() int
+}
+
+// Config configures one pair's syncer.
+type Config struct {
+	Name         string
+	Request      rclonecmd.Request // template; ForceDeletes must be false
+	Debounce     time.Duration     // FR-4a
+	MaxWait      time.Duration     // FR-4b
+	PollInterval time.Duration     // FR-5a; 0 disables polling
+	BackoffMin   time.Duration     // default 30s
+	BackoffMax   time.Duration     // default 30m
+	Linked       bool              // first link done by the user; if false nothing ever syncs
+	OnChange     func(Status)      // optional; called on every state change, outside any lock
+}
+
+// State is the pair state.
+type State string
+
+// Pair states.
+const (
+	StateUnlinked     State = "unlinked"
+	StateIdle         State = "idle"
+	StatePending      State = "pending"
+	StateSyncing      State = "syncing"
+	StateBackoff      State = "backoff"
+	StateOffline      State = "offline"
+	StateAuthRequired State = "auth-required"
+	StateBlocked      State = "blocked"
+)
+
+const maxConflicts = 100
+
+// Status is a snapshot of the pair.
+type Status struct {
+	Name                             string
+	State                            State
+	Reason                           string
+	Outcome                          string
+	LastSync, LastAttempt, NextRetry time.Time
+	Pending                          int
+	Conflicts                        []string
+	Skipped                          []string
+	Failures                         int
+}
+
+type syncResult struct {
+	mark uint64
+	res  rclonecmd.Result
+	err  error
+}
+
+// Syncer decides when to sync one pair and owns its state machine.
+type Syncer struct {
+	cfg    Config
+	eng    Engine
+	j      Journal
+	events <-chan watcher.Event
+
+	change  chan struct{} // cap 1: a journal append happened
+	syncNow chan struct{} // cap 1: explicit user request
+	done    chan syncResult
+
+	mu sync.Mutex
+	st Status
+	// guardTripped: the current blocked state came from a DeleteGuard outcome.
+	// confirm: a valid ConfirmDeletes is pending for the next SyncNow run.
+	guardTripped bool
+	confirm      bool
+
+	// State owned by the Run goroutine.
+	running   bool
+	dirty     bool      // changes seen since the current/last sync started
+	followUp  bool      // SyncNow arrived during a sync
+	first     time.Time // first change of the current burst
+	last      time.Time // last change of the current burst
+	pollAt    time.Time
+	nextRetry time.Time
+}
+
+// New validates cfg and returns a Syncer. events is the watcher's channel.
+func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Syncer, error) {
+	if eng == nil || j == nil {
+		return nil, errors.New("syncer: engine and journal are required")
+	}
+	if cfg.Request.ForceDeletes {
+		return nil, errors.New("syncer: Request.ForceDeletes must be false in the template")
+	}
+	if cfg.BackoffMin <= 0 {
+		cfg.BackoffMin = 30 * time.Second
+	}
+	if cfg.BackoffMax <= 0 {
+		cfg.BackoffMax = 30 * time.Minute
+	}
+	if cfg.BackoffMax < cfg.BackoffMin {
+		cfg.BackoffMax = cfg.BackoffMin
+	}
+	s := &Syncer{
+		cfg: cfg, eng: eng, j: j, events: events,
+		change:  make(chan struct{}, 1),
+		syncNow: make(chan struct{}, 1),
+		done:    make(chan syncResult, 1),
+		st:      Status{Name: cfg.Name, State: StateIdle},
+	}
+	if !cfg.Linked {
+		s.st.State = StateUnlinked
+		s.st.Reason = "not linked yet: run `cloudferry link`"
+	}
+	return s, nil
+}
+
+// SyncNow requests a sync (explicit user action). Non-blocking; coalesces.
+func (s *Syncer) SyncNow() {
+	select {
+	case s.syncNow <- struct{}{}:
+	default:
+	}
+}
+
+// ConfirmDeletes records the user's confirmation of a delete-guard trip.
+// It takes effect only while the pair is blocked by a DeleteGuard outcome;
+// otherwise (stale click, mid-sync, backoff...) it is ignored and records
+// nothing. A valid confirmation makes the next SyncNow-started run, and only
+// that one, use ForceDeletes (invariant I4). Automatic runs never do.
+func (s *Syncer) ConfirmDeletes() {
+	s.mu.Lock()
+	if s.st.State == StateBlocked && s.guardTripped {
+		s.confirm = true
+	}
+	s.mu.Unlock()
+}
+
+// Status returns a snapshot; safe from any goroutine.
+func (s *Syncer) Status() Status {
+	s.mu.Lock()
+	st := s.copyLocked()
+	s.mu.Unlock()
+	st.Pending = s.j.PendingCount()
+	return st
+}
+
+func (s *Syncer) copyLocked() Status {
+	st := s.st
+	st.Conflicts = append([]string(nil), s.st.Conflicts...)
+	st.Skipped = append([]string(nil), s.st.Skipped...)
+	return st
+}
+
+// update mutates the status under the lock and reports it outside the lock.
+func (s *Syncer) update(f func(*Status)) {
+	s.mu.Lock()
+	f(&s.st)
+	st := s.copyLocked()
+	s.mu.Unlock()
+	st.Pending = s.j.PendingCount()
+	if s.cfg.OnChange != nil {
+		s.cfg.OnChange(st)
+	}
+}
+
+func (s *Syncer) setState(state State, reason string) {
+	s.update(func(st *Status) { st.State, st.Reason = state, reason })
+}
+
+// intake journals every watcher event. Each Append waits for an fsync, so it
+// runs apart from the state machine.
+func (s *Syncer) intake(ctx context.Context) {
+	for {
+		var ev watcher.Event
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-s.events:
+			if !ok {
+				return
+			}
+			ev = e
+		}
+		entry := journal.Entry{Time: ev.Time, Op: journal.Op(ev.Op), Path: ev.Path, IsDir: ev.IsDir}
+		_, err := s.j.Append(entry)
+		if errors.Is(err, journal.ErrPathEncoding) {
+			_, err = s.j.Append(journal.Entry{Time: ev.Time, Op: journal.OpOverflow})
+		}
+		if err != nil {
+			s.update(func(st *Status) { st.Reason = "journal append failed: " + err.Error() })
+		}
+		select {
+		case s.change <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Run drives the state machine until ctx is cancelled. It returns nil.
+func (s *Syncer) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); s.intake(ctx) }()
+	defer wg.Wait()
+
+	if s.cfg.Linked {
+		s.startSync(ctx, false) // FR-6a
+	} else {
+		s.update(func(*Status) {})
+	}
+	for {
+		var timerC <-chan time.Time
+		var timer *time.Timer
+		if due, ok := s.nextDue(); ok {
+			timer = time.NewTimer(time.Until(due))
+			timerC = timer.C
+		}
+		select {
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			if s.running {
+				<-s.done // the engine honours ctx
+			}
+			return nil
+		case <-s.change:
+			s.onChange()
+		case <-s.syncNow:
+			if s.cfg.Linked {
+				if s.running {
+					s.followUp = true
+				} else {
+					s.startSync(ctx, true)
+				}
+			}
+		case <-timerC:
+			s.startSync(ctx, false)
+		case r := <-s.done:
+			s.running = false
+			if ctx.Err() == nil {
+				s.handleResult(ctx, r)
+			}
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+	}
+}
+
+// nextDue is when the timer should fire in the current state, if at all.
+// Syncing, auth-required, blocked and unlinked never have a timer.
+func (s *Syncer) nextDue() (time.Time, bool) {
+	if s.running || !s.cfg.Linked {
+		return time.Time{}, false
+	}
+	s.mu.Lock()
+	state := s.st.State
+	s.mu.Unlock()
+	switch state {
+	case StateIdle:
+		if s.cfg.PollInterval <= 0 {
+			return time.Time{}, false
+		}
+		return s.pollAt, true
+	case StatePending:
+		due := s.last.Add(s.cfg.Debounce)
+		if s.cfg.MaxWait > 0 {
+			if m := s.first.Add(s.cfg.MaxWait); m.Before(due) {
+				due = m
+			}
+		}
+		return due, true
+	case StateBackoff, StateOffline:
+		return s.nextRetry, true
+	}
+	return time.Time{}, false
+}
+
+// onChange handles "the journal grew".
+func (s *Syncer) onChange() {
+	now := time.Now()
+	if s.first.IsZero() {
+		s.first = now
+	}
+	s.last = now
+	s.dirty = true
+	if !s.cfg.Linked || s.running {
+		s.update(func(*Status) {})
+		return
+	}
+	s.mu.Lock()
+	state := s.st.State
+	s.mu.Unlock()
+	if state == StateIdle {
+		s.setState(StatePending, "")
+		return
+	}
+	s.update(func(*Status) {}) // pending, backoff, blocked...: just refresh the count
+}
+
+// startSync begins one engine call. The mark is taken before the call, so
+// only entries written before it can be acknowledged afterwards.
+// Only a run started from the SyncNow path (userStarted) can carry a pending
+// confirmation into ForceDeletes; the confirmation is cleared by any start.
+func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
+	m := s.j.Mark()
+	req := s.cfg.Request
+	s.mu.Lock()
+	req.ForceDeletes = userStarted && s.confirm && s.st.State == StateBlocked && s.guardTripped
+	s.confirm = false
+	s.mu.Unlock()
+
+	s.running = true
+	s.dirty, s.followUp = false, false
+	s.first, s.last = time.Time{}, time.Time{}
+	s.update(func(st *Status) { st.State, st.Reason, st.NextRetry = StateSyncing, "", time.Time{} })
+	go func() {
+		res, err := s.eng.Sync(ctx, req)
+		s.done <- syncResult{mark: m, res: res, err: err}
+	}()
+}
+
+func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
+	now := time.Now()
+	s.pollAt = now.Add(s.cfg.PollInterval)
+	followUp := s.followUp
+	s.followUp = false
+	s.mu.Lock()
+	s.confirm = false
+	s.guardTripped = r.err == nil && r.res.Outcome == rclonecmd.DeleteGuard
+	s.mu.Unlock()
+	outcome := "error"
+	if r.err == nil {
+		outcome = r.res.Outcome.String()
+	}
+	s.update(func(st *Status) { st.LastAttempt, st.Outcome = now, outcome })
+
+	reason := r.res.Message
+	if r.err != nil {
+		reason = r.err.Error()
+	}
+	switch {
+	case r.err != nil && errors.Is(r.err, rclonecmd.ErrInnerMount):
+		s.setState(StateBlocked, reason)
+		return
+	case r.err != nil:
+		s.backoff(StateBackoff, reason)
+	default:
+		switch r.res.Outcome {
+		case rclonecmd.OK:
+			s.succeeded(r)
+		case rclonecmd.Retryable, rclonecmd.LockHeld:
+			s.backoff(StateBackoff, reason)
+		case rclonecmd.Offline:
+			s.backoff(StateOffline, reason)
+		case rclonecmd.AuthRequired:
+			s.setState(StateAuthRequired, reason)
+			return
+		default: // DeleteGuard, AccessCheckFailed, NeedsRelink, NotLinked, NeedsRepair, Fatal, unknown
+			s.setState(StateBlocked, reason)
+			return
+		}
+	}
+	// A SyncNow that arrived during the sync gets its follow-up, but never
+	// after a blocked or auth-required outcome (handled above).
+	if followUp && ctx.Err() == nil {
+		s.startSync(ctx, false)
+	}
+}
+
+// succeeded acknowledges exactly the entries that preceded this run's mark.
+func (s *Syncer) succeeded(r syncResult) {
+	now := time.Now()
+	ackErr := s.j.Ack(r.mark)
+	s.update(func(st *Status) {
+		st.Failures = 0
+		st.LastSync = now
+		st.NextRetry = time.Time{}
+		st.Skipped = append([]string(nil), r.res.Skipped...)
+		st.Conflicts = append(st.Conflicts, r.res.Conflicts...)
+		if n := len(st.Conflicts); n > maxConflicts {
+			st.Conflicts = append([]string(nil), st.Conflicts[n-maxConflicts:]...)
+		}
+		st.State, st.Reason = StateIdle, ""
+		if ackErr != nil {
+			st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr)
+		}
+	})
+	if s.dirty {
+		s.setState(StatePending, "")
+		if ackErr != nil {
+			s.update(func(st *Status) { st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr) })
+		}
+	}
+}
+
+// backoff schedules a retry: BackoffMin doubling per consecutive failure,
+// capped at BackoffMax.
+func (s *Syncer) backoff(state State, reason string) {
+	s.mu.Lock()
+	n := s.st.Failures + 1
+	s.mu.Unlock()
+	d := s.cfg.BackoffMin
+	for i := 1; i < n && d < s.cfg.BackoffMax; i++ {
+		d *= 2
+	}
+	if d > s.cfg.BackoffMax {
+		d = s.cfg.BackoffMax
+	}
+	s.nextRetry = time.Now().Add(d)
+	s.update(func(st *Status) {
+		st.State, st.Reason, st.Failures, st.NextRetry = state, reason, n, s.nextRetry
+	})
+}

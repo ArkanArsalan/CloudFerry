@@ -23,8 +23,8 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.4 | Journal: append, batched fsync, replay, torn-tail handling, acknowledge-by-sync-start, compaction | 3 | done |
 | T-0.1.5 | Watcher: recursive fsnotify, new/renamed directories, overflow signal, ignore rules | 2, 12 | done |
 | T-0.1.6 | rclone runner (`engine/rclonecmd`): build bisync args, run without shell, cancel, classify result from exit code + JSON log; fake rclone binary for tests | 4, 7, 8, 9a | done |
-| T-0.1.7 | Syncer: pair state machine, debounce + max wait, single-flight, poll timer, startup sync, journal acknowledgement | 4, 5, 6 | in-progress |
-| T-0.1.8 | Safe first link: `cloudferry link` creates the dedicated cloud folder if missing, dry-run preview + confirmation, access-check marker, blocked state, never auto-resync; whole-drive remote path rejected by default | 8, 10, 38 | todo |
+| T-0.1.7 | Syncer: pair state machine, debounce + max wait, single-flight, poll timer, startup sync, journal acknowledgement | 4, 5, 6 | done |
+| T-0.1.8 | Safe first link (library in `engine/rclonecmd`): create the dedicated cloud folder, marker, preview of differences, rename differing local copies, resync path2 with trash, one retry (D-025). The `cloudferry link` command itself is wired in T-0.1.10 | 8, 10, 38 | in-progress |
 | T-0.1.9 | Reliability: backoff, offline detection, crash/stale-lock recovery, clean shutdown | 11 | todo |
 | T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | todo |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | todo |
@@ -59,6 +59,9 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.6 qa-review | T-0.1.8 | The link command needs its own invocation path (the runner's `Request` cannot express `--resync` by design); model it on the `link()` helper in `real_test.go`. Docs: in ignore patterns, "not x" is `[^x]`, not `[!x]` (same in rclone and Go). |
 | T-0.1.6 qa-review | T-0.1.9 | A `DeleteGuard` result should carry what would be deleted (from the log) for `status` and later the UI. Offline/auth log patterns are unverified until the milestone test on a real account. |
 | T-0.1.6 qa-review | T-0.2.3 (Windows port) | `buildEnv` must also pass SystemRoot, APPDATA, USERPROFILE on Windows; the runner has no graceful stop there. |
+| T-0.1.7 qa-review | T-0.1.8 | The syncer only reads `Config.Linked`: after a successful link, build a new Syncer (or add `SetLinked`); never mutate the config of a running one. |
+| T-0.1.7 qa-review | T-0.1.9 | An engine error other than `ErrInnerMount` (e.g. rclone binary missing) goes to automatic backoff forever: classify permanent errors as blocked. Add a test that a failed Ack leaves entries pending and only sets Reason. |
+| T-0.1.7 qa-review | T-0.1.10 | `ConfirmDeletes` is only meaningful together with `SyncNow`, from the delete-guard prompt. Show `watcher.Unreadable()`, `Skipped()` and `LastError()` in `status`. |
 | T-0.1.4 review b2 | T-0.1.7 | Syncer and journal: take `m := Mark()` before starting rclone; `Ack(m)` only after success, with that same `m`; never re-read Mark at the end; no Ack on failure; an `OpOverflow` entry pending means a full sync; pending entries can disappear without an Ack (coalescing), so key any status on path, never on seq. |
 | T-0.1.4 review b3 | T-0.1.9 | A journal in the failed state stays failed for that handle: surface it as a pair error and recover by Close + Open. Document recovery from `ErrSeqExhausted` (delete the journal file, full sync). |
 | T-0.1.4 review b5 | T-0.3.4 (per-file status), T-0.2.7 | Do not call `Pending()` per status query (it copies every entry). Add `IsPending(path)` or a path-set snapshot, and `Snapshot() (mark, pending)` read atomically. |

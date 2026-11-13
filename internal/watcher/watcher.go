@@ -50,6 +50,8 @@ type Watcher struct {
 
 	mu      sync.Mutex
 	skipped []string
+	unread  []string
+	lastErr string
 	started bool
 }
 
@@ -91,6 +93,27 @@ func (w *Watcher) Skipped() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]string(nil), w.skipped...)
+}
+
+// Unreadable lists directories (relative, slash-separated) that could not be
+// watched or read during the initial walk and were skipped.
+func (w *Watcher) Unreadable() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.unread...)
+}
+
+// LastError is the text of the most recent watch or fsnotify error, or "".
+func (w *Watcher) LastError() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.lastErr
+}
+
+func (w *Watcher) setErr(err error) {
+	w.mu.Lock()
+	w.lastErr = err.Error()
+	w.mu.Unlock()
 }
 
 // ignored reports whether any element of rel matches any ignore pattern.
@@ -173,7 +196,8 @@ func (w *Watcher) loop(ctx context.Context, evs <-chan fsnotify.Event, errs <-ch
 
 // handleError reports any fsnotify error, including queue overflow, as
 // "unknown changes". Nothing is dropped silently.
-func (w *Watcher) handleError(ctx context.Context, _ error) {
+func (w *Watcher) handleError(ctx context.Context, err error) {
+	w.setErr(err)
 	w.emit(ctx, OpOverflow, "", false)
 }
 
@@ -197,7 +221,17 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 	switch {
 	case ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename):
 		wasDir := w.dropTree(rel)
-		w.emit(ctx, OpRemove, rel, wasDir)
+		if !w.emit(ctx, OpRemove, rel, wasDir) {
+			return nil
+		}
+		// A directory may have been recreated (rename-over, quick rm+mkdir)
+		// without a Create event we could act on: pick it up now.
+		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() && !w.dirs[rel] && w.sameDevice(fi) {
+			if !w.emit(ctx, OpCreate, rel, true) {
+				return nil
+			}
+			return w.scan(ctx, rel, false)
+		}
 	case ev.Has(fsnotify.Create):
 		fi, err := os.Lstat(ev.Name)
 		if err != nil { // already gone; the remove event follows or came first
@@ -246,7 +280,7 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil // vanished
 		}
-		return w.scanFailed(ctx, initial, fmt.Errorf("watch %s: %w", w.abs(rel), err))
+		return w.scanFailed(ctx, initial, rel, fmt.Errorf("watch %s: %w", w.abs(rel), err))
 	}
 	w.dirs[rel] = true
 	entries, err := os.ReadDir(w.abs(rel))
@@ -254,7 +288,7 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		return w.scanFailed(ctx, initial, fmt.Errorf("read %s: %w", w.abs(rel), err))
+		return w.scanFailed(ctx, initial, rel, fmt.Errorf("read %s: %w", w.abs(rel), err))
 	}
 	for _, e := range entries {
 		child := path.Join(rel, e.Name())
@@ -281,9 +315,18 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 	return nil
 }
 
-func (w *Watcher) scanFailed(ctx context.Context, initial bool, err error) error {
-	if initial {
+// scanFailed handles a directory that could not be watched or read. Failure
+// on the root during the initial walk is fatal; any other directory is
+// recorded, reported as overflow and skipped.
+func (w *Watcher) scanFailed(ctx context.Context, initial bool, rel string, err error) error {
+	w.setErr(err)
+	if initial && rel == "" {
 		return err
+	}
+	if initial {
+		w.mu.Lock()
+		w.unread = append(w.unread, rel)
+		w.mu.Unlock()
 	}
 	w.emit(ctx, OpOverflow, "", false)
 	return nil

@@ -34,6 +34,7 @@ For each task in `docs/TASKS.md`, in order:
 
 **Keep token use low (Bezon, 2026-11-12).** Do not test everything. Briefs must be short and scoped:
 - Tests cover the acceptance criteria and the data-safety paths (PRD §4.1). No fuzzing, stress loops or exhaustive edge-case tables unless the task is the rclone runner, the syncer, the first link, or trash/delete logic, and even there keep it targeted.
+- Fewer tests (Bezon, 2026-11-13): the developer writes about 5–8 tests per task, one per acceptance criterion or safety rule, combining checks where natural. The qa-reviewer adds at most about 5, only for a real gap.
 - Small fixes after an APPROVE-with-conditions are verified by the Planner running the tests, not by another agent round.
 - Minor findings go to the carry-over notes in docs/TASKS.md instead of another round.
 - Spikes: the Planner checks them; no separate review round.
