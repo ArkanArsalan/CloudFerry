@@ -37,3 +37,13 @@ login was run. "OBSERVED" = read in those texts. Everything else is UNVERIFIED.
 Whether the login completes non-interactively end to end; the exact 2FA JSON; trust-token lifetime in practice
 (docs say 30 days); what a sync prints when the token has expired (our classifier maps it to auth-required);
 whether `rclone config update` keeps the old tokens on a failed re-login.
+
+## Update: no secrets in argv
+`cloudferry login` no longer passes the password to `rclone config create/update` (argv is world-readable in
+/proc). It runs `rclone obscure -` (password on stdin), writes `[cf-<pair>]` (type, apple_id, obscured password)
+into its own 0600 rclone config, then starts the state machine with `config update cf-<pair> apple_id=<id>
+--non-interactive`. UNVERIFIED against the real account: that this start, with the password pre-written in the
+config, triggers the 2FA question. If it does not (rclone may need the password re-passed or reports a login
+error), the stakeholder test should report rclone's exact output. Fallback: add `--all` to the start call so rclone
+asks every option, and answer `password` with the obscured value from the config via `--result` (still not the
+plaintext).

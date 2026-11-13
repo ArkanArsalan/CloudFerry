@@ -16,6 +16,7 @@ d="${0%/*}"
 echo "$@" >> "$d/calls.log"
 env >> "$d/env.txt"
 case "$*" in
+"obscure -") cat > "$d/stdin.txt"; echo "OBSCURED-xyz" ;;
 *--continue*--state\ S1\ --result\ 123456*) echo '{"State":"","Option":null,"Error":""}' ;;
 *--continue*) echo "wrong continue: $*" >&2; exit 1 ;;
 *) echo '{"State":"S1","Option":{"Name":"config_2fa","Help":"Enter the 2FA code","Default":"","IsPassword":false},"Error":""}' ;;
@@ -29,8 +30,13 @@ func TestLoginStateMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(t.TempDir(), "rclone.conf")
+	other := "[other]\ntype = local\nfoo = bar\n"
+	if err := os.WriteFile(cfgPath, []byte(other), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("RCLONE_CONFIG", "/should/not/reach/the/child")
 	const password = "s3cret-pw-Z9"
+	const obscured = "OBSCURED-xyz"
 	var asked []loginQuestion
 	err := runLogin(context.Background(), loginOpts{
 		Rclone: fake, Config: cfgPath, Remote: "cf-t", AppleID: "me@example.com", Password: password,
@@ -44,24 +50,59 @@ func TestLoginStateMachine(t *testing.T) {
 	}
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
 	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
-	if len(lines) != 2 ||
-		lines[0] != "--config "+cfgPath+" config create cf-t iclouddrive apple_id=me@example.com password="+password+" --non-interactive --obscure" ||
-		lines[1] != "--config "+cfgPath+" config update cf-t --continue --state S1 --result 123456 --non-interactive" {
+	if len(lines) != 3 ||
+		lines[0] != "obscure -" ||
+		lines[1] != "--config "+cfgPath+" config update cf-t apple_id=me@example.com --non-interactive" ||
+		lines[2] != "--config "+cfgPath+" config update cf-t --continue --state S1 --result 123456 --non-interactive" {
 		t.Fatalf("calls:\n%s", calls)
 	}
+	if in, _ := os.ReadFile(filepath.Join(dir, "stdin.txt")); string(in) != password {
+		t.Fatalf("obscure got stdin %q", in)
+	}
+	for _, bad := range []string{password, obscured} {
+		if strings.Contains(string(calls), bad) {
+			t.Fatalf("argv contains %q:\n%s", bad, calls)
+		}
+	}
 	env, _ := os.ReadFile(filepath.Join(dir, "env.txt"))
-	if strings.Contains(string(env), password) || strings.Contains(string(env), "RCLONE_") {
+	if strings.Contains(string(env), password) || strings.Contains(string(env), obscured) || strings.Contains(string(env), "RCLONE_") {
 		t.Fatalf("the child environment leaks something:\n%s", env)
 	}
-	// CloudFerry itself writes no file with the password.
-	filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
-		if b, err := os.ReadFile(p); err == nil && !d.IsDir() && p != filepath.Join(dir, "calls.log") && strings.Contains(string(b), password) {
-			t.Errorf("%s contains the password", p)
-		}
-		return nil
-	})
-	if b, err := os.ReadFile(cfgPath); err == nil && strings.Contains(string(b), password) {
-		t.Error("the config contains the password")
+	// Our own config: 0600, section written, other section untouched, no plaintext.
+	fi, err := os.Stat(cfgPath)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("config mode %v, err %v", fi, err)
+	}
+	b, _ := os.ReadFile(cfgPath)
+	want := other + "\n[cf-t]\ntype = iclouddrive\napple_id = me@example.com\npassword = " + obscured + "\n"
+	if string(b) != want {
+		t.Fatalf("config:\n%s\nwant:\n%s", b, want)
+	}
+	// The plaintext is in no file CloudFerry wrote.
+	if strings.Contains(string(b), password) {
+		t.Error("the config contains the plaintext password")
+	}
+}
+
+func TestUpsertRemote(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "r.conf")
+	orig := "[cf-t]\ntype = iclouddrive\napple_id = a@x\npassword = old\ntrust_token = TT\n\n[z]\ntype = local\n"
+	os.WriteFile(p, []byte(orig), 0o600)
+	if err := upsertRemote(p, "cf-t", "iclouddrive", "a@x", "NEW"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	want := "[cf-t]\ntype = iclouddrive\napple_id = a@x\npassword = NEW\ntrust_token = TT\n\n[z]\ntype = local\n"
+	if string(b) != want {
+		t.Fatalf("same id:\n%s", b)
+	}
+	if err := upsertRemote(p, "cf-t", "iclouddrive", "b@x", "NEW2"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(p)
+	want = "[cf-t]\ntype = iclouddrive\napple_id = b@x\npassword = NEW2\n\n[z]\ntype = local\n"
+	if string(b) != want {
+		t.Fatalf("new id:\n%s", b)
 	}
 }
 

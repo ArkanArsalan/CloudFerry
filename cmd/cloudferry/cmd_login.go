@@ -49,9 +49,8 @@ type loginOpts struct {
 	Rclone   string // absolute path to rclone
 	Config   string // CloudFerry's own rclone config file
 	Remote   string // cf-<pair>
-	Exists   bool   // the remote is already in Config: `config update` instead of `config create`
 	AppleID  string
-	Password string // only ever handed to rclone as an argument
+	Password string // only ever handed to `rclone obscure -` on stdin
 	// Ask shows one question and returns the answer.
 	Ask func(loginQuestion) (string, error)
 }
@@ -101,21 +100,141 @@ func (o loginOpts) rcloneStep(ctx context.Context, args ...string) (loginStep, e
 	return st, nil
 }
 
-// runLogin drives `rclone config create|update` through rclone's
-// non-interactive protocol (--continue --state --result): the first call
-// carries the Apple ID and the password (rclone obscures it); every question
-// rclone then asks (the 2FA code) goes to the user and the answer is passed
-// back with the state rclone gave. It stops on an error or when rclone's
-// State is empty (done).
-func runLogin(ctx context.Context, o loginOpts) error {
-	var first []string
-	if o.Exists {
-		first = []string{"config", "update", o.Remote}
-	} else {
-		first = []string{"config", "create", o.Remote, "iclouddrive"}
+// obscure runs `rclone obscure -` with the plaintext on stdin (never in argv)
+// and returns the obscured form from stdout.
+func (o loginOpts) obscure(ctx context.Context, plain string) (string, error) {
+	cmd := exec.CommandContext(ctx, o.Rclone, "obscure", "-")
+	cmd.Env = loginEnv(os.Environ())
+	cmd.Stdin = strings.NewReader(plain)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", fmt.Errorf("rclone obscure failed (%v): %s", err, clip(stderr.String(), 400))
 	}
-	first = append(first, "apple_id="+o.AppleID, "password="+o.Password, "--non-interactive", "--obscure")
-	o.Password = "" // not needed any more; later calls use what rclone stored
+	out := strings.TrimSpace(stdout.String())
+	if out == "" {
+		return "", errors.New("rclone obscure returned nothing")
+	}
+	return out, nil
+}
+
+// upsertRemote sets type, apple_id and password in section [name] of the
+// rclone config file at path (created 0600 if missing), line-based, touching
+// no other section. Other keys of the section (trust_token, cookies) are kept
+// only if the apple_id is unchanged. The write is atomic (temp file + rename).
+func upsertRemote(path, name, remoteType, appleID, obscured string) error {
+	var lines []string
+	if b, err := os.ReadFile(path); err == nil {
+		lines = strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		if len(lines) == 1 && lines[0] == "" {
+			lines = nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	start, end := -1, len(lines)
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if start < 0 {
+			if t == "["+name+"]" {
+				start = i
+			}
+		} else if strings.HasPrefix(t, "[") {
+			end = i
+			break
+		}
+	}
+	keyOf := func(l string) string {
+		k, _, _ := strings.Cut(l, "=")
+		return strings.TrimSpace(k)
+	}
+	set := []string{"type = " + remoteType, "apple_id = " + appleID, "password = " + obscured}
+	var section []string
+	if start >= 0 {
+		oldID := ""
+		for _, l := range lines[start+1 : end] {
+			if keyOf(l) == "apple_id" {
+				_, v, _ := strings.Cut(l, "=")
+				oldID = strings.TrimSpace(v)
+			}
+		}
+		keep := oldID == appleID
+		for _, l := range lines[start+1 : end] {
+			switch k := keyOf(l); {
+			case k == "type" || k == "apple_id" || k == "password":
+			case strings.TrimSpace(l) == "":
+			case keep:
+				section = append(section, l)
+			}
+		}
+	}
+	section = append(set, section...)
+	var out []string
+	if start >= 0 {
+		out = append(out, lines[:start+1]...)
+		out = append(out, section...)
+		if end < len(lines) {
+			out = append(out, "")
+		}
+		out = append(out, lines[end:]...)
+	} else {
+		out = append(out, lines...)
+		if len(out) > 0 && strings.TrimSpace(out[len(out)-1]) != "" {
+			out = append(out, "")
+		}
+		out = append(out, "["+name+"]")
+		out = append(out, section...)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".rclone-conf-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.WriteString(strings.Join(out, "\n") + "\n"); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// runLogin signs in without any secret in a process argument list (argv is
+// readable by other local users through /proc):
+//  1. `rclone obscure -` gets the password on stdin; the plaintext is cleared.
+//  2. CloudFerry writes [cf-<pair>] (type, apple_id, obscured password) into
+//     its own rclone config file itself.
+//  3. `rclone config update <remote> apple_id=<id> --non-interactive` starts
+//     rclone's state machine (the Apple ID is not a secret), then every
+//     question (the 2FA code) goes to the user and back via --continue
+//     --state --result. The 2FA code in --result is a short-lived one-time
+//     code; that exposure is accepted.
+//
+// UNVERIFIED against a real account: that step 3 with a pre-written password
+// triggers the 2FA question. See docs/spikes/icloud-login.md.
+func runLogin(ctx context.Context, o loginOpts) error {
+	obscured, err := o.obscure(ctx, o.Password)
+	o.Password = "" // plaintext not needed any more
+	if err != nil {
+		return err
+	}
+	if err := upsertRemote(o.Config, o.Remote, "iclouddrive", o.AppleID, obscured); err != nil {
+		return fmt.Errorf("cannot write the rclone config: %w", err)
+	}
+	obscured = ""
+	first := []string{"config", "update", o.Remote, "apple_id=" + o.AppleID, "--non-interactive"}
 	step, err := o.rcloneStep(ctx, first...)
 	for n := 0; ; n++ {
 		if err != nil {
@@ -144,20 +263,6 @@ func runLogin(ctx context.Context, o loginOpts) error {
 		step, err = o.rcloneStep(ctx, "config", "update", o.Remote,
 			"--continue", "--state", step.State, "--result", answer, "--non-interactive")
 	}
-}
-
-// remoteExists reports whether the rclone config file has a [name] section.
-func remoteExists(path, name string) bool {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if strings.TrimSpace(l) == "["+name+"]" {
-			return true
-		}
-	}
-	return false
 }
 
 // advancedLoginRefusal is the message for a pair that uses the user's own rclone remote.
@@ -244,7 +349,7 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	o := loginOpts{Rclone: rpath, Config: s.cfg.Daemon.RcloneConfig, Remote: p.Remote,
-		Exists: remoteExists(s.cfg.Daemon.RcloneConfig, p.Remote), AppleID: id, Password: pw,
+		AppleID: id, Password: pw,
 		Ask: func(q loginQuestion) (string, error) {
 			if q.Error != "" {
 				fmt.Fprintf(stdout, "\n%s\n", q.Error)
