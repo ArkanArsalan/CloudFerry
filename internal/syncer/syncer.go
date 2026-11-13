@@ -7,14 +7,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/watcher"
 )
 
-// Engine runs one sync. *rclonecmd.Runner satisfies it.
+// Engine runs one sync. Any engine.Engine satisfies it.
 type Engine interface {
-	Sync(ctx context.Context, req rclonecmd.Request) (rclonecmd.Result, error)
+	Sync(ctx context.Context, req engine.Request) (engine.Result, error)
 }
 
 // Journal is the part of *journal.Journal the syncer needs.
@@ -28,14 +28,14 @@ type Journal interface {
 // Config configures one pair's syncer.
 type Config struct {
 	Name         string
-	Request      rclonecmd.Request // template; ForceDeletes must be false
-	Debounce     time.Duration     // FR-4a
-	MaxWait      time.Duration     // FR-4b
-	PollInterval time.Duration     // FR-5a; 0 disables polling
-	BackoffMin   time.Duration     // default 30s
-	BackoffMax   time.Duration     // default 30m
-	Linked       bool              // first link done by the user; if false nothing ever syncs
-	OnChange     func(Status)      // optional; called on every state change, outside any lock
+	Request      engine.Request // template; ForceDeletes must be false
+	Debounce     time.Duration  // FR-4a
+	MaxWait      time.Duration  // FR-4b
+	PollInterval time.Duration  // FR-5a; 0 disables polling
+	BackoffMin   time.Duration  // default 30s
+	BackoffMax   time.Duration  // default 30m
+	Linked       bool           // first link done by the user; if false nothing ever syncs
+	OnChange     func(Status)   // optional; called on every state change, outside any lock
 	// Repair restores rclone's listings after a NeedsRepair outcome (D-026).
 	// nil means no automatic repair: such a pair is blocked at once.
 	Repair func(ctx context.Context) error
@@ -80,7 +80,7 @@ type Status struct {
 
 type syncResult struct {
 	mark uint64
-	res  rclonecmd.Result
+	res  engine.Result
 	err  error
 }
 
@@ -368,14 +368,14 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	s.followUp = false
 	s.mu.Lock()
 	s.confirm = false
-	s.guardTripped = r.err == nil && r.res.Outcome == rclonecmd.DeleteGuard
+	s.guardTripped = r.err == nil && r.res.Outcome == engine.DeleteGuard
 	s.mu.Unlock()
 	outcome := "error"
 	if r.err == nil {
 		outcome = r.res.Outcome.String()
 	}
 	var wouldDelete []string
-	if r.err == nil && r.res.Outcome == rclonecmd.DeleteGuard {
+	if r.err == nil && r.res.Outcome == engine.DeleteGuard {
 		wouldDelete = append(wouldDelete, r.res.WouldDelete...)
 	}
 	s.update(func(st *Status) { st.LastAttempt, st.Outcome, st.WouldDelete = now, outcome, wouldDelete })
@@ -385,7 +385,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 		reason = r.err.Error()
 	}
 	switch {
-	case r.err != nil && (errors.Is(r.err, rclonecmd.ErrInnerMount) || errors.Is(r.err, rclonecmd.ErrCannotRun)):
+	case r.err != nil && (errors.Is(r.err, engine.ErrInnerMount) || errors.Is(r.err, engine.ErrCannotRun)):
 		// Permanent: retrying cannot help (mount inside the folder, rclone
 		// missing or not executable, invalid request).
 		s.setState(StateBlocked, reason)
@@ -394,18 +394,18 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 		s.backoff(StateBackoff, reason)
 	default:
 		switch r.res.Outcome {
-		case rclonecmd.OK:
+		case engine.OK:
 			s.succeeded(r)
-		case rclonecmd.Retryable, rclonecmd.LockHeld, rclonecmd.Fatal:
+		case engine.Retryable, engine.LockHeld, engine.Fatal:
 			// Fatal is an unrecognised rclone failure (D-034): retry with
 			// backoff and show rclone's text; the guards stay in force.
 			s.backoff(StateBackoff, reason)
-		case rclonecmd.Offline:
+		case engine.Offline:
 			s.backoff(StateOffline, reason)
-		case rclonecmd.AuthRequired:
+		case engine.AuthRequired:
 			s.setState(StateAuthRequired, reason)
 			return
-		case rclonecmd.NeedsRepair:
+		case engine.NeedsRepair:
 			if !s.tryRepair(ctx) {
 				return
 			}

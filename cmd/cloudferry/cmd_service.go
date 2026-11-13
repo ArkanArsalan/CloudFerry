@@ -5,17 +5,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/bezon/cloudferry/internal/platform"
 )
 
 // serviceOps is the platform's background-service control (FR-15).
-type serviceOps interface {
-	Install(binary string) error
-	Uninstall() error
-	Status() (string, error)
-}
+type serviceOps = platform.ServiceManager
 
-// newService is replaced in tests; the platform files set it.
-var newService func() (serviceOps, error)
+// newService is replaced in tests.
+var newService = func() (serviceOps, error) { return platform.Current().Service() }
 
 const serviceUsageText = `Usage: cloudferry service <install|uninstall|status>
 

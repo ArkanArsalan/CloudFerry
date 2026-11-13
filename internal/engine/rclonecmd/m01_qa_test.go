@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // M-0.1 QA. Real rclone 1.75.2 writes the lock file as
@@ -77,7 +79,7 @@ func TestM01RealKilledRcloneDoesNotBlockNextSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome != OK {
+	if res.Outcome != engine.OK {
 		t.Fatalf("after a killed rclone the next sync is %v (%s); the stale lock was not cleared", res.Outcome, res.Message)
 	}
 	if e.read(e.remote, "a.txt") != "a" || len(e.read(e.remote, "big.bin")) != len(big) {
@@ -106,7 +108,7 @@ func TestM01LocalReplacedBySymlinkDeletesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := e.sync(true) // even with force
-	if res.Outcome == OK {
+	if res.Outcome == engine.OK {
 		t.Fatalf("sync of an empty symlink target succeeded")
 	}
 	for _, n := range []string{"a", "b", "c", "d"} {
@@ -132,7 +134,7 @@ func TestM01SpacesAndUnicodeInPaths(t *testing.T) {
 	e.link()
 	e.write(e.local, "d é/neu datei.txt", "y")
 	res := e.sync(false)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	if e.read(e.remote, "d é/neu datei.txt") != "y" || e.read(e.remote, "a b.txt") != "x" {
 		t.Fatalf("files did not arrive: %v", keys(listDir(t, e.remote)))
 	}

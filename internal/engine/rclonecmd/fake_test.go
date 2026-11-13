@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // The test binary doubles as a fake rclone: a wrapper script sets
@@ -78,7 +80,7 @@ func runFake(file string) {
 type fakeEnv struct {
 	t       *testing.T
 	runner  *Runner
-	req     Request
+	req     engine.Request
 	scen    string
 	dump    string
 	ready   string
@@ -114,12 +116,12 @@ func newFake(t *testing.T, sc scenario) *fakeEnv {
 	os.WriteFile(filters, []byte("- *.tmp\n"), 0o600)
 	e.trashRt = filepath.Join(dir, "trash")
 	e.runner = &Runner{RclonePath: wrapper, StopTimeout: 2 * time.Second}
-	e.req = Request{Local: local, Dest: filepath.Join(dir, "remote"), WorkDir: filepath.Join(dir, "wd"),
+	e.req = engine.Request{Local: local, Dest: filepath.Join(dir, "remote"), WorkDir: filepath.Join(dir, "wd"),
 		TrashRoot: e.trashRt, FiltersFile: filters, MaxDeletePercent: 25}
 	return e
 }
 
-func (e *fakeEnv) sync(ctx context.Context) Result {
+func (e *fakeEnv) sync(ctx context.Context) engine.Result {
 	e.t.Helper()
 	res, err := e.runner.Sync(ctx, e.req)
 	if err != nil {

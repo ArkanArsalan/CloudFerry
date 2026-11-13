@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/bezon/cloudferry/internal/config"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
 )
 
@@ -265,31 +266,31 @@ func refuse(w io.Writer, pair string, reasons []string) {
 
 func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }
 
-func (a *app) request(p config.Pair, local string, pp pairPaths) rclonecmd.Request {
-	return rclonecmd.Request{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash,
+func (a *app) request(p config.Pair, local string, pp pairPaths) engine.Request {
+	return engine.Request{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash,
 		FiltersFile: pp.Filters, MaxDeletePercent: p.MaxDeletePercent}
 }
 
 // describeOutcome explains a bisync outcome in plain English.
-func describeOutcome(o rclonecmd.Outcome, pair string, maxDelete int) string {
+func describeOutcome(o engine.Outcome, pair string, maxDelete int) string {
 	switch o {
-	case rclonecmd.OK:
+	case engine.OK:
 		return "synced"
-	case rclonecmd.Retryable:
+	case engine.Retryable:
 		return "the sync hit a temporary problem; nothing was lost, it can simply be tried again"
-	case rclonecmd.Offline:
+	case engine.Offline:
 		return "the cloud could not be reached (no network?); nothing was changed"
-	case rclonecmd.AuthRequired:
+	case engine.AuthRequired:
 		return "the cloud service wants you to sign in again; fix the rclone remote (\"rclone config reconnect <remote>:\") and sync again"
-	case rclonecmd.DeleteGuard:
+	case engine.DeleteGuard:
 		return fmt.Sprintf("blocked: this sync would delete more than %d%% of the files. Nothing was deleted. If the deletions are intended, run \"cloudferry sync --confirm-deletes %s\"", maxDelete, pair)
-	case rclonecmd.LockHeld:
+	case engine.LockHeld:
 		return "rclone's own lock is held (another sync is running, or an earlier one crashed); it can be tried again later"
-	case rclonecmd.AccessCheckFailed:
+	case engine.AccessCheckFailed:
 		return "the safety marker file .cloudferry-marker is missing on one side. The folder may be unmounted or emptied. Nothing was changed"
-	case rclonecmd.NotLinked:
+	case engine.NotLinked:
 		return fmt.Sprintf("the pair has no sync state yet: run \"cloudferry link %s\"", pair)
-	case rclonecmd.NeedsRepair, rclonecmd.NeedsRelink:
+	case engine.NeedsRepair, engine.NeedsRelink:
 		return "the sync state is damaged and needs repair; nothing was changed. Stop here and ask for help rather than deleting anything"
 	}
 	return "the sync failed; nothing was deleted"

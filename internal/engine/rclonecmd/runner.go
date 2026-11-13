@@ -12,38 +12,25 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // DefaultStopTimeout is how long rclone gets after SIGTERM before it is
 // killed (D-028: rclone needs about 31 s to stop gracefully).
 const DefaultStopTimeout = 35 * time.Second
 
-// ErrInnerMount is returned (wrapped, see InnerMountError) when a mount point
-// lies inside the local folder. The syncer blocks the pair.
-var ErrInnerMount = errors.New("rclonecmd: mount point inside the sync folder")
-
-// InnerMountError lists the offending mount points; errors.Is(err, ErrInnerMount) holds.
-type InnerMountError struct{ Mounts []string }
-
-func (e *InnerMountError) Error() string {
-	return ErrInnerMount.Error() + ": " + strings.Join(e.Mounts, ", ")
-}
-func (e *InnerMountError) Unwrap() error { return ErrInnerMount }
-
-// ErrCannotRun marks a permanent failure: the request is invalid or rclone
-// cannot be started at all (missing binary, no permission). Retrying cannot
-// help; the syncer blocks the pair. Test with errors.Is.
-var ErrCannotRun = errors.New("rclonecmd: cannot run rclone")
-
 type permanentError struct{ err error }
 
 func (e *permanentError) Error() string        { return e.err.Error() }
 func (e *permanentError) Unwrap() error        { return e.err }
-func (e *permanentError) Is(target error) bool { return target == ErrCannotRun }
+func (e *permanentError) Is(target error) bool { return target == engine.ErrCannotRun }
+
+var _ engine.Engine = (*Runner)(nil)
 
 func permanent(err error) error { return &permanentError{err} }
 
-// Runner runs one rclone bisync at a time per call. It does not schedule,
+// Runner is the rclone implementation of engine.Engine. It runs one rclone bisync at a time per call. It does not schedule,
 // retry, link or repair.
 type Runner struct {
 	RclonePath   string // absolute path to rclone
@@ -54,37 +41,6 @@ type Runner struct {
 
 	verMu   sync.Mutex
 	version string // cached by Version
-}
-
-// Request describes one bisync run. There is deliberately NO resync/link
-// field (invariant I1): this type cannot express a resync.
-type Request struct {
-	Local            string // absolute local folder
-	Dest             string // "remote:path" as one argument, or an absolute local path (tests)
-	WorkDir          string // bisync state dir; created 0700 if missing
-	TrashRoot        string // the runner creates a unique run dir inside
-	FiltersFile      string // must already exist (see WriteFilters)
-	MaxDeletePercent int    // 1..99
-	// ForceDeletes adds --force for one run past the delete guard (invariant
-	// I4). Only an explicit, user-confirmed action may set it.
-	ForceDeletes bool
-	OnProgress   func(Progress)
-}
-
-// Result is the typed result of a run that started.
-type Result struct {
-	Outcome                  Outcome
-	ExitCode                 int // -1 when killed by a signal
-	Message                  string
-	Copied, Deleted, Renamed int
-	Conflicts                []string
-	Skipped                  []string
-	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
-	Errors                   []string
-	LocalRenamed             []string // "old -> new" local files renamed by ApplyLink, in order
-	LinkStateKept            string   // ApplyLink failure only: dir the incomplete bisync files were moved to
-	TrashDir                 string   // the run's trash dir (removed again if it stayed empty)
-	Duration                 time.Duration
 }
 
 // check rejects relative binary and config paths.
@@ -98,7 +54,7 @@ func (r *Runner) check() error {
 	return nil
 }
 
-func validate(req Request) error {
+func validate(req engine.Request) error {
 	if !filepath.IsAbs(req.Local) {
 		return fmt.Errorf("rclonecmd: Local must be an absolute path, got %q", req.Local)
 	}
@@ -162,35 +118,35 @@ func makeTrashDir(root, local string) (string, error) {
 }
 
 // Sync runs one rclone bisync. It returns an error only when rclone could not
-// be run at all or the request is invalid; every run that started returns a Result.
-func (r *Runner) Sync(ctx context.Context, req Request) (Result, error) {
+// be run at all or the request is invalid; every run that started returns an engine.Result.
+func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, error) {
 	if err := r.check(); err != nil {
-		return Result{}, permanent(err)
+		return engine.Result{}, permanent(err)
 	}
 	if err := validate(req); err != nil {
-		return Result{}, permanent(err)
+		return engine.Result{}, permanent(err)
 	}
 	if err := ctx.Err(); err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	if r.InnerMounts != nil {
 		mounts, err := r.InnerMounts(req.Local)
 		if err != nil {
-			return Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
+			return engine.Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
 		}
 		if len(mounts) > 0 {
-			return Result{}, &InnerMountError{Mounts: mounts}
+			return engine.Result{}, &engine.InnerMountError{Mounts: mounts}
 		}
 	}
 	if err := os.MkdirAll(req.WorkDir, 0o700); err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	// The caller holds the pair lock (see ClearStaleLock). A removal error is
 	// not fatal: a lock that stays simply ends in LockHeld.
 	_, _ = r.ClearStaleLock(req.WorkDir)
 	trash, err := makeTrashDir(req.TrashRoot, req.Local)
 	if err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	// Only this one directory is ever removed, and only if empty.
 	defer os.Remove(trash)
@@ -199,8 +155,8 @@ func (r *Runner) Sync(ctx context.Context, req Request) (Result, error) {
 }
 
 // execute runs rclone with args, feeds its log to the classifier and returns
-// the typed Result. It is the only place that starts a bisync process.
-func (r *Runner) execute(ctx context.Context, args []string, trash string, onProgress func(Progress)) (Result, error) {
+// the typed engine.Result. It is the only place that starts a bisync process.
+func (r *Runner) execute(ctx context.Context, args []string, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
 	stop := r.StopTimeout
 	if stop <= 0 {
 		stop = DefaultStopTimeout
@@ -209,11 +165,11 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	cmd.Env = buildEnv(os.Environ())
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -221,7 +177,7 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
 			err = permanent(err)
 		}
-		return Result{}, err
+		return engine.Result{}, err
 	}
 
 	st := newLogState(onProgress)
@@ -262,15 +218,15 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 			exit = -1
 		}
 	} else if waitErr != nil {
-		return Result{}, waitErr
+		return engine.Result{}, waitErr
 	}
 
-	res := Result{ExitCode: exit, TrashDir: trash, Duration: time.Since(start)}
+	res := engine.Result{ExitCode: exit, TrashDir: trash, Duration: time.Since(start)}
 	st.mu.Lock()
 	res.Outcome, res.Message = classify(exit, interrupted, st)
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors
-	if res.Outcome == DeleteGuard {
+	if res.Outcome == engine.DeleteGuard {
 		res.WouldDelete = st.wouldDelete
 	}
 	st.mu.Unlock()

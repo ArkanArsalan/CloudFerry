@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 func writeLock(t *testing.T, dir, name, content string) string {
@@ -97,7 +99,7 @@ func TestRealRepairListings(t *testing.T) {
 	if err := os.Chmod(bad, 0); err != nil {
 		t.Fatal(err)
 	}
-	e.want(e.sync(false), NeedsRepair)
+	e.want(e.sync(false), engine.NeedsRepair)
 	if m, _ := filepath.Glob(filepath.Join(e.work, "*.lst-err")); len(m) != 2 {
 		t.Fatalf("expected two .lst-err files, got %v", m)
 	}
@@ -110,7 +112,7 @@ func TestRealRepairListings(t *testing.T) {
 	if m, _ := filepath.Glob(filepath.Join(e.work, "*.lst-*")); len(m) != 0 {
 		t.Fatalf("leftover listing files: %v", m)
 	}
-	e.want(e.sync(false), OK)
+	e.want(e.sync(false), engine.OK)
 	l, r := listDir(t, e.local), listDir(t, e.remote)
 	for name, content := range map[string]string{"a.txt": "a", "r.txt": "r", "good.txt": "g", "fromcloud.txt": "c", "bad.txt": "b"} {
 		if l[name] != content || r[name] != content {

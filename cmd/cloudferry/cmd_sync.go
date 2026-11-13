@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
@@ -175,7 +175,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 	m := j.Mark()              // only entries written before the run may be acknowledged
 	fmt.Fprintf(stdout, "Syncing %q (%s <-> %s) ...\n", p.Name, local, dest(p))
 	res, err := a.runner.Sync(ctx, req)
-	if err == nil && res.Outcome == rclonecmd.NeedsRepair {
+	if err == nil && res.Outcome == engine.NeedsRepair {
 		// D-026: one repair and one more run, only for a covered rclone version.
 		if ok, ver := a.repairSupported(ctx); !ok {
 			fmt.Fprintf(stdout, "rclone needs repair after an interrupted sync, but automatic repair is off for rclone version %q.\n", ver)
@@ -187,7 +187,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 			res, err = a.runner.Sync(ctx, req)
 		}
 	}
-	if err == nil && res.Outcome == rclonecmd.OK {
+	if err == nil && res.Outcome == engine.OK {
 		if ackErr := j.Ack(m); ackErr != nil {
 			fmt.Fprintf(stderr, "warning: could not acknowledge the journal: %v\n", ackErr)
 		}
@@ -201,7 +201,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 	case err != nil:
 		fmt.Fprintf(stderr, "cloudferry sync: pair %q: the sync could not run: %v\n", p.Name, err)
 		return syncFailed
-	case res.Outcome != rclonecmd.OK:
+	case res.Outcome != engine.OK:
 		fmt.Fprintf(stderr, "cloudferry sync: pair %q: %s\n", p.Name, describeOutcome(res.Outcome, p.Name, p.MaxDeletePercent))
 		if res.Message != "" {
 			fmt.Fprintf(stderr, "  rclone said: %s\n", res.Message)
@@ -217,7 +217,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 
 // oneShotStatus turns the result of a direct run into the status recorded in
 // the state file, with the same state mapping as the syncer.
-func oneShotStatus(prev *syncer.Status, name string, res rclonecmd.Result, err error, pending int, now time.Time) *syncer.Status {
+func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err error, pending int, now time.Time) *syncer.Status {
 	st := syncer.Status{Name: name}
 	if prev != nil {
 		st = *prev
@@ -227,29 +227,29 @@ func oneShotStatus(prev *syncer.Status, name string, res rclonecmd.Result, err e
 	st.State, st.Reason, st.Outcome = syncer.StateBackoff, "", "error"
 	if err != nil {
 		st.Reason = err.Error()
-		if errors.Is(err, rclonecmd.ErrInnerMount) || errors.Is(err, rclonecmd.ErrCannotRun) {
+		if errors.Is(err, engine.ErrInnerMount) || errors.Is(err, engine.ErrCannotRun) {
 			st.State = syncer.StateBlocked
 		}
 		return &st
 	}
 	st.Outcome, st.Reason = res.Outcome.String(), res.Message
 	st.WouldDelete = nil
-	if res.Outcome == rclonecmd.DeleteGuard {
+	if res.Outcome == engine.DeleteGuard {
 		st.WouldDelete = append([]string(nil), res.WouldDelete...)
 	}
 	switch res.Outcome {
-	case rclonecmd.OK:
+	case engine.OK:
 		st.State, st.Reason, st.LastSync, st.NextRetry = syncer.StateIdle, "", now, time.Time{}
 		st.Skipped = append([]string(nil), res.Skipped...)
 		st.Conflicts = append(st.Conflicts, res.Conflicts...)
 		if n := len(st.Conflicts); n > 100 {
 			st.Conflicts = append([]string(nil), st.Conflicts[n-100:]...)
 		}
-	case rclonecmd.Retryable, rclonecmd.LockHeld, rclonecmd.Fatal:
+	case engine.Retryable, engine.LockHeld, engine.Fatal:
 		st.State = syncer.StateBackoff
-	case rclonecmd.Offline:
+	case engine.Offline:
 		st.State = syncer.StateOffline
-	case rclonecmd.AuthRequired:
+	case engine.AuthRequired:
 		st.State = syncer.StateAuthRequired
 	default:
 		st.State = syncer.StateBlocked

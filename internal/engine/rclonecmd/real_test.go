@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // realEnv is the ONLY way tests run the real rclone binary. Safety: the
@@ -120,12 +122,12 @@ func (e *realEnv) link() {
 	}
 }
 
-func (e *realEnv) req(force bool) Request {
-	return Request{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters,
+func (e *realEnv) req(force bool) engine.Request {
+	return engine.Request{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters,
 		MaxDeletePercent: 25, ForceDeletes: force}
 }
 
-func (e *realEnv) sync(force bool) Result {
+func (e *realEnv) sync(force bool) engine.Result {
 	e.t.Helper()
 	if !filepath.IsAbs(e.remote) {
 		e.t.Fatal("SAFETY: dest must be a local absolute path")
@@ -137,7 +139,7 @@ func (e *realEnv) sync(force bool) Result {
 	return res
 }
 
-func (e *realEnv) want(res Result, o Outcome) {
+func (e *realEnv) want(res engine.Result, o engine.Outcome) {
 	e.t.Helper()
 	if res.Outcome != o {
 		e.t.Fatalf("outcome %v (exit %d, %s), want %v; errors: %q", res.Outcome, res.ExitCode, res.Message, o, res.Errors)
@@ -151,7 +153,7 @@ func TestRealNotLinked(t *testing.T) {
 	e.write(e.remote, MarkerName, "m")
 	// A never-linked pair with a fresh filters file fails on the missing
 	// filters md5 first (observed on rclone 1.75.2), so it is NeedsRelink.
-	e.want(e.sync(false), NeedsRelink)
+	e.want(e.sync(false), engine.NeedsRelink)
 	// With the md5 present but the listings gone, rclone says "cannot find
 	// prior Path1 or Path2 listings": NotLinked.
 	e.link()
@@ -162,7 +164,7 @@ func TestRealNotLinked(t *testing.T) {
 	for _, f := range lsts {
 		os.Remove(f)
 	}
-	e.want(e.sync(false), NotLinked)
+	e.want(e.sync(false), engine.NotLinked)
 }
 
 func TestRealCopyAndSafetyHelper(t *testing.T) {
@@ -170,7 +172,7 @@ func TestRealCopyAndSafetyHelper(t *testing.T) {
 	e.link()
 	e.write(e.local, "new.txt", "hello")
 	res := e.sync(false)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	if e.read(e.remote, "new.txt") != "hello" || res.Copied != 1 {
 		t.Fatalf("copied=%d remote=%q", res.Copied, e.read(e.remote, "new.txt"))
 	}
@@ -187,7 +189,7 @@ func TestRealRemoteDeleteGoesToTrash(t *testing.T) {
 	e.link()
 	os.Remove(filepath.Join(e.remote, "a.txt"))
 	res := e.sync(false)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	if e.exists(e.local, "a.txt") {
 		t.Fatal("a.txt still local")
 	}
@@ -208,7 +210,7 @@ func TestRealConflict(t *testing.T) {
 	future := time.Now().Add(time.Minute)
 	os.Chtimes(filepath.Join(e.remote, "doc.txt"), future, future)
 	res := e.sync(false)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	for _, side := range []string{e.local, e.remote} {
 		if !e.exists(side, "doc.conflict1.txt") {
 			t.Fatalf("no conflict copy in %s", side)
@@ -230,7 +232,7 @@ func TestRealDeleteGuard(t *testing.T) {
 		os.Remove(filepath.Join(e.remote, n+".txt"))
 	}
 	res := e.sync(false)
-	e.want(res, DeleteGuard)
+	e.want(res, engine.DeleteGuard)
 	if len(res.WouldDelete) != 6 || res.WouldDelete[0] != "a.txt" {
 		t.Fatalf("WouldDelete = %v, want the 6 removed files", res.WouldDelete)
 	}
@@ -240,7 +242,7 @@ func TestRealDeleteGuard(t *testing.T) {
 		}
 	}
 	res = e.sync(true)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	if e.exists(e.local, "a.txt") || !e.exists(e.local, "j.txt") {
 		t.Fatal("forced run did not delete exactly the removed files")
 	}
@@ -253,7 +255,7 @@ func TestRealMarkerMissing(t *testing.T) {
 	}
 	e.link()
 	os.Remove(filepath.Join(e.remote, MarkerName))
-	e.want(e.sync(false), AccessCheckFailed)
+	e.want(e.sync(false), engine.AccessCheckFailed)
 	for _, n := range []string{"a", "b", "c", "d"} {
 		if !e.exists(e.local, n+".txt") || !e.exists(e.remote, n+".txt") {
 			t.Fatalf("%s lost", n)
@@ -262,7 +264,7 @@ func TestRealMarkerMissing(t *testing.T) {
 	// Local side: marker removed locally.
 	os.WriteFile(filepath.Join(e.remote, MarkerName), []byte("m"), 0o644)
 	os.Remove(filepath.Join(e.local, MarkerName))
-	e.want(e.sync(false), AccessCheckFailed)
+	e.want(e.sync(false), engine.AccessCheckFailed)
 }
 
 func TestRealEmptySide(t *testing.T) {
@@ -270,7 +272,7 @@ func TestRealEmptySide(t *testing.T) {
 	e.write(e.local, "a.txt", "a")
 	e.link()
 	os.RemoveAll(e.remote)
-	e.want(e.sync(false), AccessCheckFailed)
+	e.want(e.sync(false), engine.AccessCheckFailed)
 	if !e.exists(e.local, "a.txt") {
 		t.Fatal("local file lost")
 	}
@@ -288,7 +290,7 @@ func TestRealMarkerVsFilters(t *testing.T) {
 	e.write(e.local, "b.txt", "b")
 	res := e.sync(false)
 	t.Logf("with '- .cloudferry-*': outcome=%v exit=%d msg=%s errors=%q", res.Outcome, res.ExitCode, res.Message, res.Errors)
-	if res.Outcome != OK {
+	if res.Outcome != engine.OK {
 		t.Errorf("(i) excluded marker breaks --check-access: %v", res.Outcome)
 	}
 	if res.Copied != 1 {

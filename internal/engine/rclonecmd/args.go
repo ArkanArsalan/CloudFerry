@@ -3,12 +3,14 @@ package rclonecmd
 import (
 	"strconv"
 	"strings"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // Args builds the rclone argument list for one bisync run. The order is
 // fixed and pinned by a golden test (D-024). There is deliberately no way to
 // express --resync here (invariant I1).
-func Args(req Request, trashDir string, rcloneConfig string) []string {
+func Args(req engine.Request, trashDir string, rcloneConfig string) []string {
 	a := []string{
 		"bisync", req.Local, req.Dest,
 		"--workdir", req.WorkDir,

@@ -129,3 +129,9 @@ func (r *Runner) Version(ctx context.Context) (string, error) {
 	r.version = line
 	return line, nil
 }
+
+// RepairSupported reports whether RepairListings is allowed for the rclone in use.
+func (r *Runner) RepairSupported(ctx context.Context) bool {
+	v, err := r.Version(ctx)
+	return err == nil && RepairSupported(v)
+}

@@ -12,44 +12,21 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
-
-// ErrAlreadyLinked: the work dir already holds bisync listings. v0.1 supports
-// the first link only (D-030).
-var ErrAlreadyLinked = errors.New("rclonecmd: pair already has bisync state; only a first link is supported")
-
-// ErrPreviewStale: the differences changed since the preview was made.
-var ErrPreviewStale = errors.New("rclonecmd: the folders changed since the preview; preview again")
-
-// LinkRequest has the same meaning and validation as Request (no delete guard
-// or force fields: a link deletes nothing).
-type LinkRequest struct {
-	Local, Dest, WorkDir, TrashRoot, FiltersFile string
-}
-
-// Preview is the read-only picture of what a first link will do (FR-10).
-type Preview struct {
-	OnlyLocal     []string          // will be uploaded
-	OnlyRemote    []string          // will be downloaded
-	Differ        []string          // on both sides with different content: local copy renamed, both kept
-	Same          int               // identical on both sides
-	LocalRenames  map[string]string // original local path -> new free name (D-030)
-	SizeOnly      bool              // no common hash even with --download
-	CreatedRemote bool              // the cloud folder did not exist and was created
-	Token         string            // fingerprint of the lists and renames
-}
 
 const markerContent = "CloudFerry marker. Do not delete: it protects against syncing an empty or missing folder.\n"
 
-func (r LinkRequest) request() Request {
-	return Request{Local: r.Local, Dest: r.Dest, WorkDir: r.WorkDir, TrashRoot: r.TrashRoot,
+func linkAsRequest(r engine.LinkRequest) engine.Request {
+	return engine.Request{Local: r.Local, Dest: r.Dest, WorkDir: r.WorkDir, TrashRoot: r.TrashRoot,
 		FiltersFile: r.FiltersFile, MaxDeletePercent: 1}
 }
 
 // linkArgs builds the arguments of the first-link resync. This is the ONLY
 // place in the code base that passes --resync (invariant I1); it never passes
 // --force.
-func linkArgs(req LinkRequest, trashDir, rcloneConfig string) []string {
+func linkArgs(req engine.LinkRequest, trashDir, rcloneConfig string) []string {
 	a := []string{
 		"bisync", req.Local, req.Dest,
 		"--resync", "--resync-mode", "path2",
@@ -95,98 +72,98 @@ func (r *Runner) rcloneRun(ctx context.Context, args ...string) (stdout, stderr 
 	}
 }
 
-func (r *Runner) linkPrecheck(req LinkRequest) error {
+func (r *Runner) linkPrecheck(req engine.LinkRequest) error {
 	if err := r.check(); err != nil {
 		return err
 	}
-	if err := validate(req.request()); err != nil {
+	if err := validate(linkAsRequest(req)); err != nil {
 		return err
 	}
 	if lsts, _ := filepath.Glob(filepath.Join(req.WorkDir, "*.lst")); len(lsts) > 0 {
-		return ErrAlreadyLinked
+		return engine.ErrAlreadyLinked
 	}
 	return nil
 }
 
 // PreviewLink shows what a first link would do. It changes no user file; it
 // only creates the cloud folder and the marker (FR-38b, FR-10).
-func (r *Runner) PreviewLink(ctx context.Context, req LinkRequest) (Preview, error) {
+func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engine.Preview, error) {
 	if err := r.linkPrecheck(req); err != nil {
-		return Preview{}, err
+		return engine.Preview{}, err
 	}
-	var p Preview
+	var p engine.Preview
 	// Cloud folder: lsf exits 3 when the directory does not exist.
 	_, errOut, exit, err := r.rcloneRun(ctx, "lsf", "--max-depth", "1", req.Dest)
 	if err != nil {
-		return Preview{}, err
+		return engine.Preview{}, err
 	}
 	switch exit {
 	case 0:
 	case 3:
 		if _, errOut, exit, err = r.rcloneRun(ctx, "mkdir", req.Dest); err != nil {
-			return Preview{}, err
+			return engine.Preview{}, err
 		} else if exit != 0 {
-			return Preview{}, fmt.Errorf("rclonecmd: creating the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+			return engine.Preview{}, fmt.Errorf("rclonecmd: creating the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
 		}
 		p.CreatedRemote = true
 	default:
-		return Preview{}, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return engine.Preview{}, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
 	}
 	// Marker: local file if missing; copy to the cloud keeping its mtime,
 	// never overwriting an existing cloud marker.
 	lm := filepath.Join(req.Local, MarkerName)
 	if _, err := os.Lstat(lm); errors.Is(err, os.ErrNotExist) {
 		if err := os.WriteFile(lm, []byte(markerContent), 0o644); err != nil {
-			return Preview{}, err
+			return engine.Preview{}, err
 		}
 	} else if err != nil {
-		return Preview{}, err
+		return engine.Preview{}, err
 	}
 	if _, errOut, exit, err = r.rcloneRun(ctx, "copyto", "--ignore-existing", lm, strings.TrimRight(req.Dest, "/")+"/"+MarkerName); err != nil {
-		return Preview{}, err
+		return engine.Preview{}, err
 	} else if exit != 0 {
-		return Preview{}, fmt.Errorf("rclonecmd: copying the marker failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return engine.Preview{}, fmt.Errorf("rclonecmd: copying the marker failed (exit %d): %s", exit, strings.TrimSpace(errOut))
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
-		return Preview{}, err
+		return engine.Preview{}, err
 	}
 	cmp.fill(&p, req.Local)
 	return p, nil
 }
 
 // ApplyLink performs the first link for a preview the user confirmed. It
-// refuses (ErrPreviewStale, nothing changed) when the differences changed.
+// refuses (engine.ErrPreviewStale, nothing changed) when the differences changed.
 //
 // Case-clash files are renamed locally first. If a later step fails, the
 // renamed files are intact under their new names; they are listed in
-// Result.LocalRenamed and in the error text, and running the preview again
+// engine.Result.LocalRenamed and in the error text, and running the preview again
 // is safe.
-func (r *Runner) ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Result, error) {
+func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine.Preview) (engine.Result, error) {
 	if err := r.linkPrecheck(req); err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
-	var now Preview
+	var now engine.Preview
 	cmp.fill(&now, req.Local)
 	if now.Token != p.Token {
-		return Result{}, ErrPreviewStale
+		return engine.Result{}, engine.ErrPreviewStale
 	}
 	if r.InnerMounts != nil {
 		mounts, err := r.InnerMounts(req.Local)
 		if err != nil {
-			return Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
+			return engine.Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
 		}
 		if len(mounts) > 0 {
-			return Result{}, &InnerMountError{Mounts: mounts}
+			return engine.Result{}, &engine.InnerMountError{Mounts: mounts}
 		}
 	}
 	var done []string
 	// fail wraps err with the renames already done (if any).
-	fail := func(res Result, err error) (Result, error) {
+	fail := func(res engine.Result, err error) (engine.Result, error) {
 		res.LocalRenamed = done
 		if len(done) > 0 {
 			err = fmt.Errorf("%w; local files already renamed: %s", err, strings.Join(done, ", "))
@@ -197,23 +174,23 @@ func (r *Runner) ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Res
 		to := now.LocalRenames[from]
 		src, dst := filepath.Join(req.Local, filepath.FromSlash(from)), filepath.Join(req.Local, filepath.FromSlash(to))
 		if _, err := os.Lstat(dst); err == nil {
-			return fail(Result{}, fmt.Errorf("rclonecmd: rename target %q exists", to))
+			return fail(engine.Result{}, fmt.Errorf("rclonecmd: rename target %q exists", to))
 		}
 		if err := os.Rename(src, dst); err != nil {
-			return fail(Result{}, fmt.Errorf("rclonecmd: renaming %q failed: %w", from, err))
+			return fail(engine.Result{}, fmt.Errorf("rclonecmd: renaming %q failed: %w", from, err))
 		}
 		done = append(done, from+" -> "+to)
 	}
 	if err := os.MkdirAll(req.WorkDir, 0o700); err != nil {
-		return fail(Result{}, err)
+		return fail(engine.Result{}, err)
 	}
 	res, err := r.resyncOnce(ctx, req)
-	if err == nil && res.Outcome == NeedsRelink {
+	if err == nil && res.Outcome == engine.NeedsRelink {
 		// "Modtime not equal ... out of sync" (spike item 14): the failed
 		// attempt equalised the mtimes, so exactly one retry with a new trash dir.
 		res, err = r.resyncOnce(ctx, req)
 	}
-	if err != nil || res.Outcome != OK {
+	if err != nil || res.Outcome != engine.OK {
 		// A failed first link must not block the next attempt (D-034).
 		kept, kerr := keepFailedLinkState(req)
 		res.LinkStateKept = kept
@@ -229,7 +206,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Res
 		return fail(res, err)
 	}
 	res.LocalRenamed = done
-	if res.Outcome != OK && len(done) > 0 {
+	if res.Outcome != engine.OK && len(done) > 0 {
 		res.Message += " (local files already renamed: " + strings.Join(done, ", ") + ")"
 	}
 	return res, nil
@@ -239,7 +216,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Res
 // *.lst-*, *.lck in the work dir, and the filters .md5 if it lives there) into
 // <workdir>/failed-<UTC timestamp>/. Nothing is deleted. It returns the new
 // directory, or "" when there was nothing to move.
-func keepFailedLinkState(req LinkRequest) (string, error) {
+func keepFailedLinkState(req engine.LinkRequest) (string, error) {
 	var files []string
 	for _, pat := range []string{"*.lst", "*.lst-*", "*.lck"} {
 		m, err := filepath.Glob(filepath.Join(globEscape(req.WorkDir), pat))
@@ -269,10 +246,10 @@ func keepFailedLinkState(req LinkRequest) (string, error) {
 }
 
 // resyncOnce runs linkArgs with a fresh trash run dir, removed again if empty.
-func (r *Runner) resyncOnce(ctx context.Context, req LinkRequest) (Result, error) {
+func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest) (engine.Result, error) {
 	trash, err := makeTrashDir(req.TrashRoot, req.Local)
 	if err != nil {
-		return Result{}, err
+		return engine.Result{}, err
 	}
 	defer os.Remove(trash)
 	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), trash, nil)
@@ -287,7 +264,7 @@ type compareResult struct {
 
 // compare runs rclone check, retrying once with --download when the sides
 // share no hash type.
-func (r *Runner) compare(ctx context.Context, req LinkRequest) (compareResult, error) {
+func (r *Runner) compare(ctx context.Context, req engine.LinkRequest) (compareResult, error) {
 	run := func(download bool) (compareResult, bool, error) {
 		args := []string{"check", req.Local, req.Dest, "--combined", "-", "--filter-from", req.FiltersFile}
 		if download {
@@ -377,7 +354,7 @@ func parseCombined(out string) (compareResult, error) {
 }
 
 // fill copies the lists into p, plans the renames and computes the token.
-func (c compareResult) fill(p *Preview, local string) {
+func (c compareResult) fill(p *engine.Preview, local string) {
 	p.OnlyLocal, p.OnlyRemote, p.Differ, p.Same, p.SizeOnly = c.onlyLocal, c.onlyRemote, c.differ, c.same, c.sizeOnly
 	taken := map[string]bool{}
 	for _, l := range [][]string{c.onlyLocal, c.onlyRemote, c.differ} {
@@ -437,7 +414,7 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // token hashes the sorted lists and the renames; entries are NUL separated.
-func token(p *Preview) string {
+func token(p *engine.Preview) string {
 	h := sha256.New()
 	for i, l := range [][]string{p.OnlyLocal, p.OnlyRemote, p.Differ} {
 		fmt.Fprintf(h, "list%d\x00", i)

@@ -120,37 +120,44 @@ flowchart LR
 ```
 
 ```go
-// What a cloud is.
+// What a cloud is (internal/provider). Moving bytes is the Engine's job.
 type Provider interface {
-    Name() string
-    AuthStatus(ctx context.Context) (AuthStatus, error)
-    Login(ctx context.Context, in LoginInput) error
-    EnsureRoot(ctx context.Context, remotePath string) error            // FR-38: create the dedicated folder
-    ListFolders(ctx context.Context, remotePath string) ([]Folder, error) // FR-39: what can be toggled
-    Sync(ctx context.Context, req SyncRequest) (SyncResult, error)
-    ListChanges(ctx context.Context, since Cursor) ([]Change, Cursor, error)
+    Name() string                          // "icloud", "rclone"
+    Dest(remote, remotePath string) string // "remote:path"
+    WebURL(remotePath string) string       // "Open in cloud (web)"; "" if none
+    AuthHelp() string                      // how to log in again when AuthRequired
 }
+func Get(name string) (Provider, bool)
+func Names() []string
 
-// How bytes move. Nothing outside engine/rclonecmd sees an rclone flag or exit code.
+// How bytes move (internal/engine). Nothing outside engine/rclonecmd sees an
+// rclone flag or exit code. Result carries a typed Outcome (OK, Retryable,
+// Offline, AuthRequired, DeleteGuard, LockHeld, AccessCheckFailed, NotLinked,
+// NeedsRepair, NeedsRelink, Fatal); the syncer reacts to it, never to text.
 type Engine interface {
-    Bisync(ctx context.Context, req BisyncRequest) (BisyncResult, error)
-    Probe(ctx context.Context, remote string) error
-    List(ctx context.Context, remote, path string) ([]Entry, error)
-    Mkdir(ctx context.Context, remote, path string) error
+    Sync(ctx context.Context, req Request) (Result, error)
+    PreviewLink(ctx context.Context, req LinkRequest) (Preview, error)
+    ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Result, error)
+    RepairListings(workDir string) error
+    RepairSupported(ctx context.Context) bool
     Version(ctx context.Context) (string, error)
+    ConfigFile(ctx context.Context) (string, error)
 }
 
-// What the OS provides.
+// What the OS provides (internal/platform). The implementation registers
+// itself from an init in its own package (platform/linux); Current() returns
+// a stub whose methods return ErrUnsupported when none is registered.
 type Platform interface {
-    Service() ServiceManager          // install/uninstall/status of autostart
-    Notifier() Notifier
-    Secrets() SecretStore
-    Paths() Paths                     // config, state, data, runtime dirs
-    FileManager() FileManagerIntegration
+    Dirs() (Dirs, error)
+    CheckSyncDir(path string) error
+    InnerMounts(path string) ([]string, error)
+    FSType(path string) (string, error)
+    Service() (ServiceManager, error)
 }
+type ServiceManager interface { Install(binary string) error; Uninstall() error; Status() (string, error) }
+func Current() Platform
 ```
 
-`BisyncResult` carries typed outcomes: transfers, deletes, conflicts, and one error class out of `retryable`, `offline`, `auth`, `delete-guard`, `needs-relink`, `fatal`. The syncer reacts to the class, never to text.
 
 ## 4. What happens when you save a file
 

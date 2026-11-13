@@ -11,21 +11,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/watcher"
 )
 
 type call struct {
 	at  time.Time
-	req rclonecmd.Request
+	req engine.Request
 }
 
 // fakeEngine records calls, returns scripted results (then OK) and can block.
 type fakeEngine struct {
 	mu      sync.Mutex
 	calls   []call
-	script  []rclonecmd.Result
+	script  []engine.Result
 	errs    []error
 	active  int
 	maxAct  int
@@ -33,7 +33,7 @@ type fakeEngine struct {
 	entered chan struct{}
 }
 
-func (f *fakeEngine) Sync(ctx context.Context, req rclonecmd.Request) (rclonecmd.Result, error) {
+func (f *fakeEngine) Sync(ctx context.Context, req engine.Request) (engine.Result, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, call{time.Now(), req})
 	i := len(f.calls) - 1
@@ -42,7 +42,7 @@ func (f *fakeEngine) Sync(ctx context.Context, req rclonecmd.Request) (rclonecmd
 		f.maxAct = f.active
 	}
 	block, entered := f.block, f.entered
-	var res rclonecmd.Result
+	var res engine.Result
 	var err error
 	if i < len(f.script) {
 		res = f.script[i]
@@ -128,7 +128,7 @@ func waitFor(t *testing.T, what string, d time.Duration, cond func() bool) {
 func baseCfg() Config {
 	return Config{
 		Name:       "p",
-		Request:    rclonecmd.Request{Local: "/x", Dest: "/y"},
+		Request:    engine.Request{Local: "/x", Dest: "/y"},
 		Debounce:   40 * time.Millisecond,
 		MaxWait:    200 * time.Millisecond,
 		BackoffMin: 40 * time.Millisecond,
@@ -230,20 +230,20 @@ func TestSingleFlightMarkAck(t *testing.T) {
 func TestBlockedOutcomes(t *testing.T) {
 	cases := []struct {
 		name string
-		res  rclonecmd.Result
+		res  engine.Result
 		err  error
 	}{
-		{"DeleteGuard", rclonecmd.Result{Outcome: rclonecmd.DeleteGuard, Message: "m"}, nil},
-		{"AccessCheckFailed", rclonecmd.Result{Outcome: rclonecmd.AccessCheckFailed}, nil},
-		{"NeedsRelink", rclonecmd.Result{Outcome: rclonecmd.NeedsRelink}, nil},
-		{"NeedsRepair", rclonecmd.Result{Outcome: rclonecmd.NeedsRepair}, nil},
-		{"InnerMount", rclonecmd.Result{}, &rclonecmd.InnerMountError{Mounts: []string{"m"}}},
+		{"DeleteGuard", engine.Result{Outcome: engine.DeleteGuard, Message: "m"}, nil},
+		{"AccessCheckFailed", engine.Result{Outcome: engine.AccessCheckFailed}, nil},
+		{"NeedsRelink", engine.Result{Outcome: engine.NeedsRelink}, nil},
+		{"NeedsRepair", engine.Result{Outcome: engine.NeedsRepair}, nil},
+		{"InnerMount", engine.Result{}, &engine.InnerMountError{Mounts: []string{"m"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := baseCfg()
 			cfg.PollInterval = 30 * time.Millisecond
-			eng := &fakeEngine{script: []rclonecmd.Result{c.res, c.res}, errs: []error{c.err, c.err}}
+			eng := &fakeEngine{script: []engine.Result{c.res, c.res}, errs: []error{c.err, c.err}}
 			r := newRig(t, cfg, eng)
 			r.send("a") // journaled before or after the start sync
 			waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
@@ -269,8 +269,8 @@ func TestBlockedOutcomes(t *testing.T) {
 func TestConfirmDeletesAndAuth(t *testing.T) {
 	cfg := baseCfg()
 	cfg.PollInterval = 30 * time.Millisecond
-	eng := &fakeEngine{script: []rclonecmd.Result{
-		{Outcome: rclonecmd.DeleteGuard}, {}, {}, {Outcome: rclonecmd.AuthRequired},
+	eng := &fakeEngine{script: []engine.Result{
+		{Outcome: engine.DeleteGuard}, {}, {}, {Outcome: engine.AuthRequired},
 	}}
 	r := newRig(t, cfg, eng)
 	waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
@@ -295,9 +295,9 @@ func TestConfirmDeletesAndAuth(t *testing.T) {
 }
 
 func TestBackoff(t *testing.T) {
-	eng := &fakeEngine{script: []rclonecmd.Result{
-		{Outcome: rclonecmd.Retryable}, {Outcome: rclonecmd.Retryable}, {Outcome: rclonecmd.OK},
-		{Outcome: rclonecmd.Offline},
+	eng := &fakeEngine{script: []engine.Result{
+		{Outcome: engine.Retryable}, {Outcome: engine.Retryable}, {Outcome: engine.OK},
+		{Outcome: engine.Offline},
 	}}
 	cfg := baseCfg()
 	cfg.BackoffMin = 60 * time.Millisecond
@@ -338,13 +338,13 @@ func TestShutdownDuringSync(t *testing.T) {
 }
 
 func TestNeedsRepairRetriesThenBlocks(t *testing.T) {
-	nr := rclonecmd.Result{Outcome: rclonecmd.NeedsRepair, Message: "must run --resync"}
-	ok := rclonecmd.Result{Outcome: rclonecmd.OK}
+	nr := engine.Result{Outcome: engine.NeedsRepair, Message: "must run --resync"}
+	ok := engine.Result{Outcome: engine.OK}
 	var repairs atomic.Int32
 	cfg := baseCfg()
 	cfg.Repair = func(context.Context) error { repairs.Add(1); return nil }
 	// NR, OK (resets the counter), then NR x4: three repairs, the 4th NR blocks.
-	eng := &fakeEngine{script: []rclonecmd.Result{nr, ok, nr, nr, nr, nr}}
+	eng := &fakeEngine{script: []engine.Result{nr, ok, nr, nr, nr, nr}}
 	r := newRig(t, cfg, eng)
 
 	waitFor(t, "repair then OK", 2*time.Second, func() bool {
@@ -370,7 +370,7 @@ func TestPermanentEngineErrorBlocks(t *testing.T) {
 	cfg := baseCfg()
 	cfg.PollInterval = 20 * time.Millisecond
 	// What the runner returns when the binary is missing.
-	err := fmt.Errorf("%w: starting rclone: %w", rclonecmd.ErrCannotRun, exec.ErrNotFound)
+	err := fmt.Errorf("%w: starting rclone: %w", engine.ErrCannotRun, exec.ErrNotFound)
 	eng := &fakeEngine{errs: []error{err}}
 	r := newRig(t, cfg, eng)
 	waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
@@ -386,7 +386,7 @@ func TestPermanentEngineErrorBlocks(t *testing.T) {
 func TestFatalGoesToBackoff(t *testing.T) {
 	cfg := baseCfg()
 	cfg.BackoffMin = 20 * time.Millisecond
-	eng := &fakeEngine{script: []rclonecmd.Result{{Outcome: rclonecmd.Fatal, Message: "rclone failed: odd"}}}
+	eng := &fakeEngine{script: []engine.Result{{Outcome: engine.Fatal, Message: "rclone failed: odd"}}}
 	r := newRig(t, cfg, eng)
 	waitFor(t, "backoff", 2*time.Second, func() bool { return r.s.Status().State == StateBackoff })
 	if st := r.s.Status(); st.Reason != "rclone failed: odd" {

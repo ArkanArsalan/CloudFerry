@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
 
@@ -77,7 +77,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry link: %v\n", err)
 		return 1
 	}
-	lreq := rclonecmd.LinkRequest{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
+	lreq := engine.LinkRequest{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
 
 	if t, err := fsType(local); err == nil && (t == "tmpfs" || t == "ramfs") {
 		fmt.Fprintf(stdout, "WARNING: %s is on a %s filesystem (kept in memory): its contents vanish on reboot, and CloudFerry would then see an empty folder.\n", local, t)
@@ -85,7 +85,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "Checking what differs between %s and %s ...\n", local, dest(p))
 	pv, err := a.runner.PreviewLink(ctx, lreq)
 	if err != nil {
-		if errors.Is(err, rclonecmd.ErrAlreadyLinked) {
+		if errors.Is(err, engine.ErrAlreadyLinked) {
 			fmt.Fprintf(stderr, "cloudferry link: this pair already has sync state in %s, so it was linked before. v0.1 cannot link a pair a second time.\n", pp.WorkDir)
 		} else {
 			fmt.Fprintf(stderr, "cloudferry link: could not preview the link: %v\n", err)
@@ -104,7 +104,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 	}
 
 	res, err := a.runner.ApplyLink(ctx, lreq, pv)
-	if err != nil || res.Outcome != rclonecmd.OK {
+	if err != nil || res.Outcome != engine.OK {
 		if err != nil {
 			fmt.Fprintf(stderr, "cloudferry link: the link failed: %v\n", err)
 		} else {
@@ -127,7 +127,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 	}
 	now := time.Now()
 	err = writeState(pp.State, pairState{Linked: true, LinkedAt: now, Status: &syncer.Status{
-		Name: p.Name, State: syncer.StateIdle, Outcome: rclonecmd.OK.String(), LastSync: now, LastAttempt: now}})
+		Name: p.Name, State: syncer.StateIdle, Outcome: engine.OK.String(), LastSync: now, LastAttempt: now}})
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry link: the link worked but the state file could not be written: %v\nRun \"cloudferry link %s\" again after fixing that.\n", err, p.Name)
 		return 1
@@ -150,7 +150,7 @@ func printList(w io.Writer, items []string) {
 	}
 }
 
-func printPreview(w io.Writer, p config.Pair, local string, pv rclonecmd.Preview) {
+func printPreview(w io.Writer, p config.Pair, local string, pv engine.Preview) {
 	fmt.Fprintf(w, "\nLink preview for pair %q\n", p.Name)
 	fmt.Fprintf(w, "  Local folder: %s\n", local)
 	if pv.CreatedRemote {

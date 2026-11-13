@@ -1,0 +1,137 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+// Engine moves bytes between a local folder and a cloud folder. Nothing that
+// calls it sees an engine-specific flag, exit code or log line.
+type Engine interface {
+	// Sync runs one two-way sync. It returns an error only when the engine
+	// could not run at all or the request is invalid; every run that started
+	// returns a Result.
+	Sync(ctx context.Context, req Request) (Result, error)
+	// PreviewLink is the read-only first step of linking a pair (FR-10).
+	PreviewLink(ctx context.Context, req LinkRequest) (Preview, error)
+	// ApplyLink performs the first link described by a Preview.
+	ApplyLink(ctx context.Context, req LinkRequest, p Preview) (Result, error)
+	// RepairListings repairs interrupted-run state in workDir (D-026). The
+	// caller holds the pair lock and checks RepairSupported first.
+	RepairListings(workDir string) error
+	// RepairSupported reports whether RepairListings is allowed for the engine in use.
+	RepairSupported(ctx context.Context) bool
+	// Version is the engine's version string.
+	Version(ctx context.Context) (string, error)
+	// ConfigFile is the engine configuration file in use.
+	ConfigFile(ctx context.Context) (string, error)
+}
+
+// ErrInnerMount is returned (wrapped, see InnerMountError) when a mount point
+// lies inside the local folder. The syncer blocks the pair.
+var ErrInnerMount = errors.New("rclonecmd: mount point inside the sync folder")
+
+// InnerMountError lists the offending mount points; errors.Is(err, ErrInnerMount) holds.
+type InnerMountError struct{ Mounts []string }
+
+func (e *InnerMountError) Error() string {
+	return ErrInnerMount.Error() + ": " + strings.Join(e.Mounts, ", ")
+}
+func (e *InnerMountError) Unwrap() error { return ErrInnerMount }
+
+// ErrCannotRun marks a permanent failure: the request is invalid or the
+// engine cannot be started at all (missing binary, no permission). Retrying
+// cannot help; the syncer blocks the pair. Test with errors.Is.
+var ErrCannotRun = errors.New("rclonecmd: cannot run rclone")
+
+// ErrAlreadyLinked: the work dir already holds sync state. v0.1 supports the
+// first link only (D-030).
+var ErrAlreadyLinked = errors.New("rclonecmd: pair already has bisync state; only a first link is supported")
+
+// ErrPreviewStale: the differences changed since the preview was made.
+var ErrPreviewStale = errors.New("rclonecmd: the folders changed since the preview; preview again")
+
+// Request describes one sync run. There is deliberately NO resync/link
+// field (invariant I1): this type cannot express a resync.
+type Request struct {
+	Local            string // absolute local folder
+	Dest             string // "remote:path" as one argument, or an absolute local path (tests)
+	WorkDir          string // engine state dir; created 0700 if missing
+	TrashRoot        string // the engine creates a unique run dir inside
+	FiltersFile      string // must already exist
+	MaxDeletePercent int    // 1..99
+	// ForceDeletes lets one run past the delete guard (invariant I4). Only an
+	// explicit, user-confirmed action may set it.
+	ForceDeletes bool
+	OnProgress   func(Progress)
+}
+
+// Result is the typed result of a run that started.
+type Result struct {
+	Outcome                  Outcome
+	ExitCode                 int // -1 when killed by a signal
+	Message                  string
+	Copied, Deleted, Renamed int
+	Conflicts                []string
+	Skipped                  []string
+	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
+	Errors                   []string
+	LocalRenamed             []string // "old -> new" local files renamed by ApplyLink, in order
+	LinkStateKept            string   // ApplyLink failure only: dir the incomplete state files were moved to
+	TrashDir                 string   // the run's trash dir (removed again if it stayed empty)
+	Duration                 time.Duration
+}
+
+// Progress is a best-effort snapshot of a running sync.
+type Progress struct {
+	Bytes, TotalBytes         int64
+	Transfers, TotalTransfers int
+	CurrentFile               string
+}
+
+// LinkRequest has the same meaning and validation as Request (no delete guard
+// or force fields: a link deletes nothing).
+type LinkRequest struct {
+	Local, Dest, WorkDir, TrashRoot, FiltersFile string
+}
+
+// Preview is the read-only picture of what a first link will do (FR-10).
+type Preview struct {
+	OnlyLocal     []string          // will be uploaded
+	OnlyRemote    []string          // will be downloaded
+	Differ        []string          // on both sides with different content: local copy renamed, both kept
+	Same          int               // identical on both sides
+	LocalRenames  map[string]string // original local path -> new free name (D-030)
+	SizeOnly      bool              // no common hash even with --download
+	CreatedRemote bool              // the cloud folder did not exist and was created
+	Token         string            // fingerprint of the lists and renames
+}
+
+// Outcome is the classified result of one run.
+type Outcome int
+
+const (
+	OK Outcome = iota
+	Retryable
+	Offline
+	AuthRequired
+	DeleteGuard
+	LockHeld
+	AccessCheckFailed
+	NotLinked
+	NeedsRepair
+	NeedsRelink
+	Fatal
+)
+
+var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
+	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal"}
+
+func (o Outcome) String() string {
+	if o >= 0 && int(o) < len(outcomeNames) {
+		return outcomeNames[o]
+	}
+	return "Unknown"
+}

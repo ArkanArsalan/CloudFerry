@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
 
@@ -270,7 +270,7 @@ func TestDaemonSyncsAndStopsCleanly(t *testing.T) {
 }
 
 func TestConfirmDeletesOnlyWhenBlockedByGuard(t *testing.T) {
-	blocked := pairState{Linked: true, Status: &syncer.Status{State: syncer.StateBlocked, Outcome: rclonecmd.DeleteGuard.String()}}
+	blocked := pairState{Linked: true, Status: &syncer.Status{State: syncer.StateBlocked, Outcome: engine.DeleteGuard.String()}}
 	if err := checkConfirmDeletes("t", blocked); err != nil {
 		t.Errorf("blocked by guard: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestStatusShowsWouldDelete(t *testing.T) {
 		many = append(many, fmt.Sprintf("gone%02d.txt", i))
 	}
 	st := pairState{Linked: true, LinkedAt: time.Now(), Status: &syncer.Status{
-		Name: "t", State: syncer.StateBlocked, Outcome: rclonecmd.DeleteGuard.String(),
+		Name: "t", State: syncer.StateBlocked, Outcome: engine.DeleteGuard.String(),
 		Reason: "too many deletes", WouldDelete: many}}
 	if err := writeState(e.statePath(), st); err != nil {
 		t.Fatal(err)

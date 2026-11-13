@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
 
@@ -80,5 +80,5 @@ func writeState(path string, st pairState) error {
 // delete guard: the only situation in which a forced sync may be confirmed.
 func guardBlocked(st pairState) bool {
 	return st.Status != nil && st.Status.State == syncer.StateBlocked &&
-		st.Status.Outcome == rclonecmd.DeleteGuard.String()
+		st.Status.Outcome == engine.DeleteGuard.String()
 }

@@ -1,0 +1,27 @@
+package linux
+
+import (
+	"os"
+
+	"github.com/bezon/cloudferry/internal/platform"
+)
+
+// Platform is the Linux implementation of platform.Platform.
+type Platform struct{}
+
+var _ platform.Platform = Platform{}
+
+func init() { platform.Register(Platform{}) }
+
+func (Platform) Dirs() (platform.Dirs, error)              { return Dirs(os.Getenv) }
+func (Platform) CheckSyncDir(path string) error            { return CheckSyncDir(path) }
+func (Platform) InnerMounts(path string) ([]string, error) { return InnerMounts(path) }
+func (Platform) FSType(path string) (string, error)        { return FSType(path) }
+
+func (Platform) Service() (platform.ServiceManager, error) {
+	s, err := NewService(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}

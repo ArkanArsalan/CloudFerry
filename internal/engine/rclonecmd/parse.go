@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 const (
@@ -18,13 +20,6 @@ const (
 	maxWouldDel  = 50
 	lastErrCount = 3
 )
-
-// Progress is a best-effort snapshot from an rclone stats line.
-type Progress struct {
-	Bytes, TotalBytes         int64
-	Transfers, TotalTransfers int
-	CurrentFile               string
-}
 
 var ansiRe = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
 
@@ -50,7 +45,7 @@ type logLine struct {
 // sequence number of each signal and capped lists are kept.
 type logState struct {
 	mu         sync.Mutex
-	onProgress func(Progress)
+	onProgress func(engine.Progress)
 	seq        int
 	first      [numSignals]int // 1-based sequence of first matching line, 0 = never
 
@@ -63,7 +58,7 @@ type logState struct {
 	seenConflict             map[string]bool
 }
 
-func newLogState(onProgress func(Progress)) *logState {
+func newLogState(onProgress func(engine.Progress)) *logState {
 	return &logState{onProgress: onProgress, seenConflict: map[string]bool{}}
 }
 
@@ -106,7 +101,7 @@ func (st *logState) add(raw string) {
 	ll.Msg = ansiRe.ReplaceAllString(ll.Msg, "")
 	level := strings.ToLower(ll.Level)
 
-	var prog *Progress
+	var prog *engine.Progress
 	st.mu.Lock()
 	st.seq++
 	low := strings.ToLower(ll.Msg)
@@ -131,7 +126,7 @@ func (st *logState) add(raw string) {
 	}
 	switch {
 	case ll.Stats != nil:
-		pr := Progress{Bytes: ll.Stats.Bytes, TotalBytes: ll.Stats.TotalBytes,
+		pr := engine.Progress{Bytes: ll.Stats.Bytes, TotalBytes: ll.Stats.TotalBytes,
 			Transfers: ll.Stats.Transfers, TotalTransfers: ll.Stats.TotalTransfers}
 		if len(ll.Stats.Transferring) > 0 {
 			pr.CurrentFile = ll.Stats.Transferring[0].Name

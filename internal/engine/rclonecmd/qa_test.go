@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // Hostile Local/Dest values reach rclone as single argv elements, never as flags.
@@ -37,15 +39,15 @@ func TestQAClassifyPriorities(t *testing.T) {
 	cases := []struct {
 		name  string
 		lines []string
-		want  Outcome
+		want  engine.Outcome
 	}{
-		{"guard beats listing error", []string{lvl("error", "There were errors while building listings."), lvl("error", "too many deletes (>25%, 6 of 21)")}, DeleteGuard},
-		{"guard beats offline", []string{lvl("error", "dial tcp: no such host"), lvl("error", "too many deletes (>25%)")}, DeleteGuard},
-		{"access beats offline", []string{lvl("error", "connection refused"), lvl("error", "Access test failed: Path1 count 1, Path2 count 0")}, AccessCheckFailed},
-		{"relink beats auth", []string{lvl("error", "unauthorized"), lvl("error", "filters file has changed (must run --resync)")}, NeedsRelink},
-		{"not linked beats offline", []string{lvl("error", "dial tcp: i/o timeout"), lvl("error", "cannot find prior Path1 or Path2 listings")}, NotLinked},
-		{"offline before repair", []string{lvl("error", "Failed to copy: dial tcp: no such host"), lvl("error", "Must run --resync to recover.")}, Offline},
-		{"unknown error is fatal, not retryable", []string{lvl("error", "something new")}, Fatal},
+		{"guard beats listing error", []string{lvl("error", "There were errors while building listings."), lvl("error", "too many deletes (>25%, 6 of 21)")}, engine.DeleteGuard},
+		{"guard beats offline", []string{lvl("error", "dial tcp: no such host"), lvl("error", "too many deletes (>25%)")}, engine.DeleteGuard},
+		{"access beats offline", []string{lvl("error", "connection refused"), lvl("error", "Access test failed: Path1 count 1, Path2 count 0")}, engine.AccessCheckFailed},
+		{"relink beats auth", []string{lvl("error", "unauthorized"), lvl("error", "filters file has changed (must run --resync)")}, engine.NeedsRelink},
+		{"not linked beats offline", []string{lvl("error", "dial tcp: i/o timeout"), lvl("error", "cannot find prior Path1 or Path2 listings")}, engine.NotLinked},
+		{"offline before repair", []string{lvl("error", "Failed to copy: dial tcp: no such host"), lvl("error", "Must run --resync to recover.")}, engine.Offline},
+		{"unknown error is fatal, not retryable", []string{lvl("error", "something new")}, engine.Fatal},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -54,7 +56,7 @@ func TestQAClassifyPriorities(t *testing.T) {
 				st.add(l)
 			}
 			for _, exit := range []int{1, 2, 7} {
-				if got, msg := classify(exit, false, st); got != c.want || got == OK {
+				if got, msg := classify(exit, false, st); got != c.want || got == engine.OK {
 					t.Fatalf("exit %d: got %v (%s), want %v", exit, got, msg, c.want)
 				}
 			}
@@ -70,7 +72,7 @@ func TestQAFileNameDoesNotSetAuth(t *testing.T) {
 	st.add(lvl("error", "Failed to copy: permission denied: /home/u/2fa-codes.txt"))
 	st.add(lvl("error", "Bisync critical error: permission denied"))
 	st.add(lvl("error", "Must run --resync to recover."))
-	if got, _ := classify(7, false, st); got != NeedsRepair {
+	if got, _ := classify(7, false, st); got != engine.NeedsRepair {
 		t.Fatalf("got %v, want NeedsRepair", got)
 	}
 }
@@ -85,7 +87,7 @@ func TestQANoisyStderrNoDeadlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	res := e.sync(ctx)
-	if res.Outcome != OK || res.Copied != 60000 {
+	if res.Outcome != engine.OK || res.Copied != 60000 {
 		t.Fatalf("outcome %v copied %d", res.Outcome, res.Copied)
 	}
 }
@@ -139,7 +141,7 @@ func TestQARealOverwriteKeepsOldVersion(t *testing.T) {
 	future := time.Now().Add(time.Minute)
 	os.Chtimes(filepath.Join(e.remote, "doc.txt"), future, future)
 	res := e.sync(false)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	if e.read(e.local, "doc.txt") != "new from cloud" {
 		t.Fatalf("local not updated: %q", e.read(e.local, "doc.txt"))
 	}
@@ -159,7 +161,7 @@ func TestQARealEditedLocalDeletedRemoteKeepsEdit(t *testing.T) {
 	e.write(e.local, "doc.txt", "precious edit")
 	os.Remove(filepath.Join(e.remote, "doc.txt"))
 	res := e.sync(false)
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	if e.read(e.local, "doc.txt") != "precious edit" || e.read(e.remote, "doc.txt") != "precious edit" {
 		t.Fatalf("edit lost: local %q remote %q", e.read(e.local, "doc.txt"), e.read(e.remote, "doc.txt"))
 	}

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // A ConfirmDeletes issued when the pair is not blocked by the delete guard
@@ -20,5 +20,5 @@ func TestQAStaleConfirmDoesNotForceAutomaticRun(t *testing.T) {
 	if eng.call(1).req.ForceDeletes {
 		t.Fatal("automatic run got ForceDeletes from a stale ConfirmDeletes")
 	}
-	_ = rclonecmd.OK
+	_ = engine.OK
 }

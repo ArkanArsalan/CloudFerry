@@ -10,10 +10,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 func TestArgsGolden(t *testing.T) {
-	req := Request{Local: "/l", Dest: "icloud:CloudFerry", WorkDir: "/w", FiltersFile: "/f", MaxDeletePercent: 25}
+	req := engine.Request{Local: "/l", Dest: "icloud:CloudFerry", WorkDir: "/w", FiltersFile: "/f", MaxDeletePercent: 25}
 	want := strings.Fields(`bisync /l icloud:CloudFerry --workdir /w --conflict-resolve newer --conflict-loser num
 --conflict-suffix conflict --suffix-keep-extension --max-delete 25 --check-access --check-filename .cloudferry-marker
 --backup-dir1 /t --resilient --recover --create-empty-src-dirs --compare size,modtime --filters-file /f
@@ -33,7 +35,7 @@ func TestArgsForbiddenAndForceConfig(t *testing.T) {
 		"--ignore-case-sync", "--copy-links", "-L", "--links", "--check-sync=false", "--dry-run", "--max-lock", "--one-file-system"}
 	for _, force := range []bool{false, true} {
 		for _, cfg := range []string{"", "/c"} {
-			a := Args(Request{Local: "/l", Dest: "/d", WorkDir: "/w", FiltersFile: "/f", MaxDeletePercent: 50, ForceDeletes: force}, "/t", cfg)
+			a := Args(engine.Request{Local: "/l", Dest: "/d", WorkDir: "/w", FiltersFile: "/f", MaxDeletePercent: 50, ForceDeletes: force}, "/t", cfg)
 			for _, f := range forbidden {
 				if slices.Contains(a, f) {
 					t.Errorf("forbidden flag %s present", f)
@@ -79,17 +81,17 @@ func TestEnvScrubbing(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	e := newFake(t, scenario{})
-	cases := map[string]func(r *Runner, q *Request){
-		"relative rclone":      func(r *Runner, q *Request) { r.RclonePath = "rclone" },
-		"relative config":      func(r *Runner, q *Request) { r.RcloneConfig = "x.conf" },
-		"relative local":       func(r *Runner, q *Request) { q.Local = "rel" },
-		"missing local":        func(r *Runner, q *Request) { q.Local = filepath.Join(q.Local, "nope") },
-		"relative filters":     func(r *Runner, q *Request) { q.FiltersFile = "filters" },
-		"missing filters":      func(r *Runner, q *Request) { q.FiltersFile = filepath.Join(q.WorkDir, "nofilters") },
-		"percent 0":            func(r *Runner, q *Request) { q.MaxDeletePercent = 0 },
-		"percent 100":          func(r *Runner, q *Request) { q.MaxDeletePercent = 100 },
-		"relative dest":        func(r *Runner, q *Request) { q.Dest = "rel/dir" },
-		"dest looks like flag": func(r *Runner, q *Request) { q.Dest = "--resync:x" },
+	cases := map[string]func(r *Runner, q *engine.Request){
+		"relative rclone":      func(r *Runner, q *engine.Request) { r.RclonePath = "rclone" },
+		"relative config":      func(r *Runner, q *engine.Request) { r.RcloneConfig = "x.conf" },
+		"relative local":       func(r *Runner, q *engine.Request) { q.Local = "rel" },
+		"missing local":        func(r *Runner, q *engine.Request) { q.Local = filepath.Join(q.Local, "nope") },
+		"relative filters":     func(r *Runner, q *engine.Request) { q.FiltersFile = "filters" },
+		"missing filters":      func(r *Runner, q *engine.Request) { q.FiltersFile = filepath.Join(q.WorkDir, "nofilters") },
+		"percent 0":            func(r *Runner, q *engine.Request) { q.MaxDeletePercent = 0 },
+		"percent 100":          func(r *Runner, q *engine.Request) { q.MaxDeletePercent = 100 },
+		"relative dest":        func(r *Runner, q *engine.Request) { q.Dest = "rel/dir" },
+		"dest looks like flag": func(r *Runner, q *engine.Request) { q.Dest = "--resync:x" },
 	}
 	for name, mod := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -111,8 +113,8 @@ func TestInnerMount(t *testing.T) {
 	e := newFake(t, scenario{})
 	e.runner.InnerMounts = func(string) ([]string, error) { return []string{"/a/m1", "/a/m2"}, nil }
 	_, err := e.runner.Sync(context.Background(), e.req)
-	var im *InnerMountError
-	if !errors.Is(err, ErrInnerMount) || !errors.As(err, &im) || len(im.Mounts) != 2 || !strings.Contains(err.Error(), "/a/m2") {
+	var im *engine.InnerMountError
+	if !errors.Is(err, engine.ErrInnerMount) || !errors.As(err, &im) || len(im.Mounts) != 2 || !strings.Contains(err.Error(), "/a/m2") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := os.Stat(e.dump); err == nil {
@@ -189,14 +191,14 @@ func TestCancelGraceful(t *testing.T) {
 	go func() { e.waitReady(); cancel() }()
 	start := time.Now()
 	res := e.sync(ctx)
-	if res.Outcome != Retryable || time.Since(start) > 3*time.Second {
+	if res.Outcome != engine.Retryable || time.Since(start) > 3*time.Second {
 		t.Fatalf("%v after %v", res, time.Since(start))
 	}
 	// A graceful exit code (143) is also Retryable.
 	e = newFake(t, scenario{SleepMs: 30000, TermExit: 143})
 	ctx, cancel = context.WithCancel(context.Background())
 	go func() { e.waitReady(); cancel() }()
-	if res := e.sync(ctx); res.Outcome != Retryable || res.ExitCode != 143 {
+	if res := e.sync(ctx); res.Outcome != engine.Retryable || res.ExitCode != 143 {
 		t.Fatalf("%+v", res)
 	}
 }
@@ -208,7 +210,7 @@ func TestCancelKill(t *testing.T) {
 	go func() { e.waitReady(); cancel() }()
 	start := time.Now()
 	res := e.sync(ctx)
-	if res.Outcome != Retryable || time.Since(start) > 5*time.Second {
+	if res.Outcome != engine.Retryable || time.Since(start) > 5*time.Second {
 		t.Fatalf("%v after %v", res, time.Since(start))
 	}
 }

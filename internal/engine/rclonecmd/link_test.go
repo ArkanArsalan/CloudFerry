@@ -8,16 +8,18 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // linkEnv is a realEnv whose "cloud" is a not-yet-existing subfolder.
-func newLinkEnv(t *testing.T) (*realEnv, LinkRequest) {
+func newLinkEnv(t *testing.T) (*realEnv, engine.LinkRequest) {
 	e := newReal(t)
 	e.remote = filepath.Join(e.remote, "cloud")
 	e.write(e.local, "only-local.txt", "L")
 	e.write(e.local, "same.txt", "same")
 	e.write(e.local, "doc.txt", "local version")
-	return e, LinkRequest{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters}
+	return e, engine.LinkRequest{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters}
 }
 
 // seedRemote runs after PreviewLink created the cloud folder.
@@ -46,7 +48,7 @@ func files(t *testing.T, dir string) []string {
 
 // previewWithRemote previews once to create the cloud folder, adds the
 // cloud-only files, and previews again.
-func previewWithRemote(t *testing.T, e *realEnv, req LinkRequest) Preview {
+func previewWithRemote(t *testing.T, e *realEnv, req engine.LinkRequest) engine.Preview {
 	t.Helper()
 	if _, err := e.runner.PreviewLink(context.Background(), req); err != nil {
 		t.Fatalf("first preview: %v", err)
@@ -102,7 +104,7 @@ func TestLinkApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.want(res, OK)
+	e.want(res, engine.OK)
 	l, r := files(t, e.local), files(t, e.remote)
 	if !reflect.DeepEqual(l, r) {
 		t.Fatalf("sides differ after link:\nlocal  %v\nremote %v", l, r)
@@ -117,7 +119,7 @@ func TestLinkApply(t *testing.T) {
 			t.Errorf("%s: doc.txt=%q copy=%q", side, e.read(side, "doc.txt"), e.read(side, "doc.local-copy.txt"))
 		}
 	}
-	e.want(e.sync(false), OK)
+	e.want(e.sync(false), engine.OK)
 }
 
 func TestLinkStalePreview(t *testing.T) {
@@ -125,8 +127,8 @@ func TestLinkStalePreview(t *testing.T) {
 	p := previewWithRemote(t, e, req)
 	e.write(e.local, "late.txt", "new")
 	lb, rb := files(t, e.local), files(t, e.remote)
-	if _, err := e.runner.ApplyLink(context.Background(), req, p); !errors.Is(err, ErrPreviewStale) {
-		t.Fatalf("err = %v, want ErrPreviewStale", err)
+	if _, err := e.runner.ApplyLink(context.Background(), req, p); !errors.Is(err, engine.ErrPreviewStale) {
+		t.Fatalf("err = %v, want engine.ErrPreviewStale", err)
 	}
 	if !reflect.DeepEqual(lb, files(t, e.local)) || !reflect.DeepEqual(rb, files(t, e.remote)) || e.exists(e.local, "doc.local-copy.txt") {
 		t.Fatal("a stale apply changed files")
@@ -143,9 +145,9 @@ func TestLinkAlreadyLinked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.want(res, OK)
-	if _, err := e.runner.PreviewLink(context.Background(), req); !errors.Is(err, ErrAlreadyLinked) {
-		t.Fatalf("err = %v, want ErrAlreadyLinked", err)
+	e.want(res, engine.OK)
+	if _, err := e.runner.PreviewLink(context.Background(), req); !errors.Is(err, engine.ErrAlreadyLinked) {
+		t.Fatalf("err = %v, want engine.ErrAlreadyLinked", err)
 	}
 }
 
@@ -158,14 +160,14 @@ func TestResyncOnlyInLinkArgs(t *testing.T) {
 		}
 		return false
 	}
-	la := linkArgs(LinkRequest{Local: "/l", Dest: "/r", WorkDir: "/w", FiltersFile: "/f"}, "/t", "/c")
+	la := linkArgs(engine.LinkRequest{Local: "/l", Dest: "/r", WorkDir: "/w", FiltersFile: "/f"}, "/t", "/c")
 	if !has(la, "--resync") || has(la, "--force") {
 		t.Fatalf("linkArgs must have --resync and no --force: %v", la)
 	}
 	for _, force := range []bool{false, true} {
 		for _, cfg := range []string{"", "/c"} {
-			a := Args(Request{Local: "/l", Dest: "/r", WorkDir: "/w", TrashRoot: "/t", FiltersFile: "/f",
-				MaxDeletePercent: 25, ForceDeletes: force, OnProgress: func(Progress) {}}, "/t", cfg)
+			a := Args(engine.Request{Local: "/l", Dest: "/r", WorkDir: "/w", TrashRoot: "/t", FiltersFile: "/f",
+				MaxDeletePercent: 25, ForceDeletes: force, OnProgress: func(engine.Progress) {}}, "/t", cfg)
 			if has(a, "--resync") || has(a, "--resync-mode") {
 				t.Fatalf("Args (force=%v cfg=%q) contains resync: %v", force, cfg, a)
 			}
@@ -184,7 +186,7 @@ func TestLinkFailureKeepsStateAndAllowsRetry(t *testing.T) {
 	}
 	e.write(e.work, "x.lst-new", "leftover") // a partial listing of the failed run
 	res, err := e.runner.ApplyLink(ctx, req, p)
-	if err == nil && res.Outcome == OK {
+	if err == nil && res.Outcome == engine.OK {
 		t.Fatalf("link without the cloud marker succeeded: %+v", res)
 	}
 	if res.LinkStateKept == "" || filepath.Dir(res.LinkStateKept) != e.work {

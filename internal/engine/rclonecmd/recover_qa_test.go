@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
 
 // QA: a run that already deleted, conflict-renamed and copied before failing
@@ -30,12 +32,12 @@ func TestRealRepairAfterPartlyDoneRun(t *testing.T) {
 	bad := filepath.Join(e.local, "bad.txt")
 	os.Chmod(bad, 0)
 	res := e.sync(true) // force: the delete guard is not what is tested here
-	e.want(res, NeedsRepair)
+	e.want(res, engine.NeedsRepair)
 	os.Chmod(bad, 0o644)
 	if err := e.runner.RepairListings(e.work); err != nil {
 		t.Fatal(err)
 	}
-	e.want(e.sync(true), OK)
+	e.want(e.sync(true), engine.OK)
 
 	// Every content that ever existed must still be on at least one side
 	// (or in the trash), except the two files the user deleted.

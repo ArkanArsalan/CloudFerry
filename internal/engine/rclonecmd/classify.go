@@ -2,34 +2,9 @@ package rclonecmd
 
 import (
 	"strings"
+
+	"github.com/bezon/cloudferry/internal/engine"
 )
-
-// Outcome is the classified result of one bisync run.
-type Outcome int
-
-const (
-	OK Outcome = iota
-	Retryable
-	Offline
-	AuthRequired
-	DeleteGuard
-	LockHeld
-	AccessCheckFailed
-	NotLinked
-	NeedsRepair
-	NeedsRelink
-	Fatal
-)
-
-var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
-	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal"}
-
-func (o Outcome) String() string {
-	if o >= 0 && int(o) < len(outcomeNames) {
-		return outcomeNames[o]
-	}
-	return "Unknown"
-}
 
 type sigKind int
 
@@ -118,38 +93,38 @@ var patterns = []pattern{
 //
 // An interruption never hides a specific outcome (delete guard, access check,
 // relink, not linked, lock): it only replaces an otherwise Fatal result.
-func classify(exit int, interrupted bool, st *logState) (Outcome, string) {
+func classify(exit int, interrupted bool, st *logState) (engine.Outcome, string) {
 	out, msg := classifyLog(exit, st)
-	if out == Fatal && (interrupted || exit == -1 || exit == 130 || exit == 143 || exit == 137 ||
+	if out == engine.Fatal && (interrupted || exit == -1 || exit == 130 || exit == 143 || exit == 137 ||
 		st.first[sigInterrupted] > 0) {
-		return Retryable, "sync was interrupted; it will be retried"
+		return engine.Retryable, "sync was interrupted; it will be retried"
 	}
 	return out, msg
 }
 
-func classifyLog(exit int, st *logState) (Outcome, string) {
+func classifyLog(exit int, st *logState) (engine.Outcome, string) {
 	seen := func(s sigKind) bool { return st.first[s] > 0 }
 	switch {
 	case exit == 0:
-		return OK, "sync completed"
+		return engine.OK, "sync completed"
 	case seen(sigDeleteGuard):
-		return DeleteGuard, "too many deletes: sync stopped, nothing was deleted"
+		return engine.DeleteGuard, "too many deletes: sync stopped, nothing was deleted"
 	case seen(sigLock):
-		return LockHeld, "another bisync holds the lock file for this pair"
+		return engine.LockHeld, "another bisync holds the lock file for this pair"
 	case seen(sigAccess):
-		return AccessCheckFailed, "access check failed or a side is empty or missing: nothing was deleted"
+		return engine.AccessCheckFailed, "access check failed or a side is empty or missing: nothing was deleted"
 	case seen(sigRelink):
-		return NeedsRelink, "bisync state no longer matches (filters changed, out of sync or path too long): re-link needed"
+		return engine.NeedsRelink, "bisync state no longer matches (filters changed, out of sync or path too long): re-link needed"
 	case seen(sigNoListings) && !(seen(sigCritical) && st.first[sigCritical] < st.first[sigNoListings]):
-		return NotLinked, "no previous listings: the pair is not linked"
+		return engine.NotLinked, "no previous listings: the pair is not linked"
 	case seen(sigOffline):
-		return Offline, "the cloud is not reachable"
+		return engine.Offline, "the cloud is not reachable"
 	case seen(sigAuth):
-		return AuthRequired, "authentication with the cloud failed: sign in again"
+		return engine.AuthRequired, "authentication with the cloud failed: sign in again"
 	case seen(sigRepair) || seen(sigNoListings):
-		return NeedsRepair, "bisync needs repair after an error (must run --resync to recover)"
+		return engine.NeedsRepair, "bisync needs repair after an error (must run --resync to recover)"
 	case seen(sigListingErr):
-		return Retryable, "errors while building listings; will retry"
+		return engine.Retryable, "errors while building listings; will retry"
 	}
 	msg := "rclone failed with exit code " + itoa(exit)
 	last := st.lastErrs
@@ -159,5 +134,5 @@ func classifyLog(exit int, st *logState) (Outcome, string) {
 	if len(last) > 0 {
 		msg += ": " + strings.Join(last, " | ")
 	}
-	return Fatal, msg
+	return engine.Fatal, msg
 }
