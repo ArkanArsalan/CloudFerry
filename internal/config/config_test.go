@@ -183,7 +183,7 @@ remote = "other"
 `, want: `pair "icloud": local: /home/u/CloudFerry overlaps pair "two"`},
 		{name: "missing provider", toml: strings.Replace(okPair, `provider = "icloud"`, "", 1), want: "provider: is required"},
 		{name: "unknown provider", toml: strings.Replace(okPair, `provider = "icloud"`, `provider = "dropbox"`, 1), want: `unknown provider "dropbox"`},
-		{name: "missing remote", toml: strings.Replace(okPair, `remote = "icloud"`, "", 1), want: "remote: is required"},
+		{name: "missing remote", toml: "[daemon]\nrclone_config = \"/x/rclone.conf\"\n" + strings.Replace(okPair, `remote = "icloud"`, "", 1), want: "remote: is required when daemon.rclone_config is set"},
 		{name: "remote with colon", toml: strings.Replace(okPair, `remote = "icloud"`, `remote = "icloud:"`, 1), want: "remote: invalid rclone remote"},
 		{name: "remote leading space", toml: strings.Replace(okPair, `remote = "icloud"`, `remote = " x"`, 1), want: "remote: invalid"},
 		{name: "remote_path empty", toml: pairWith(`remote_path = ""`), want: "allow_drive_root"},

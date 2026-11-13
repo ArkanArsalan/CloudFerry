@@ -153,7 +153,7 @@ func TestRoundTripAndContract(t *testing.T) {
 		got = append(got, k)
 	}
 	want := []string{"name", "local", "remote", "provider", "linked", "paused", "state", "reason", "outcome",
-		"last_sync", "last_attempt", "next_retry", "pending", "conflicts", "would_delete", "skipped", "unreadable", "web_url", "auth_help"}
+		"last_sync", "last_attempt", "next_retry", "pending", "conflicts", "would_delete", "skipped", "unreadable", "web_url", "auth_help", "auth_age_days"}
 	sort.Strings(got)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {

@@ -33,7 +33,8 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
   "skipped": [],            // folders not watched (other filesystem)
   "unreadable": [],
   "web_url": "https://www.icloud.com/iclouddrive/",
-  "auth_help": "…"          // shown when state is auth-required
+  "auth_help": "…",         // shown when state is auth-required
+  "auth_age_days": 3        // whole days since the sign-in was last confirmed (sync, link or login); null if unknown
 }
 
 // Event (one per line on the event stream)

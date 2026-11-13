@@ -19,13 +19,38 @@ type pairState struct {
 	Linked   bool      `json:"linked"`
 	LinkedAt time.Time `json:"linked_at"`
 	// Paused survives restarts: the daemon starts such a pair paused.
-	Paused    bool           `json:"paused,omitempty"`
+	Paused bool `json:"paused,omitempty"`
+	// AuthOKAt is when the cloud sign-in was last confirmed: the last
+	// successful sync, link or login (FR-22). Zero in files from before v0.3.
+	AuthOKAt  time.Time      `json:"auth_ok_at,omitempty"`
 	Status    *syncer.Status `json:"status,omitempty"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	// Watcher findings recorded by the daemon.
 	WatchSkipped    []string `json:"watch_skipped,omitempty"`
 	WatchUnreadable []string `json:"watch_unreadable,omitempty"`
 	WatchError      string   `json:"watch_error,omitempty"`
+}
+
+// authOK is the last time the sign-in is known to have worked; for a state
+// file without auth_ok_at it falls back to the link time.
+func (s pairState) authOK() time.Time {
+	if !s.AuthOKAt.IsZero() {
+		return s.AuthOKAt
+	}
+	return s.LinkedAt
+}
+
+// authAgeDays is the whole days since the sign-in was last confirmed, or nil
+// if that is unknown.
+func authAgeDays(ok, now time.Time) *int {
+	if ok.IsZero() {
+		return nil
+	}
+	d := int(now.Sub(ok).Hours() / 24)
+	if d < 0 {
+		d = 0
+	}
+	return &d
 }
 
 // readState returns the zero state (not linked) if the file does not exist.
@@ -47,6 +72,9 @@ func readState(path string) (pairState, error) {
 // writeState writes the file atomically (temp + rename), mode 0600.
 func writeState(path string, st pairState) error {
 	st.UpdatedAt = time.Now()
+	if st.Status != nil && st.Status.LastSync.After(st.AuthOKAt) {
+		st.AuthOKAt = st.Status.LastSync // a successful sync proves the sign-in works
+	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err

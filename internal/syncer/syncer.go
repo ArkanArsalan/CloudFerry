@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,9 +35,12 @@ type Config struct {
 	PollInterval time.Duration  // FR-5a; 0 disables polling
 	BackoffMin   time.Duration  // default 30s
 	BackoffMax   time.Duration  // default 30m
-	Linked       bool           // first link done by the user; if false nothing ever syncs
-	Paused       bool           // start paused (the user paused the pair earlier)
-	OnChange     func(Status)   // optional; called on every state change, outside any lock
+	// AuthHelp is the provider's text for a sign-in problem; it is appended to
+	// the Reason of the auth-required state (FR-22).
+	AuthHelp string
+	Linked   bool         // first link done by the user; if false nothing ever syncs
+	Paused   bool         // start paused (the user paused the pair earlier)
+	OnChange func(Status) // optional; called on every state change, outside any lock
 	// OnEvent is optional and called outside any lock. kind and data:
 	// "state" Status (every state change); "progress" engine.Progress (at most
 	// one per second); after a run: "transfer" and "conflict" engine.Transfer,
@@ -517,6 +521,9 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 		case engine.Offline:
 			s.backoff(StateOffline, reason)
 		case engine.AuthRequired:
+			if s.cfg.AuthHelp != "" {
+				reason = strings.TrimSpace(reason + " " + s.cfg.AuthHelp)
+			}
 			s.setState(StateAuthRequired, reason)
 			return
 		case engine.NeedsRepair:

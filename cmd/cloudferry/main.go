@@ -21,6 +21,8 @@ Commands:
   link [--yes] <pair>              first link of a pair: preview, confirm, then link
   run                              run the sync daemon in the foreground
   sync [--confirm-deletes] [pair]  sync now (asks the running daemon, or syncs once)
+  login <pair>                     sign in to the cloud (CloudFerry's own rclone config)
+  auth status [pair]               sign-in state and age
   status [pair]                    show the state of every pair
   pause <pair>                     stop syncing a pair (changes are still recorded)
   resume <pair>                    start syncing a pair again
@@ -78,6 +80,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdVersion(rest[1:], stdout, stderr)
 	case "help":
 		return cmdHelp(rest[1:], stdout, stderr)
+	case "login":
+		return cmdLogin(rest[1:], stdout, stderr)
+	case "auth":
+		return cmdAuth(rest[1:], stdout, stderr)
 	case "link":
 		return cmdLink(rest[1:], stdout, stderr)
 	case "run":

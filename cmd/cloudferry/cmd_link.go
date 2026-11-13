@@ -126,7 +126,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	now := time.Now()
-	err = writeState(pp.State, pairState{Linked: true, LinkedAt: now, Status: &syncer.Status{
+	err = writeState(pp.State, pairState{Linked: true, LinkedAt: now, AuthOKAt: now, Status: &syncer.Status{
 		Name: p.Name, State: syncer.StateIdle, Outcome: engine.OK.String(), LastSync: now, LastAttempt: now}})
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry link: the link worked but the state file could not be written: %v\nRun \"cloudferry link %s\" again after fixing that.\n", err, p.Name)

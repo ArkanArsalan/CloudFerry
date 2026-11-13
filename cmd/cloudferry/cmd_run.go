@@ -16,6 +16,7 @@ import (
 	"github.com/bezon/cloudferry/internal/history"
 	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/bezon/cloudferry/internal/platform"
 	"github.com/bezon/cloudferry/internal/syncer"
 	"github.com/bezon/cloudferry/internal/watcher"
 )
@@ -43,6 +44,9 @@ type stateWriter struct {
 	lastKey   string
 	logged    map[string]bool
 	watchFail string // set when the watcher stopped with an error
+
+	rules    *notifyRules // nil: notifications are off
+	provider string
 }
 
 func (sw *stateWriter) onChange(st syncer.Status) {
@@ -66,6 +70,8 @@ func (sw *stateWriter) onChange(st syncer.Status) {
 		sw.log.Log(context.Background(), level, "pair state", attrs...)
 	}
 	sw.warnWatcher()
+	sw.rules.onStatus(sw.name, st)
+	sw.rules.checkAuthAge(sw.name, sw.provider, sw.st.authOK(), st)
 	if changed || time.Since(sw.lastWrite) >= time.Second {
 		sw.write(st)
 	}
@@ -119,7 +125,7 @@ func (d *pairDaemon) close() {
 
 // prepareDaemon checks one pair and builds its parts; nothing runs yet. The
 // error is plain English ready to log.
-func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *eventSink) (*pairDaemon, error) {
+func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *eventSink, rules *notifyRules) (*pairDaemon, error) {
 	pp := a.paths(p.Name)
 	lock, err := lockPair(a.env.Dirs.Runtime, p.Name, "run")
 	if err != nil {
@@ -150,15 +156,24 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		j.Close()
 		return fail(fmt.Errorf("cannot watch the local folder: %w", err))
 	}
-	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}}
-	cfg := syncer.Config{
+	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}, rules: rules, provider: p.Provider}
+	cfg := syncer.Config{AuthHelp: authHelp(p),
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
 		Linked: st.Linked, Paused: st.Paused, OnChange: sw.onChange,
 	}
 	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw}
+	var sinkEvent func(string, any)
 	if sink != nil {
-		cfg.OnEvent = sink.handler(p.Name, func() ipc.Pair { return pairOf(pd) })
+		sinkEvent = sink.handler(p.Name, func() ipc.Pair { return pairOf(pd) })
+	}
+	if sinkEvent != nil || rules != nil {
+		cfg.OnEvent = func(kind string, data any) {
+			if sinkEvent != nil {
+				sinkEvent(kind, data)
+			}
+			rules.onEvent(p.Name, kind, data)
+		}
 	}
 	if repair {
 		// The pair lock is held (above) while the syncer calls this.
@@ -215,9 +230,13 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	hub := ipc.NewHub()
 	sink := newEventSink(hub, hist, log)
+	var rules *notifyRules
+	if s.cfg.Daemon.Notifications {
+		rules = newNotifyRules(asyncNotifier{platform.Current().Notifier(), log}, time.Now)
+	}
 	var ds []*pairDaemon
 	for _, p := range s.cfg.Pairs {
-		d, err := a.prepareDaemon(p, log, repair, sink)
+		d, err := a.prepareDaemon(p, log, repair, sink, rules)
 		if err != nil {
 			log.Error("pair skipped", "pair", p.Name, "problem", err.Error())
 			continue

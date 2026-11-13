@@ -52,21 +52,21 @@ func (b *daemonBackend) pair(d *pairDaemon) ipc.Pair { return pairOf(d) }
 func pairOf(d *pairDaemon) ipc.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
-	linked, watchFail := d.sw.st.Linked, d.sw.watchFail
+	linked, watchFail, authOK := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK()
 	d.sw.mu.Unlock()
 	if watchFail != "" {
 		st.Reason = watchFail
 	}
-	var webURL, authHelp string
+	var webURL string
 	if pr, ok := provider.Get(d.pair.Provider); ok {
-		webURL, authHelp = pr.WebURL(d.pair.RemotePath), pr.AuthHelp()
+		webURL = pr.WebURL(d.pair.RemotePath)
 	}
 	return ipc.Pair{
 		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pair), Provider: d.pair.Provider,
 		Linked: linked, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
-		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp,
+		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(d.pair), AuthAgeDays: authAgeDays(authOK, time.Now()),
 	}
 }
 

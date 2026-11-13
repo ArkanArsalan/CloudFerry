@@ -17,6 +17,7 @@ import (
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/provider"
 )
 
 // setup is the loaded configuration plus the platform glue.
@@ -195,6 +196,11 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.cfg.Daemon.OwnConfig {
+		if _, err := os.Stat(s.cfg.Daemon.RcloneConfig); err != nil {
+			return nil, fmt.Errorf("there is no CloudFerry sign-in yet (%s does not exist): run \"cloudferry login <pair>\" first", s.cfg.Daemon.RcloneConfig)
+		}
+	}
 	r := &rclonecmd.Runner{RclonePath: rpath, RcloneConfig: s.cfg.Daemon.RcloneConfig, InnerMounts: s.inner}
 	rc, err := r.ConfigFile(ctx)
 	if err != nil {
@@ -262,6 +268,19 @@ func refuse(w io.Writer, pair string, reasons []string) {
 	for _, r := range reasons {
 		fmt.Fprintf(w, "  - %s\n", r)
 	}
+}
+
+// authHelp is what to tell the user when a pair needs a new sign-in: for a
+// pair in CloudFerry's own rclone config, the login command; otherwise the
+// provider's text.
+func authHelp(p config.Pair) string {
+	if p.OwnRemote {
+		return fmt.Sprintf("Run \"cloudferry login %s\" to sign in again.", p.Name)
+	}
+	if pr, ok := provider.Get(p.Provider); ok {
+		return pr.AuthHelp()
+	}
+	return ""
 }
 
 func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }

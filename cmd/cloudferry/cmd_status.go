@@ -81,6 +81,9 @@ func printAPIPair(w io.Writer, p ipc.Pair) {
 		fmt.Fprintf(w, "  reason:      %s\n", p.Reason)
 	}
 	fmt.Fprintf(w, "  last sync:   %s\n", ago(apiTime(p.LastSync)))
+	if p.AuthAgeDays != nil {
+		fmt.Fprintf(w, "  sign-in:     confirmed %d day(s) ago\n", *p.AuthAgeDays)
+	}
 	fmt.Fprintf(w, "  pending:     %d change(s) waiting to be synced\n", p.Pending)
 	if p.Outcome != "" {
 		fmt.Fprintf(w, "  last result: %s (%s)\n", p.Outcome, ago(apiTime(p.LastAttempt)))
@@ -182,6 +185,9 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(w, "  reason:      %s\n", ss.Reason)
 		}
 		fmt.Fprintf(w, "  last sync:   %s\n", ago(ss.LastSync))
+		if d := authAgeDays(st.authOK(), time.Now()); d != nil {
+			fmt.Fprintf(w, "  sign-in:     confirmed %d day(s) ago\n", *d)
+		}
 		fmt.Fprintf(w, "  pending:     %d change(s) waiting to be synced\n", ss.Pending)
 		if ss.Outcome != "" {
 			fmt.Fprintf(w, "  last result: %s (%s)\n", ss.Outcome, ago(ss.LastAttempt))

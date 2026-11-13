@@ -25,3 +25,5 @@ func (Platform) Service() (platform.ServiceManager, error) {
 	}
 	return s, nil
 }
+
+func (Platform) Notifier() platform.Notifier { return NewNotifier() }

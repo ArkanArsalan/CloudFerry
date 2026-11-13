@@ -1,0 +1,165 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/bezon/cloudferry/internal/syncer"
+)
+
+// Notification timing (FR-21, FR-22).
+const (
+	notifyInterval = 10 * time.Minute // at most one notification per pair per kind
+	offlineAfter   = 30 * time.Minute // backoff/offline this long is "persistent"
+	authWarnAfter  = 25 * 24 * time.Hour
+	authWarnEvery  = 24 * time.Hour
+)
+
+// asyncNotifier shows notifications without blocking the caller.
+type asyncNotifier struct {
+	n   platform.Notifier
+	log *slog.Logger
+}
+
+func (a asyncNotifier) Notify(title, body string, u platform.Urgency) error {
+	go func() {
+		if err := a.n.Notify(title, body, u); err != nil {
+			a.log.Debug("cannot show a desktop notification", "error", err.Error())
+		}
+	}()
+	return nil
+}
+
+// notifyRules decides when the daemon notifies the user. It never notifies
+// for a routine successful sync. Safe for concurrent use; a nil *notifyRules
+// does nothing (notifications switched off).
+type notifyRules struct {
+	n   platform.Notifier
+	now func() time.Time
+
+	mu    sync.Mutex
+	sent  map[string]time.Time // pair|kind -> last time sent
+	kind  map[string]string    // pair -> kind of the last notable state ("" = none)
+	since map[string]time.Time // pair -> start of the current backoff/offline stretch
+	told  map[string]bool      // pair -> offline notification already sent for this stretch
+}
+
+func newNotifyRules(n platform.Notifier, now func() time.Time) *notifyRules {
+	return &notifyRules{n: n, now: now, sent: map[string]time.Time{}, kind: map[string]string{},
+		since: map[string]time.Time{}, told: map[string]bool{}}
+}
+
+// send shows the notification unless the same pair and kind was shown less
+// than every ago.
+func (r *notifyRules) send(pair, kind string, every time.Duration, title, body string, u platform.Urgency) {
+	r.mu.Lock()
+	key := pair + "|" + kind
+	now := r.now()
+	if last, ok := r.sent[key]; ok && now.Sub(last) < every {
+		r.mu.Unlock()
+		return
+	}
+	r.sent[key] = now
+	r.mu.Unlock()
+	_ = r.n.Notify(title, body, u)
+}
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "..."
+	}
+	return s
+}
+
+// onStatus handles a pair state: it notifies when the pair enters a state
+// the user must know about, and when it has been offline for too long.
+func (r *notifyRules) onStatus(pair string, st syncer.Status) {
+	if r == nil {
+		return
+	}
+	switch st.State {
+	case syncer.StateSyncing, syncer.StatePending, syncer.StatePaused, syncer.StateUnlinked:
+		return // transient or user-chosen: neither a transition nor a recovery
+	}
+	now := r.now()
+	kind := ""
+	switch st.State {
+	case syncer.StateBlocked:
+		kind = "blocked"
+		if st.Outcome == engine.DeleteGuard.String() {
+			kind = "guard"
+		}
+	case syncer.StateAuthRequired:
+		kind = "auth"
+	}
+
+	r.mu.Lock()
+	prev := r.kind[pair]
+	r.kind[pair] = kind
+	var offline bool
+	switch st.State {
+	case syncer.StateBackoff, syncer.StateOffline:
+		if r.since[pair].IsZero() {
+			r.since[pair] = now
+		}
+		if now.Sub(r.since[pair]) > offlineAfter && !r.told[pair] {
+			r.told[pair], offline = true, true
+		}
+	default: // idle, blocked, auth-required, error: the stretch is over
+		delete(r.since, pair)
+		delete(r.told, pair)
+	}
+	r.mu.Unlock()
+
+	switch {
+	case offline:
+		r.send(pair, "offline", notifyInterval, "CloudFerry: "+pair+" is not syncing",
+			fmt.Sprintf("Pair %s could not sync for more than 30 minutes (%s). Your files are safe; syncing continues to retry.", pair, clip(st.Reason, 150)),
+			platform.UrgencyNormal)
+	case kind != "" && kind != prev:
+		switch kind {
+		case "guard":
+			r.send(pair, kind, notifyInterval, "CloudFerry: sync stopped to protect your files",
+				fmt.Sprintf("Pair %s would delete %d file(s). Nothing was deleted. If that is intended, run `cloudferry sync --confirm-deletes %s`.", pair, len(st.WouldDelete), pair),
+				platform.UrgencyCritical)
+		case "auth":
+			r.send(pair, kind, notifyInterval, "CloudFerry: sign in again",
+				fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. See `cloudferry status %s`.", pair, pair),
+				platform.UrgencyCritical)
+		default:
+			r.send(pair, kind, notifyInterval, "CloudFerry: "+pair+" is blocked",
+				fmt.Sprintf("Pair %s stopped syncing: %s", pair, clip(st.Reason, 200)),
+				platform.UrgencyNormal)
+		}
+	}
+}
+
+// onEvent handles the syncer's events; only a conflict notifies.
+func (r *notifyRules) onEvent(pair, kind string, data any) {
+	if r == nil || kind != "conflict" {
+		return
+	}
+	if t, ok := data.(engine.Transfer); ok {
+		r.send(pair, "conflict", notifyInterval, "CloudFerry: conflict in "+pair,
+			fmt.Sprintf("%s was changed on both sides. Both versions were kept.", t.Path), platform.UrgencyNormal)
+	}
+}
+
+// checkAuthAge warns once a day when an iCloud sign-in is older than 25
+// days (FR-22b). authOK is zero if unknown: then there is no warning.
+func (r *notifyRules) checkAuthAge(pair, providerName string, authOK time.Time, st syncer.Status) {
+	if r == nil || providerName != "icloud" || authOK.IsZero() || st.State == syncer.StateAuthRequired {
+		return
+	}
+	if r.now().Sub(authOK) > authWarnAfter {
+		r.send(pair, "authwarn", authWarnEvery, "CloudFerry: sign-in expires soon",
+			fmt.Sprintf("Your iCloud sign-in for %s may expire in a few days. Run `cloudferry login %s` to renew it.", pair, pair),
+			platform.UrgencyNormal)
+	}
+}

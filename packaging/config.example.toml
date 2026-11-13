@@ -6,6 +6,10 @@
 [daemon]
 rclone_path = "rclone"   # default "rclone"
 rclone_config = ""       # default "": rclone uses its own default config file; else absolute or ~/...
+                         # If this is empty AND a pair has no "remote", CloudFerry uses its own rclone
+                         # config <config dir>/rclone.conf and the remote "cf-<pair name>"; sign in with
+                         # "cloudferry login <pair>". Pairs with and without a remote cannot be mixed yet.
+notifications = true     # default true: desktop notifications (new conflict, blocked sync, sign-in problems)
 
 # One [[pair]] table per synced folder.
 [[pair]]
@@ -13,7 +17,8 @@ name = "icloud"            # required, unique: [a-z0-9][a-z0-9_-]{0,31}
 local = "~/CloudFerry"     # required; absolute or ~/...; not a mount point or inside a FUSE/network mount;
                            # must not contain the rclone config file
 provider = "icloud"        # required; a provider known to CloudFerry
-remote = "icloud"          # required; the rclone remote name, without the colon
+remote = "icloud"          # the rclone remote name, without the colon; required when rclone_config is set,
+                           # omit it to use CloudFerry's own rclone config (see [daemon] above)
 remote_path = "CloudFerry" # default "CloudFerry"; relative, no "." or ".." elements
 allow_drive_root = false   # remote_path = "" (whole drive) needs this to be true
 debounce = "5s"            # default 5s; 1s to 10m

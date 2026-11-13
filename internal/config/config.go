@@ -80,18 +80,31 @@ func (e *ValidationError) Error() string {
 // Unwrap returns the individual problems.
 func (e *ValidationError) Unwrap() []error { return e.Errs }
 
+// OwnConfigName is the file name of CloudFerry's own rclone config, in the config dir.
+const OwnConfigName = "rclone.conf"
+
+const ownRemotePrefix = "cf-"
+
 // Daemon holds daemon-wide settings.
 type Daemon struct {
 	RclonePath   string // default "rclone"
-	RcloneConfig string // "" lets rclone use its own default config
+	RcloneConfig string // "" lets rclone use its own default config; in own-config mode, <config dir>/rclone.conf
+	// OwnConfig is true when CloudFerry uses its own rclone config
+	// (<config dir>/rclone.conf, D-035): daemon.rclone_config is not set and
+	// the pairs have no remote. RcloneConfig is then that file.
+	OwnConfig     bool
+	Notifications bool // desktop notifications (FR-21); default true
 }
 
 // Pair is one validated sync pair with all defaults applied.
 type Pair struct {
-	Name             string
-	Local            string // absolute, cleaned
-	Provider         string
-	Remote           string // rclone remote name, without colon
+	Name     string
+	Local    string // absolute, cleaned
+	Provider string
+	Remote   string // rclone remote name, without colon; "cf-<name>" in own-config mode
+	// OwnRemote is true when Remote was not configured: the remote lives in
+	// CloudFerry's own rclone config and is created by "cloudferry login".
+	OwnRemote        bool
 	RemotePath       string // relative, slash-separated, cleaned; "" only with AllowDriveRoot
 	AllowDriveRoot   bool
 	Debounce         time.Duration
@@ -182,7 +195,7 @@ var ignoreProbes = []string{"a", "x.txt", ".hidden", "file name.docx", "日本�
 // toml tags of the raw structs below.
 var (
 	topKeys    = []string{"daemon", "pair"}
-	daemonKeys = []string{"rclone_path", "rclone_config"}
+	daemonKeys = []string{"rclone_path", "rclone_config", "notifications"}
 	pairKeys   = []string{
 		"name", "local", "provider", "remote", "remote_path", "allow_drive_root",
 		"debounce", "max_wait", "poll_interval", "max_delete_percent",
@@ -196,8 +209,9 @@ type rawConfig struct {
 }
 
 type rawDaemon struct {
-	RclonePath   *string `toml:"rclone_path"`
-	RcloneConfig *string `toml:"rclone_config"`
+	RclonePath    *string `toml:"rclone_path"`
+	RcloneConfig  *string `toml:"rclone_config"`
+	Notifications *bool   `toml:"notifications"`
 }
 
 type rawPair struct {
@@ -255,7 +269,7 @@ func Parse(data []byte, env Env) (*Config, error) {
 		return nil, &ValidationError{Errs: []error{fmt.Errorf("parse config: %w", err)}}
 	}
 
-	cfg := &Config{Dirs: env.Dirs, Daemon: Daemon{RclonePath: defaultRclonePath}}
+	cfg := &Config{Dirs: env.Dirs, Daemon: Daemon{RclonePath: defaultRclonePath, Notifications: true}}
 	if raw.Daemon.RclonePath != nil {
 		if *raw.Daemon.RclonePath == "" {
 			errs = append(errs, errors.New("daemon: rclone_path: must not be empty"))
@@ -275,11 +289,25 @@ func Parse(data []byte, env Env) (*Config, error) {
 		}
 	}
 
+	if raw.Daemon.Notifications != nil {
+		cfg.Daemon.Notifications = *raw.Daemon.Notifications
+	}
+	// Own-config mode (D-035): no rclone_config and at least one pair without a remote.
+	if cfg.Daemon.RcloneConfig == "" {
+		for _, rp := range raw.Pairs {
+			if rp.Remote == "" {
+				cfg.Daemon.OwnConfig = true
+				cfg.Daemon.RcloneConfig = filepath.Join(env.Dirs.Config, OwnConfigName)
+				break
+			}
+		}
+	}
+
 	if len(raw.Pairs) == 0 {
 		errs = append(errs, errors.New("at least one [[pair]] is required"))
 	}
 	for i, rp := range raw.Pairs {
-		p, perrs := validatePair(i, rp, env, cfg.Daemon.RcloneConfig)
+		p, perrs := validatePair(i, rp, env, cfg.Daemon)
 		errs = append(errs, perrs...)
 		cfg.Pairs = append(cfg.Pairs, p)
 	}
@@ -374,7 +402,8 @@ func pairLabel(i int, name string) string {
 
 // validatePair validates one raw pair and returns it with defaults applied.
 // It returns every problem found, each naming the pair and the field.
-func validatePair(i int, rp rawPair, env Env, rcloneConfig string) (Pair, []error) {
+func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
+	rcloneConfig := d.RcloneConfig
 	label := pairLabel(i, rp.Name)
 	var errs []error
 	fail := func(field, format string, args ...any) {
@@ -420,8 +449,13 @@ func validatePair(i int, rp rawPair, env Env, rcloneConfig string) (Pair, []erro
 
 	// remote
 	switch {
+	case rp.Remote == "" && !d.OwnConfig:
+		fail("remote", "is required when daemon.rclone_config is set")
 	case rp.Remote == "":
-		fail("remote", "is required")
+		// Own-config mode: the remote is CloudFerry's own.
+		p.Remote, p.OwnRemote = ownRemotePrefix+rp.Name, true
+	case d.OwnConfig:
+		fail("remote", "pairs with and without a remote cannot be mixed yet (a pair without one uses CloudFerry's own rclone config, the others use rclone's config); give every pair a remote, or none")
 	case checkNoControl(rp.Remote) != nil:
 		fail("remote", "%v", checkNoControl(rp.Remote))
 	case rp.Remote != strings.TrimSpace(rp.Remote):

@@ -15,6 +15,24 @@ type Platform interface {
 	// FSType is the filesystem type of the mount holding path.
 	FSType(path string) (string, error)
 	Service() (ServiceManager, error)
+	// Notifier shows desktop notifications.
+	Notifier() Notifier
+}
+
+// Urgency of a desktop notification.
+type Urgency int
+
+// Notification urgencies.
+const (
+	UrgencyLow Urgency = iota
+	UrgencyNormal
+	UrgencyCritical
+)
+
+// Notifier shows a desktop notification. Failing (no desktop session, no
+// notification service) returns an error and must never crash or block long.
+type Notifier interface {
+	Notify(title, body string, urgency Urgency) error
 }
 
 // ServiceManager controls the background service (autostart) of CloudFerry.
@@ -42,3 +60,8 @@ func (unsupported) CheckSyncDir(string) error            { return ErrUnsupported
 func (unsupported) InnerMounts(string) ([]string, error) { return nil, ErrUnsupported }
 func (unsupported) FSType(string) (string, error)        { return "", ErrUnsupported }
 func (unsupported) Service() (ServiceManager, error)     { return nil, ErrUnsupported }
+func (unsupported) Notifier() Notifier                   { return unsupportedNotifier{} }
+
+type unsupportedNotifier struct{}
+
+func (unsupportedNotifier) Notify(string, string, Urgency) error { return ErrUnsupported }

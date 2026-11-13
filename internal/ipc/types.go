@@ -34,6 +34,8 @@ type Pair struct {
 	Unreadable  []string   `json:"unreadable"`
 	WebURL      string     `json:"web_url"`
 	AuthHelp    string     `json:"auth_help"`
+	// AuthAgeDays is the whole days since the cloud sign-in was last confirmed; null if unknown.
+	AuthAgeDays *int `json:"auth_age_days"`
 }
 
 // normalize makes nil lists encode as [] instead of null.
