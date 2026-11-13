@@ -7,7 +7,7 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 - HTTP/1.1 with JSON bodies over a unix socket: `$XDG_RUNTIME_DIR/cloudferry/daemon.sock` (fallback `<state>/run/daemon.sock`), directory 0700, socket 0600. Same user only.
 - One daemon per user: if the socket exists and answers `GET /v1/health`, a second `run` refuses to start; a stale socket file (nobody answers) is removed.
 - All paths below are under `/v1`. Request and response bodies are `application/json; charset=utf-8`. Times are RFC 3339 UTC.
-- Errors: non-2xx status with `{"error": {"code": "<code>", "message": "<plain English>"}}`. Codes: `not_found`, `bad_request`, `conflict` (for example the pair is not in a state that allows the action), `unavailable`, `internal`.
+- Errors: non-2xx status with `{"error": {"code": "<code>", "message": "<plain English>"}}`. Codes: `not_found`, `bad_request`, `conflict` (for example the pair is not in a state that allows the action), `unavailable` (HTTP 503, or 501 for a feature that is not built yet; for example the history store could not be opened), `internal`.
 - The contract is pinned by tests in `internal/ipc`; any change to this file and to the types must go together.
 
 ## Types
@@ -41,7 +41,7 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 //   state:    data = Pair
 //   progress: data = { "bytes": 1200, "total_bytes": 5000, "transfers": 1, "file": "notes.txt" }   (at most 1 per second per pair, not stored)
 //   transfer: data = { "op": "upload" | "download" | "delete-local" | "delete-remote" | "conflict", "path": "notes.txt" }  (stored in history)
-//   conflict: data = { "path": "notes.txt", "copy": "notes.conflict1.txt" }
+//   conflict: data = { "path": "notes.txt", "copy": "notes.conflict1.txt" }  (stored in history as kind "conflict": path = original, message = copy)
 //   error:    data = { "message": "…" }
 
 // HistoryEntry
@@ -62,9 +62,9 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 | `POST /v1/pairs/{name}/confirm-deletes` | allow ONE forced sync after a delete-guard stop (I4); `409 conflict` unless blocked by the guard | | `202 {}` |
 | `GET /v1/conflicts` | conflict copies known to the daemon | `?pair=` | `[{"pair","path","copy","time"}]` |
 | `GET /v1/history` | past activity, newest first | `?pair=&kind=&q=&before=<id>&limit=50` (limit ≤ 500) | `{"entries": [HistoryEntry], "next_before": <id or null>}` |
-| `GET /v1/events` | live stream (newline-delimited JSON, `Content-Type: application/x-ndjson`), starts with one `state` event per pair | `?since=<seq>` replays from an in-memory buffer when possible | stream of `Event` |
+| `GET /v1/events` | live stream (newline-delimited JSON, `Content-Type: application/x-ndjson`), starts with one `state` event per pair (its `seq` is the latest number, it is not replayed). A blank line every 15 s is a heartbeat: skip it. A client that falls more than 256 events behind is disconnected: reconnect with `since` | `?since=<seq>` replays the last 1000 events with a higher seq | stream of `Event` |
 | `GET /v1/trash` | trash items | `?pair=` | `[{"pair","run_id","run_time","path","size"}]` |
 | `POST /v1/trash/restore` | restore one item | `{"pair","run_id","path"}` | `{"restored_as": "…"}` |
-| `GET /v1/files/status` | per-file state for paths (later: Nautilus) | `?path=<abs>` (repeatable, ≤ 1000) | `[{"path","state"}]` state: synced, syncing, pending, conflict, error, ignored, outside |
+| `GET /v1/files/status` | **v0.4, not implemented yet** (answers `501 unavailable`, "not available until v0.4"); per-file state for paths (later: Nautilus) | `?path=<abs>` (repeatable, ≤ 1000) | `[{"path","state"}]` state: synced, syncing, pending, conflict, error, ignored, outside |
 
 Not in v1 (later): link from the API, settings changes, login. Until then the app runs `cloudferry link` / `cloudferry login` itself or tells the user to.

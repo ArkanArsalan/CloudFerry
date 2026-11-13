@@ -229,6 +229,7 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	if res.Outcome == engine.DeleteGuard {
 		res.WouldDelete = st.wouldDelete
 	}
+	res.Transfers = st.result()
 	st.mu.Unlock()
 	return res, nil
 }

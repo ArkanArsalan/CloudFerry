@@ -78,10 +78,32 @@ type Result struct {
 	Skipped                  []string
 	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
 	Errors                   []string
-	LocalRenamed             []string // "old -> new" local files renamed by ApplyLink, in order
-	LinkStateKept            string   // ApplyLink failure only: dir the incomplete state files were moved to
-	TrashDir                 string   // the run's trash dir (removed again if it stayed empty)
+	LocalRenamed             []string   // "old -> new" local files renamed by ApplyLink, in order
+	LinkStateKept            string     // ApplyLink failure only: dir the incomplete state files were moved to
+	TrashDir                 string     // the run's trash dir (removed again if it stayed empty)
+	Transfers                []Transfer // per-file changes, best effort, at most MaxTransfers
 	Duration                 time.Duration
+}
+
+// MaxTransfers caps Result.Transfers per run.
+const MaxTransfers = 1000
+
+// Transfer ops.
+const (
+	OpUpload       = "upload"
+	OpDownload     = "download"
+	OpDeleteLocal  = "delete-local"
+	OpDeleteRemote = "delete-remote"
+	OpConflict     = "conflict"
+)
+
+// Transfer is one file change of a run. Path is relative to the sync folder,
+// with slashes. For OpConflict, Path is the original file and Copy the
+// conflict copy that was created next to it (also relative).
+type Transfer struct {
+	Op   string
+	Path string
+	Copy string
 }
 
 // Progress is a best-effort snapshot of a running sync.

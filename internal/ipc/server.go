@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/history"
 )
 
 // Backend is what the daemon provides to the API. Errors wrap ErrNotFound,
@@ -23,6 +27,16 @@ type Backend interface {
 	Pause(name string) (Pair, error)
 	Resume(name string) (Pair, error)
 	ConfirmDeletes(name string) error
+	// History answers GET /v1/history; ErrUnavailable means the store is not usable.
+	History(f history.Filter) ([]history.Entry, int64, error)
+	// Conflicts lists the conflict copies of one pair (all pairs if "") that still exist.
+	Conflicts(pair string) ([]Conflict, error)
+	// Trash lists the trash of one pair (all pairs if "").
+	Trash(pair string) ([]TrashItem, error)
+	// RestoreTrash restores one trash item and returns the path it was restored to.
+	RestoreTrash(pair, runID, path string) (string, error)
+	// Events is the hub the event stream reads.
+	Events() *Hub
 }
 
 // SocketPath is where the daemon listens inside the runtime directory.
@@ -72,7 +86,9 @@ func Listen(socketPath string) (net.Listener, error) {
 // and removes the socket file.
 func ServeListener(ctx context.Context, ln net.Listener, b Backend) error {
 	started := time.Now().UTC()
-	srv := &http.Server{Handler: newHandler(b, started), ReadHeaderTimeout: 5 * time.Second}
+	// BaseContext: cancelling ctx ends the event streams, so Shutdown does not wait for them.
+	srv := &http.Server{Handler: newHandler(b, started), ReadHeaderTimeout: 5 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return ctx }}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -150,7 +166,78 @@ func newHandler(b Backend, started time.Time) http.Handler {
 		}
 		writeJSON(w, http.StatusAccepted, struct{}{})
 	})
-	// TODO(B2): conflicts, history, events, trash, files/status.
+	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		f := history.Filter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
+		if v := q.Get("before"); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				writeError(w, http.StatusBadRequest, CodeBadRequest, "before must be a whole number")
+				return
+			}
+			f.Before = n
+		}
+		if v := q.Get("limit"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > history.MaxLimit {
+				writeError(w, http.StatusBadRequest, CodeBadRequest, "limit must be a whole number from 1 to "+strconv.Itoa(history.MaxLimit))
+				return
+			}
+			f.Limit = n
+		}
+		es, next, err := b.History(f)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		page := HistoryPage{Entries: es}
+		if page.Entries == nil {
+			page.Entries = []history.Entry{}
+		}
+		if next > 0 {
+			page.NextBefore = &next
+		}
+		writeJSON(w, http.StatusOK, page)
+	})
+	mux.HandleFunc("GET /v1/conflicts", func(w http.ResponseWriter, r *http.Request) {
+		cs, err := b.Conflicts(r.URL.Query().Get("pair"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if cs == nil {
+			cs = []Conflict{}
+		}
+		writeJSON(w, http.StatusOK, cs)
+	})
+	mux.HandleFunc("GET /v1/trash", func(w http.ResponseWriter, r *http.Request) {
+		items, err := b.Trash(r.URL.Query().Get("pair"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if items == nil {
+			items = []TrashItem{}
+		}
+		writeJSON(w, http.StatusOK, items)
+	})
+	mux.HandleFunc("POST /v1/trash/restore", func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.Pair == "" || req.RunID == "" || req.Path == "" {
+			writeError(w, http.StatusBadRequest, CodeBadRequest, `the body must be {"pair", "run_id", "path"}`)
+			return
+		}
+		as, err := b.RestoreTrash(req.Pair, req.RunID, req.Path)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, RestoreResult{RestoredAs: as})
+	})
+	mux.HandleFunc("GET /v1/files/status", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotImplemented, CodeUnavailable, "not available until v0.4")
+	})
+	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { serveEvents(w, r, b) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, CodeNotFound, "there is no such API path: "+r.URL.Path)
 	})
@@ -181,7 +268,75 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, CodeConflict, err.Error())
 	case errors.Is(err, ErrBadRequest):
 		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+	case errors.Is(err, ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, CodeUnavailable, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, CodeInternal, err.Error())
+	}
+}
+
+// Event stream timing.
+const (
+	heartbeat    = 15 * time.Second
+	writeTimeout = 10 * time.Second
+)
+
+// serveEvents streams newline-delimited JSON: one "state" event per pair,
+// the buffered events after ?since=, then live events. A subscriber that
+// cannot keep up is dropped by the hub; a client that stops reading is cut
+// off by the write deadline.
+func serveEvents(w http.ResponseWriter, r *http.Request, b Backend) {
+	since := int64(-1)
+	if v := r.URL.Query().Get("since"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, CodeBadRequest, "since must be a whole number")
+			return
+		}
+		since = n
+	}
+	hub := b.Events()
+	replay, live, cancel := hub.Subscribe(since)
+	defer cancel()
+
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	enc := json.NewEncoder(w)
+	send := func(write func() error) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+		return write() == nil && rc.Flush() == nil
+	}
+	sendEvent := func(ev Event) bool { return send(func() error { return enc.Encode(ev) }) }
+	if !send(func() error { return nil }) { // flush the headers
+		return
+	}
+	for _, p := range b.Status().Pairs {
+		p.normalize()
+		data, _ := json.Marshal(p)
+		if !sendEvent(Event{Seq: hub.Seq(), Time: time.Now().UTC(), Pair: p.Name, Kind: "state", Data: data}) {
+			return
+		}
+	}
+	for _, ev := range replay {
+		if !sendEvent(ev) {
+			return
+		}
+	}
+	tick := time.NewTicker(heartbeat)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev, ok := <-live:
+			if !ok || !sendEvent(ev) {
+				return
+			}
+		case <-tick.C:
+			if !send(func() error { _, err := w.Write([]byte("\n")); return err }) {
+				return
+			}
+		}
 	}
 }

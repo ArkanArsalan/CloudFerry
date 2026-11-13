@@ -22,3 +22,5 @@ One line per completed task, newest last.
 - 2026-11-14 D-035: public version connects iCloud from the app with a CloudFerry-owned rclone config; FR-40 and tasks T-0.3.14, T-0.3.15 added.
 - 2026-11-14 A1: Engine/Provider/Platform seams + import-rule test (no behaviour change).
 - 2026-11-14 A2: trash list/restore/empty, hourly retention purge; docs/API.md written.
+- 2026-11-14 B1: daemon API on a unix socket; pause/resume; CLI uses the API.
+- 2026-11-14 B2: event stream with progress, SQLite history (modernc.org/sqlite, +6.6 MB binary), conflicts and trash in the API, cloudferry log and watch.

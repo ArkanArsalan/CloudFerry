@@ -58,7 +58,7 @@ func anyUnder(path string, dirs ...string) bool {
 }
 
 func TestImportRules(t *testing.T) {
-	core := []string{"internal/syncer", "internal/journal", "internal/watcher", "internal/config"}
+	core := []string{"internal/syncer", "internal/journal", "internal/watcher", "internal/config", "internal/history", "internal/ipc"}
 	for _, p := range listPackages(t) {
 		for _, imp := range p.Imports {
 			bad := func(why string) { t.Errorf("%s imports %s: %s", p.ImportPath, imp, why) }

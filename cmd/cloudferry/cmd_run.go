@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/history"
 	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
@@ -106,6 +108,8 @@ type pairDaemon struct {
 	w    *watcher.Watcher
 	s    *syncer.Syncer
 	sw   *stateWriter
+
+	trashRoot string // the pair's local trash (API: list and restore)
 }
 
 func (d *pairDaemon) close() {
@@ -115,7 +119,7 @@ func (d *pairDaemon) close() {
 
 // prepareDaemon checks one pair and builds its parts; nothing runs yet. The
 // error is plain English ready to log.
-func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pairDaemon, error) {
+func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *eventSink) (*pairDaemon, error) {
 	pp := a.paths(p.Name)
 	lock, err := lockPair(a.env.Dirs.Runtime, p.Name, "run")
 	if err != nil {
@@ -152,6 +156,10 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pair
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
 		Linked: st.Linked, Paused: st.Paused, OnChange: sw.onChange,
 	}
+	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw}
+	if sink != nil {
+		cfg.OnEvent = sink.handler(p.Name, func() ipc.Pair { return pairOf(pd) })
+	}
 	if repair {
 		// The pair lock is held (above) while the syncer calls this.
 		cfg.Repair = func(context.Context) error { return a.runner.RepairListings(pp.WorkDir) }
@@ -167,7 +175,8 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pair
 	if !st.Linked {
 		log.Warn("pair is not linked yet: changes are recorded but nothing is synced. Run \"cloudferry link "+p.Name+"\", then restart the daemon", "pair", p.Name)
 	}
-	return &pairDaemon{pair: p, lock: lock, j: j, w: w, s: s, sw: sw}, nil
+	pd.lock, pd.j, pd.s = lock, j, s
+	return pd, nil
 }
 
 // runDaemon runs until ctx is cancelled. Exit 0 after a clean stop; 1 if
@@ -196,9 +205,19 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if !repair {
 		log.Warn("automatic repair after an interrupted sync is off: this rclone version is not covered by its tests; such a pair will be blocked", "rclone_version", version)
 	}
+	// The history is a convenience: if it cannot be opened the daemon still syncs.
+	hist, err := history.Open(filepath.Join(s.env.Dirs.State, "history.db"), log)
+	if err != nil {
+		log.Error("the history store cannot be opened; syncing continues without a history", "error", err.Error())
+		hist = nil
+	} else {
+		defer hist.Close()
+	}
+	hub := ipc.NewHub()
+	sink := newEventSink(hub, hist, log)
 	var ds []*pairDaemon
 	for _, p := range s.cfg.Pairs {
-		d, err := a.prepareDaemon(p, log, repair)
+		d, err := a.prepareDaemon(p, log, repair, sink)
 		if err != nil {
 			log.Error("pair skipped", "pair", p.Name, "problem", err.Error())
 			continue
@@ -227,7 +246,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if err := ipc.ServeListener(ctx, ln, &daemonBackend{ds: ds}); err != nil {
+		if err := ipc.ServeListener(ctx, ln, &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair}); err != nil {
 			log.Error("the API server stopped", "error", err.Error())
 		}
 	}()
@@ -257,6 +276,10 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); purgeTrashes(ctx, a, ds, log) }()
+	if hist != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); pruneHistory(ctx, hist, log) }()
+	}
 	log.Info("CloudFerry is running", "pairs", len(ds))
 
 	// SIGUSR1 = "sync now" on all pairs; a ticker keeps the state files fresh.
@@ -296,6 +319,30 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	return 0
+}
+
+// pruneHistory removes history older than the retention time now and then
+// every day until ctx ends.
+func pruneHistory(ctx context.Context, h *history.DB, log *slog.Logger) {
+	prune := func() {
+		n, err := h.Prune(time.Now().Add(-history.Retention))
+		if err != nil {
+			log.Warn("cannot prune the history", "error", err.Error())
+		} else if n > 0 {
+			log.Info("history pruned: entries older than the retention time were removed", "entries", n)
+		}
+	}
+	prune()
+	tick := time.NewTicker(24 * time.Hour)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			prune()
+		}
+	}
 }
 
 // repairSupported asks rclone for its version and says whether automatic

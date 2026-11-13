@@ -1,6 +1,8 @@
 package ipc
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +11,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/history"
 )
 
 // Client talks to the daemon over its unix socket.
@@ -29,18 +35,45 @@ func (c *Client) http() *http.Client {
 }
 
 // do sends one request; a 2xx body is decoded into out (if not nil).
-func (c *Client) do(method, path string, out any) error {
-	req, err := http.NewRequest(method, "http://cloudferry"+path, nil)
+func (c *Client) do(method, path string, out any) error { return c.doBody(method, path, nil, out) }
+
+func dialError(err error) error {
+	var oe *net.OpError
+	if errors.As(err, &oe) && oe.Op == "dial" {
+		return ErrNoDaemon
+	}
+	return err
+}
+
+// apiError turns a non-2xx answer into an error.
+func apiError(status int, body []byte) error {
+	var e Error
+	if json.Unmarshal(body, &e) != nil || e.Error.Code == "" {
+		return fmt.Errorf("unexpected answer from the daemon: HTTP %d", status)
+	}
+	return &APIError{HTTPStatus: status, Code: e.Error.Code, Message: e.Error.Message}
+}
+
+// doBody is do with an optional JSON request body.
+func (c *Client) doBody(method, path string, in, out any) error {
+	var rd io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, "http://cloudferry"+path, rd)
 	if err != nil {
 		return err
 	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.http().Do(req)
 	if err != nil {
-		var oe *net.OpError
-		if errors.As(err, &oe) && oe.Op == "dial" {
-			return ErrNoDaemon
-		}
-		return err
+		return dialError(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -48,11 +81,7 @@ func (c *Client) do(method, path string, out any) error {
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		var e Error
-		if json.Unmarshal(body, &e) != nil || e.Error.Code == "" {
-			return fmt.Errorf("unexpected answer from the daemon: HTTP %d", resp.StatusCode)
-		}
-		return &APIError{HTTPStatus: resp.StatusCode, Code: e.Error.Code, Message: e.Error.Message}
+		return apiError(resp.StatusCode, body)
 	}
 	if out == nil {
 		return nil
@@ -115,4 +144,101 @@ func (c *Client) Resume(name string) (Pair, error) {
 // ConfirmDeletes allows one forced sync after a delete-guard stop.
 func (c *Client) ConfirmDeletes(name string) error {
 	return c.do("POST", pairPath(name, "confirm-deletes"), nil)
+}
+
+// History returns one page of past activity, newest first, and the Before
+// value of the next page (0 when there is none).
+func (c *Client) History(f history.Filter) ([]history.Entry, int64, error) {
+	q := url.Values{}
+	for k, v := range map[string]string{"pair": f.Pair, "kind": f.Kind, "q": f.Q} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	if f.Before > 0 {
+		q.Set("before", strconv.FormatInt(f.Before, 10))
+	}
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	var page HistoryPage
+	if err := c.do("GET", "/v1/history?"+q.Encode(), &page); err != nil {
+		return nil, 0, err
+	}
+	var next int64
+	if page.NextBefore != nil {
+		next = *page.NextBefore
+	}
+	return page.Entries, next, nil
+}
+
+// Conflicts lists the conflict copies that still exist (all pairs if pair is "").
+func (c *Client) Conflicts(pair string) ([]Conflict, error) {
+	var cs []Conflict
+	err := c.do("GET", "/v1/conflicts?pair="+url.QueryEscape(pair), &cs)
+	return cs, err
+}
+
+// Trash lists trash items (all pairs if pair is "").
+func (c *Client) Trash(pair string) ([]TrashItem, error) {
+	var items []TrashItem
+	err := c.do("GET", "/v1/trash?pair="+url.QueryEscape(pair), &items)
+	return items, err
+}
+
+// RestoreTrash restores one trash item and returns where it went.
+func (c *Client) RestoreTrash(pair, runID, path string) (string, error) {
+	var res RestoreResult
+	err := c.doBody("POST", "/v1/trash/restore", RestoreRequest{Pair: pair, RunID: runID, Path: path}, &res)
+	return res.RestoredAs, err
+}
+
+// Events opens the event stream. since < 0 means "no replay": the stream
+// starts with the current state of every pair and then goes live; since >= 0
+// also replays the buffered events with a higher number. The channel is
+// closed when ctx is done or the stream ends (for example the daemon stops, or
+// this client was too slow and was dropped: reconnect with the last seq).
+func (c *Client) Events(ctx context.Context, since int64) (<-chan Event, error) {
+	path := "/v1/events"
+	if since >= 0 {
+		path += "?since=" + strconv.FormatInt(since, 10)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://cloudferry"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	hc := c.http()
+	hc.Timeout = 0 // a stream has no overall time limit; ctx ends it
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, dialError(err)
+	}
+	if resp.StatusCode/100 != 2 {
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return nil, apiError(resp.StatusCode, body)
+	}
+	ch := make(chan Event, 64)
+	go func() {
+		defer close(ch)
+		defer resp.Body.Close()
+		sc := bufio.NewScanner(resp.Body)
+		sc.Buffer(make([]byte, 64*1024), 4<<20)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" { // heartbeat
+				continue
+			}
+			var ev Event
+			if json.Unmarshal([]byte(line), &ev) != nil {
+				continue
+			}
+			select {
+			case ch <- ev:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return ch, nil
 }

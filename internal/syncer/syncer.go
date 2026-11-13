@@ -37,6 +37,11 @@ type Config struct {
 	Linked       bool           // first link done by the user; if false nothing ever syncs
 	Paused       bool           // start paused (the user paused the pair earlier)
 	OnChange     func(Status)   // optional; called on every state change, outside any lock
+	// OnEvent is optional and called outside any lock. kind and data:
+	// "state" Status (every state change); "progress" engine.Progress (at most
+	// one per second); after a run: "transfer" and "conflict" engine.Transfer,
+	// "sync" RunSummary (a run that completed), "error" string (a run that did not).
+	OnEvent func(kind string, data any)
 	// Repair restores rclone's listings after a NeedsRepair outcome (D-026).
 	// nil means no automatic repair: such a pair is blocked at once.
 	Repair func(ctx context.Context) error
@@ -82,6 +87,15 @@ type Status struct {
 	WouldDelete                      []string // files a delete-guard abort would have deleted
 	Failures                         int
 }
+
+// RunSummary is the data of the "sync" event: what one completed run did.
+type RunSummary struct {
+	Copied, Deleted, Renamed, Conflicts int
+	Duration                            time.Duration
+}
+
+// progressInterval is the shortest time between two "progress" events.
+const progressInterval = time.Second
 
 type syncResult struct {
 	mark uint64
@@ -232,6 +246,61 @@ func (s *Syncer) update(f func(*Status)) {
 	if s.cfg.OnChange != nil {
 		s.cfg.OnChange(st)
 	}
+	s.emit("state", st)
+}
+
+func (s *Syncer) emit(kind string, data any) {
+	if s.cfg.OnEvent != nil {
+		s.cfg.OnEvent(kind, data)
+	}
+}
+
+// throttledProgress wraps the request's OnProgress so that "progress" events
+// leave at most once per progressInterval. The engine may call from several goroutines.
+func (s *Syncer) throttledProgress(orig func(engine.Progress)) func(engine.Progress) {
+	if s.cfg.OnEvent == nil {
+		return orig
+	}
+	var mu sync.Mutex
+	var last time.Time
+	return func(p engine.Progress) {
+		if orig != nil {
+			orig(p)
+		}
+		mu.Lock()
+		due := time.Since(last) >= progressInterval
+		if due {
+			last = time.Now()
+		}
+		mu.Unlock()
+		if due {
+			s.emit("progress", p)
+		}
+	}
+}
+
+// emitRun reports what a finished run did. reason is the text for an "error" event.
+func (s *Syncer) emitRun(r syncResult, reason string) {
+	if s.cfg.OnEvent == nil {
+		return
+	}
+	if r.err == nil {
+		for _, t := range r.res.Transfers {
+			s.emit("transfer", t)
+			if t.Op == engine.OpConflict {
+				s.emit("conflict", t)
+			}
+		}
+		if r.res.Outcome == engine.OK {
+			s.emit("sync", RunSummary{Copied: r.res.Copied, Deleted: r.res.Deleted, Renamed: r.res.Renamed,
+				Conflicts: len(r.res.Conflicts), Duration: r.res.Duration})
+			return
+		}
+	}
+	if reason == "" {
+		reason = "the sync did not complete"
+	}
+	s.emit("error", reason)
 }
 
 func (s *Syncer) setState(state State, reason string) {
@@ -389,6 +458,7 @@ func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
 	}
 	m := s.j.Mark()
 	req := s.cfg.Request
+	req.OnProgress = s.throttledProgress(req.OnProgress)
 	s.mu.Lock()
 	req.ForceDeletes = userStarted && s.confirm && s.st.State == StateBlocked && s.guardTripped
 	s.confirm = false
@@ -427,6 +497,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	if r.err != nil {
 		reason = r.err.Error()
 	}
+	s.emitRun(r, reason)
 	switch {
 	case r.err != nil && (errors.Is(r.err, engine.ErrInnerMount) || errors.Is(r.err, engine.ErrCannotRun)):
 		// Permanent: retrying cannot help (mount inside the folder, rclone

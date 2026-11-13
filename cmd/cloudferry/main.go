@@ -24,6 +24,9 @@ Commands:
   status [pair]                    show the state of every pair
   pause <pair>                     stop syncing a pair (changes are still recorded)
   resume <pair>                    start syncing a pair again
+  log [--pair p] [--kind k] [-n 50] [text]
+                                   show what was synced, deleted, in conflict or failed
+  watch                            print live events (for testing)
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   version                          print the version
@@ -87,6 +90,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdPause(rest[1:], stdout, stderr)
 	case "resume":
 		return cmdResume(rest[1:], stdout, stderr)
+	case "log":
+		return cmdLog(rest[1:], stdout, stderr)
+	case "watch":
+		return cmdWatch(rest[1:], stdout, stderr)
 	case "trash":
 		return cmdTrash(rest[1:], stdout, stderr)
 	case "service":

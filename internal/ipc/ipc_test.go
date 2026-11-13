@@ -11,16 +11,20 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/bezon/cloudferry/internal/history"
 )
 
 type fakeBackend struct {
+	hub   *Hub
 	mu    sync.Mutex
 	pairs map[string]*Pair
 	syncs []string
 }
 
 func newFake() *fakeBackend {
-	return &fakeBackend{pairs: map[string]*Pair{"t": {Name: "t", State: "idle", Linked: true}}}
+	return &fakeBackend{hub: NewHub(), pairs: map[string]*Pair{"t": {Name: "t", State: "idle", Linked: true}}}
 }
 
 func (f *fakeBackend) Status() Status {
@@ -60,8 +64,13 @@ func (f *fakeBackend) set(n string, paused bool) (Pair, error) {
 	}
 	return *p, nil
 }
-func (f *fakeBackend) Pause(n string) (Pair, error)  { return f.set(n, true) }
-func (f *fakeBackend) Resume(n string) (Pair, error) { return f.set(n, false) }
+func (f *fakeBackend) Pause(n string) (Pair, error)                           { return f.set(n, true) }
+func (f *fakeBackend) Resume(n string) (Pair, error)                          { return f.set(n, false) }
+func (f *fakeBackend) History(history.Filter) ([]history.Entry, int64, error) { return nil, 0, nil }
+func (f *fakeBackend) Conflicts(string) ([]Conflict, error)                   { return nil, nil }
+func (f *fakeBackend) Trash(string) ([]TrashItem, error)                      { return nil, nil }
+func (f *fakeBackend) RestoreTrash(string, string, string) (string, error)    { return "", ErrNotFound }
+func (f *fakeBackend) Events() *Hub                                           { return f.hub }
 func (f *fakeBackend) ConfirmDeletes(n string) error {
 	return fmt.Errorf("%w: not blocked", ErrConflict)
 }
@@ -191,4 +200,85 @@ func TestSocketLifecycle(t *testing.T) {
 		t.Fatalf("stale socket not replaced: %v", err)
 	}
 	_ = stop2()
+}
+
+func TestHub(t *testing.T) {
+	h := NewHub()
+	// A subscriber that never reads must not block Publish.
+	_, stalled, cancel := h.Subscribe(-1)
+	defer cancel()
+	begin := time.Now()
+	for i := 1; i <= 1100; i++ {
+		h.Publish("t", "notice", map[string]int{"n": i})
+	}
+	if d := time.Since(begin); d > 2*time.Second {
+		t.Fatalf("Publish blocked on a stalled subscriber: %v", d)
+	}
+	n := 0
+	for range stalled { // dropped by the hub: closed after its buffer
+		n++
+	}
+	if n != subBuffer {
+		t.Errorf("stalled subscriber got %d events, want its buffer of %d", n, subBuffer)
+	}
+
+	replay, _, cancel2 := h.Subscribe(0)
+	defer cancel2()
+	if len(replay) != HubSize || replay[0].Seq != 101 || replay[HubSize-1].Seq != 1100 {
+		t.Fatalf("buffer keeps the last %d: got %d events from %d", HubSize, len(replay), replay[0].Seq)
+	}
+	replay, _, cancel3 := h.Subscribe(1095)
+	defer cancel3()
+	if len(replay) != 5 || replay[0].Seq != 1096 {
+		t.Errorf("since=1095 replayed %d events starting at %d, want 5 from 1096", len(replay), replay[0].Seq)
+	}
+	if r, _, c := h.Subscribe(-1); len(r) != 0 {
+		t.Errorf("no since must not replay, got %d", len(r))
+	} else {
+		c()
+	}
+}
+
+func TestEventsEndpoint(t *testing.T) {
+	f := newFake()
+	c := &Client{SocketPath: SocketPath(t.TempDir())}
+	start(t, c.SocketPath, f)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := c.Events(ctx, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func() Event {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				t.Fatal("stream closed")
+			}
+			return ev
+		case <-ctx.Done():
+			t.Fatal("timeout waiting for an event")
+		}
+		return Event{}
+	}
+	ev := next()
+	var p Pair
+	if ev.Kind != "state" || ev.Pair != "t" || json.Unmarshal(ev.Data, &p) != nil || p.State != "idle" {
+		t.Fatalf("first event = %+v (pair %+v)", ev, p)
+	}
+	f.hub.Publish("t", "transfer", map[string]string{"op": "upload", "path": "a.txt"})
+	ev = next()
+	if ev.Kind != "transfer" || ev.Seq != 1 || ev.Pair != "t" || ev.Time.IsZero() || string(ev.Data) != `{"op":"upload","path":"a.txt"}` {
+		t.Errorf("live event = %+v", ev)
+	}
+	var ae *APIError
+	if _, err := c.Events(ctx, 0); err != nil { // since=0 is valid
+		t.Fatal(err)
+	}
+	if err := c.do("GET", "/v1/events?since=x", nil); !errors.As(err, &ae) || ae.Code != CodeBadRequest {
+		t.Errorf("bad since: %v", err)
+	}
+	if err := c.do("GET", "/v1/files/status?path=/x", nil); !errors.As(err, &ae) || ae.HTTPStatus != 501 || ae.Code != CodeUnavailable {
+		t.Errorf("files/status: %v", err)
+	}
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/history"
 )
 
 // Pair states as written in Pair.State (docs/API.md).
@@ -12,7 +14,6 @@ const (
 )
 
 // Pair is one sync pair as the API shows it. JSON names are pinned by docs/API.md.
-// TODO(B2): fill WebURL and AuthHelp (provider specific).
 type Pair struct {
 	Name        string     `json:"name"`
 	Local       string     `json:"local"`
@@ -42,6 +43,66 @@ func (p *Pair) normalize() {
 			*l = []string{}
 		}
 	}
+}
+
+// Data of the event kinds (docs/API.md). "state" carries a Pair.
+type (
+	// ProgressData is the data of a "progress" event.
+	ProgressData struct {
+		Bytes      int64  `json:"bytes"`
+		TotalBytes int64  `json:"total_bytes"`
+		Transfers  int    `json:"transfers"`
+		File       string `json:"file"`
+	}
+	// TransferData is the data of a "transfer" event.
+	TransferData struct {
+		Op   string `json:"op"`
+		Path string `json:"path"`
+	}
+	// ConflictData is the data of a "conflict" event.
+	ConflictData struct {
+		Path string `json:"path"`
+		Copy string `json:"copy"`
+	}
+	// ErrorData is the data of an "error" event.
+	ErrorData struct {
+		Message string `json:"message"`
+	}
+)
+
+// HistoryPage is the answer of GET /v1/history. NextBefore is null on the last page.
+type HistoryPage struct {
+	Entries    []history.Entry `json:"entries"`
+	NextBefore *int64          `json:"next_before"`
+}
+
+// Conflict is one conflict copy that still exists (GET /v1/conflicts).
+type Conflict struct {
+	Pair string    `json:"pair"`
+	Path string    `json:"path"`
+	Copy string    `json:"copy"`
+	Time time.Time `json:"time"`
+}
+
+// TrashItem is one file in a pair's local trash (GET /v1/trash).
+type TrashItem struct {
+	Pair    string    `json:"pair"`
+	RunID   string    `json:"run_id"`
+	RunTime time.Time `json:"run_time"`
+	Path    string    `json:"path"`
+	Size    int64     `json:"size"`
+}
+
+// RestoreRequest is the body of POST /v1/trash/restore.
+type RestoreRequest struct {
+	Pair  string `json:"pair"`
+	RunID string `json:"run_id"`
+	Path  string `json:"path"`
+}
+
+// RestoreResult is its answer.
+type RestoreResult struct {
+	RestoredAs string `json:"restored_as"`
 }
 
 // Health is the answer of GET /v1/health.
@@ -89,6 +150,8 @@ var (
 	ErrNotFound   = errors.New("not found")
 	ErrConflict   = errors.New("conflict")
 	ErrBadRequest = errors.New("bad request")
+	// ErrUnavailable: the feature cannot be used right now (for example the history store).
+	ErrUnavailable = errors.New("unavailable")
 	// ErrNoDaemon is returned by Client when nobody answers on the socket.
 	ErrNoDaemon = errors.New("cloudferry is not running")
 )
@@ -117,6 +180,8 @@ func (e *APIError) Is(target error) bool {
 		return e.Code == CodeConflict
 	case ErrBadRequest:
 		return e.Code == CodeBadRequest
+	case ErrUnavailable:
+		return e.Code == CodeUnavailable
 	}
 	return false
 }

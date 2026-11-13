@@ -2,15 +2,32 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/history"
 	"github.com/bezon/cloudferry/internal/ipc"
+	"github.com/bezon/cloudferry/internal/provider"
 	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/bezon/cloudferry/internal/trash"
 )
 
 // daemonBackend serves the API from the running pairs.
-type daemonBackend struct{ ds []*pairDaemon }
+type daemonBackend struct {
+	ds    []*pairDaemon
+	hub   *ipc.Hub
+	hist  *history.DB                                         // nil when the history store could not be opened
+	check func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
+}
+
+func (b *daemonBackend) Events() *ipc.Hub { return b.hub }
 
 func (b *daemonBackend) find(name string) *pairDaemon {
 	for _, d := range b.ds {
@@ -29,7 +46,10 @@ func timePtr(t time.Time) *time.Time {
 	return &u
 }
 
-func (b *daemonBackend) pair(d *pairDaemon) ipc.Pair {
+func (b *daemonBackend) pair(d *pairDaemon) ipc.Pair { return pairOf(d) }
+
+// pairOf is the API view of one pair.
+func pairOf(d *pairDaemon) ipc.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
 	linked, watchFail := d.sw.st.Linked, d.sw.watchFail
@@ -37,12 +57,16 @@ func (b *daemonBackend) pair(d *pairDaemon) ipc.Pair {
 	if watchFail != "" {
 		st.Reason = watchFail
 	}
+	var webURL, authHelp string
+	if pr, ok := provider.Get(d.pair.Provider); ok {
+		webURL, authHelp = pr.WebURL(d.pair.RemotePath), pr.AuthHelp()
+	}
 	return ipc.Pair{
 		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pair), Provider: d.pair.Provider,
 		Linked: linked, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
-		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(),
+		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp,
 	}
 }
 
@@ -151,4 +175,178 @@ func (b *daemonBackend) ConfirmDeletes(name string) error {
 	d.s.ConfirmDeletes()
 	d.s.SyncNow()
 	return nil
+}
+
+func (b *daemonBackend) History(f history.Filter) ([]history.Entry, int64, error) {
+	if b.hist == nil {
+		return nil, 0, fmt.Errorf("%w: the history store could not be opened (see the daemon log)", ipc.ErrUnavailable)
+	}
+	return b.hist.Query(f)
+}
+
+// selected returns the pair named name, or all pairs if name is "".
+func (b *daemonBackend) selected(name string) ([]*pairDaemon, error) {
+	if name == "" {
+		return b.ds, nil
+	}
+	d, err := b.lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	return []*pairDaemon{d}, nil
+}
+
+// maxConflictPages bounds how much history is read to find existing conflict copies.
+const maxConflictPages = 4
+
+// Conflicts lists the recorded conflicts whose copy still exists in the
+// pair's local folder, newest first.
+func (b *daemonBackend) Conflicts(pair string) ([]ipc.Conflict, error) {
+	ds, err := b.selected(pair)
+	if err != nil {
+		return nil, err
+	}
+	if b.hist == nil {
+		return nil, fmt.Errorf("%w: the history store could not be opened (see the daemon log)", ipc.ErrUnavailable)
+	}
+	var out []ipc.Conflict
+	for _, d := range ds {
+		var before int64
+		for page := 0; page < maxConflictPages; page++ {
+			es, next, err := b.hist.Query(history.Filter{Pair: d.pair.Name, Kind: history.KindConflict, Before: before, Limit: history.MaxLimit})
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range es {
+				if e.Message == "" || !filepath.IsLocal(filepath.FromSlash(e.Message)) {
+					continue
+				}
+				if _, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Message))); err == nil {
+					out = append(out, ipc.Conflict{Pair: d.pair.Name, Path: e.Path, Copy: e.Message, Time: e.Time})
+				}
+			}
+			if next == 0 {
+				break
+			}
+			before = next
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
+	return out, nil
+}
+
+func (b *daemonBackend) Trash(pair string) ([]ipc.TrashItem, error) {
+	ds, err := b.selected(pair)
+	if err != nil {
+		return nil, err
+	}
+	var out []ipc.TrashItem
+	for _, d := range ds {
+		items, err := trash.Trash{Root: d.trashRoot}.List()
+		if err != nil {
+			return nil, fmt.Errorf("pair %s: %w", d.pair.Name, err)
+		}
+		for _, it := range items {
+			out = append(out, ipc.TrashItem{Pair: d.pair.Name, RunID: it.RunID, RunTime: it.RunTime.UTC(), Path: it.Path, Size: it.Size})
+		}
+	}
+	return out, nil
+}
+
+// RestoreTrash follows the rules of "cloudferry trash restore": the pair must
+// pass the safety check, and the file is never overwritten.
+func (b *daemonBackend) RestoreTrash(pair, runID, path string) (string, error) {
+	d, err := b.lookup(pair)
+	if err != nil {
+		return "", err
+	}
+	if b.check == nil {
+		return "", fmt.Errorf("%w: restoring is not available", ipc.ErrUnavailable)
+	}
+	local, problems := b.check(d.pair)
+	if problems != nil {
+		return "", fmt.Errorf("%w: pair %q is refused: %s", ipc.ErrConflict, pair, strings.Join(problems, "; "))
+	}
+	tr := trash.Trash{Root: d.trashRoot}
+	items, err := tr.List()
+	if err != nil {
+		return "", err
+	}
+	for _, it := range items {
+		if it.RunID == runID && it.Path == path {
+			return tr.Restore(it, local)
+		}
+	}
+	return "", fmt.Errorf("%w: there is no file %q in run %s of pair %s", ipc.ErrNotFound, path, runID, pair)
+}
+
+// eventSink turns the syncers' events into API events and history entries.
+type eventSink struct {
+	hub  *ipc.Hub
+	hist *history.DB // may be nil
+	log  *slog.Logger
+
+	mu    sync.Mutex
+	state map[string]stateMark
+}
+
+type stateMark struct {
+	key string
+	at  time.Time
+}
+
+// stateInterval limits "state" events that only change counters (pending).
+const stateInterval = time.Second
+
+func newEventSink(hub *ipc.Hub, hist *history.DB, log *slog.Logger) *eventSink {
+	return &eventSink{hub: hub, hist: hist, log: log, state: map[string]stateMark{}}
+}
+
+func (s *eventSink) store(e history.Entry) {
+	if s.hist == nil {
+		return
+	}
+	if err := s.hist.Add(e); err != nil {
+		s.log.Warn("cannot write to the history", "pair", e.Pair, "error", err.Error())
+	}
+}
+
+// handler returns the syncer.Config.OnEvent of one pair; pair is its API view.
+func (s *eventSink) handler(name string, pair func() ipc.Pair) func(kind string, data any) {
+	return func(kind string, data any) {
+		now := time.Now()
+		switch v := data.(type) {
+		case syncer.Status:
+			p := pair()
+			key := fmt.Sprintf("%s|%s|%s|%v|%d", p.State, p.Reason, p.Outcome, p.Paused, len(p.Conflicts))
+			s.mu.Lock()
+			last := s.state[name]
+			publish := last.key != key || now.Sub(last.at) >= stateInterval
+			if publish {
+				s.state[name] = stateMark{key, now}
+			}
+			s.mu.Unlock()
+			if publish {
+				s.hub.Publish(name, "state", p)
+			}
+		case engine.Progress:
+			s.hub.Publish(name, "progress", ipc.ProgressData{Bytes: v.Bytes, TotalBytes: v.TotalBytes, Transfers: v.Transfers, File: v.CurrentFile})
+		case engine.Transfer:
+			if kind == "conflict" {
+				s.hub.Publish(name, "conflict", ipc.ConflictData{Path: v.Path, Copy: v.Copy})
+				s.store(history.Entry{Time: now, Pair: name, Kind: history.KindConflict, Path: v.Path, Message: v.Copy})
+				return
+			}
+			s.hub.Publish(name, "transfer", ipc.TransferData{Op: v.Op, Path: v.Path})
+			if v.Op != engine.OpConflict { // a conflict is stored as its own entry
+				s.store(history.Entry{Time: now, Pair: name, Kind: history.KindTransfer, Op: v.Op, Path: v.Path})
+			}
+		case syncer.RunSummary:
+			s.store(history.Entry{Time: now, Pair: name, Kind: history.KindSync,
+				Message: fmt.Sprintf("%d copied, %d deleted, %d conflicts, %s", v.Copied, v.Deleted, v.Conflicts, v.Duration.Round(time.Millisecond))})
+		case string:
+			s.hub.Publish(name, "error", ipc.ErrorData{Message: v})
+			s.store(history.Entry{Time: now, Pair: name, Kind: history.KindError, Message: v})
+		}
+	}
 }
