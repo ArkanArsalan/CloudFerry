@@ -17,3 +17,4 @@ One line per completed task, newest last.
 - 2026-11-13 T-0.1.10: CLI commands link, run, sync, status; runtime safety checks on the resolved folder; per-pair lock and state files. 1 round + small fixes. First-test guide docs/TESTING-v0.1.md.
 - 2026-11-13 T-0.1.9: Stale rclone lock clearing, version-gated automatic listing repair (max 3), permanent errors block, delete-guard file list in status. Process D-032: QA/review once per milestone.
 - 2026-11-13 T-0.1.11: systemd user service (cloudferry service install/uninstall/status); touches only its own marked unit.
+- 2026-11-13 T-0.1.12: End-to-end tests for UC-1..5 and UC-7 in test/e2e (real binary, real rclone, local remote); README quickstart.

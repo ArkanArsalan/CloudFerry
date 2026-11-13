@@ -28,8 +28,8 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.9 | Reliability: backoff, offline detection, crash/stale-lock recovery, clean shutdown | 11 | done |
 | T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | done |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | done |
-| T-0.1.12 | End-to-end suite in `test/e2e/` (D-033): real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | in-progress |
-| M-0.1 | Milestone report, graphify, stakeholder real-iCloud test on a test folder | | todo |
+| T-0.1.12 | End-to-end suite in `test/e2e/` (D-033): real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | done |
+| M-0.1 | Milestone QA+review pass (D-032), milestone report, graphify, stakeholder real-iCloud test on a test folder | | in-progress |
 
 ### Carry-over notes from reviews (include in the brief of the named task)
 
