@@ -1,6 +1,24 @@
 # CloudFerry: Tasks
 
-**Current gate: milestone v0.1 complete (report `docs/reports/M-0.1.md`, 2026-11-14). WAITING for Bezon's real-iCloud test and approval before starting v0.2.**
+**Current gate: v0.1 complete (`docs/reports/M-0.1.md`). Bezon asked to continue without milestone stops until the desktop app runs (D-036). Following the fast path (D-037).**
+
+### Fast path to the desktop app (D-037)
+
+| Step | Task | Covers | Status |
+|---|---|---|---|
+| A1 | Seams: Engine, Provider, Platform interfaces; syncer and cmd use them; import-rule test | T-0.2.1, T-0.2.2, T-0.2.3, T-0.2.9 | in-progress |
+| A2 | Trash: index, `cloudferry trash list/restore/empty`, retention purge via `TrashExpired` | T-0.2.5 | todo |
+| B1 | IPC: `docs/API.md`, unix-socket HTTP server in the daemon (status, pairs, sync now, pause/resume), single instance | T-0.3.1, T-0.3.2, T-0.3.6 | todo |
+| B2 | Event stream, live progress, history store (SQLite), conflict registry | T-0.3.3, T-0.3.5, T-0.3.11, T-0.3.12 | todo |
+| B3 | CLI on the API; desktop notifications; auth-expiry detection | T-0.3.7, T-0.3.8, T-0.3.9 | todo |
+| B4 | iCloud login spike + `cloudferry login` with CloudFerry-owned rclone config | T-0.3.14, T-0.3.15, T-0.3.10 | todo |
+| M-B | Short QA pass over A + B | | todo |
+| C1 | Wails spike + app scaffold talking to the API | T-0.5.1, T-0.5.2 | todo |
+| C2 | Tray, status, activity feed, pause/resume, sync now | T-0.5.3, T-0.5.4, T-0.5.6 | todo |
+| C3 | Conflict resolver, settings, Connect iCloud (webview login) | T-0.5.5, T-0.5.7, T-0.5.8 | todo |
+| M-C | Short QA pass over C; app runs | | todo |
+
+Deferred until the app runs: folder toggles (T-0.2.10–12, T-0.3.13, T-0.5.9), changed-paths (T-0.2.6–7), fault injection (T-0.2.8), multi-pair supervision polish (T-0.2.4), Nautilus (v0.4), packaging (v0.6).
 
 Status values: `todo` / `in-progress` / `done`. Each task is at most about half a day. Each task goes through developer → Planner verification → commit → Task report (`docs/reports/<task-id>.md`). One qa-reviewer pass per milestone, after its last task (D-032). Spikes produce a note in `docs/spikes/` and are checked by the Planner.
 
@@ -29,7 +47,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | done |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | done |
 | T-0.1.12 | End-to-end suite in `test/e2e/` (D-033): real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | done |
-| M-0.1 | Milestone QA+review pass (D-032), milestone report, graphify, stakeholder real-iCloud test on a test folder | | waiting for stakeholder (QA+review and fixes done; graphify not installed) |
+| M-0.1 | Milestone QA+review pass (D-032), milestone report, graphify, stakeholder real-iCloud test on a test folder | | done (stakeholder real-iCloud test still open; graphify not installed) |
 
 ### Carry-over notes from reviews (include in the brief of the named task)
 
