@@ -175,6 +175,17 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 	m := j.Mark()              // only entries written before the run may be acknowledged
 	fmt.Fprintf(stdout, "Syncing %q (%s <-> %s) ...\n", p.Name, local, dest(p))
 	res, err := a.runner.Sync(ctx, req)
+	if err == nil && res.Outcome == rclonecmd.NeedsRepair {
+		// D-026: one repair and one more run, only for a covered rclone version.
+		if ok, ver := a.repairSupported(ctx); !ok {
+			fmt.Fprintf(stdout, "rclone needs repair after an interrupted sync, but automatic repair is off for rclone version %q.\n", ver)
+		} else if rerr := a.runner.RepairListings(pp.WorkDir); rerr != nil {
+			fmt.Fprintf(stdout, "rclone needs repair after an interrupted sync, but the repair failed: %v\n", rerr)
+		} else {
+			fmt.Fprintln(stdout, "repaired rclone state after an interrupted run; syncing once more ...")
+			res, err = a.runner.Sync(ctx, req)
+		}
+	}
 	if err == nil && res.Outcome == rclonecmd.OK {
 		if ackErr := j.Ack(m); ackErr != nil {
 			fmt.Fprintf(stderr, "warning: could not acknowledge the journal: %v\n", ackErr)
@@ -215,12 +226,16 @@ func oneShotStatus(prev *syncer.Status, name string, res rclonecmd.Result, err e
 	st.State, st.Reason, st.Outcome = syncer.StateBackoff, "", "error"
 	if err != nil {
 		st.Reason = err.Error()
-		if errors.Is(err, rclonecmd.ErrInnerMount) {
+		if errors.Is(err, rclonecmd.ErrInnerMount) || errors.Is(err, rclonecmd.ErrCannotRun) {
 			st.State = syncer.StateBlocked
 		}
 		return &st
 	}
 	st.Outcome, st.Reason = res.Outcome.String(), res.Message
+	st.WouldDelete = nil
+	if res.Outcome == rclonecmd.DeleteGuard {
+		st.WouldDelete = append([]string(nil), res.WouldDelete...)
+	}
 	switch res.Outcome {
 	case rclonecmd.OK:
 		st.State, st.Reason, st.LastSync, st.NextRetry = syncer.StateIdle, "", now, time.Time{}

@@ -93,8 +93,10 @@ func TestValidation(t *testing.T) {
 	}
 	for name, mod := range cases {
 		t.Run(name, func(t *testing.T) {
-			r, q := *e.runner, e.req
-			mod(&r, &q)
+			r := &Runner{RclonePath: e.runner.RclonePath, RcloneConfig: e.runner.RcloneConfig,
+				InnerMounts: e.runner.InnerMounts, StopTimeout: e.runner.StopTimeout}
+			q := e.req
+			mod(r, &q)
 			if _, err := r.Sync(context.Background(), q); err == nil {
 				t.Fatal("expected error")
 			}

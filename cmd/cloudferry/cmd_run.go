@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bezon/cloudferry/internal/config"
+	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
 	"github.com/bezon/cloudferry/internal/journal"
 	"github.com/bezon/cloudferry/internal/syncer"
 	"github.com/bezon/cloudferry/internal/watcher"
@@ -111,7 +112,7 @@ func (d *pairDaemon) close() {
 
 // prepareDaemon checks one pair and builds its parts; nothing runs yet. The
 // error is plain English ready to log.
-func (a *app) prepareDaemon(p config.Pair, log *slog.Logger) (*pairDaemon, error) {
+func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool) (*pairDaemon, error) {
 	pp := a.paths(p.Name)
 	lock, err := lockPair(a.env.Dirs.Runtime, p.Name, "run")
 	if err != nil {
@@ -143,11 +144,16 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger) (*pairDaemon, error
 		return fail(fmt.Errorf("cannot watch the local folder: %w", err))
 	}
 	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}}
-	s, err := syncer.New(syncer.Config{
+	cfg := syncer.Config{
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
 		Linked: st.Linked, OnChange: sw.onChange,
-	}, a.runner, j, w.Events())
+	}
+	if repair {
+		// The pair lock is held (above) while the syncer calls this.
+		cfg.Repair = func(context.Context) error { return a.runner.RepairListings(pp.WorkDir) }
+	}
+	s, err := syncer.New(cfg, a.runner, j, w.Events())
 	if err != nil {
 		j.Close()
 		return fail(err)
@@ -180,9 +186,13 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	usr1, stopUsr1 := notifySync()
 	defer stopUsr1()
 
+	repair, version := a.repairSupported(ctx)
+	if !repair {
+		log.Warn("automatic repair after an interrupted sync is off: this rclone version is not covered by its tests; such a pair will be blocked", "rclone_version", version)
+	}
 	var ds []*pairDaemon
 	for _, p := range s.cfg.Pairs {
-		d, err := a.prepareDaemon(p, log)
+		d, err := a.prepareDaemon(p, log, repair)
 		if err != nil {
 			log.Error("pair skipped", "pair", p.Name, "problem", err.Error())
 			continue
@@ -260,4 +270,14 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	return 0
+}
+
+// repairSupported asks rclone for its version and says whether automatic
+// listing repair (D-026) is allowed for it. version is "" if it is unknown.
+func (a *app) repairSupported(ctx context.Context) (ok bool, version string) {
+	v, err := a.runner.Version(ctx)
+	if err != nil {
+		return false, ""
+	}
+	return rclonecmd.RepairSupported(v), v
 }

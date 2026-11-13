@@ -15,3 +15,4 @@ One line per completed task, newest last.
 - 2026-11-13 T-0.1.7: Syncer (debounce, max wait, poll, start-up sync, single flight, mark/ack, backoff, blocked states that wait for the user) and watcher hardening. 1 round + one fix.
 - 2026-11-13 T-0.1.8: Safe first link (preview, confirmed apply, local copies renamed so both versions are kept, resync path2 with trash). 1 round + one fix.
 - 2026-11-13 T-0.1.10: CLI commands link, run, sync, status; runtime safety checks on the resolved folder; per-pair lock and state files. 1 round + small fixes. First-test guide docs/TESTING-v0.1.md.
+- 2026-11-13 T-0.1.9: Stale rclone lock clearing, version-gated automatic listing repair (max 3), permanent errors block, delete-guard file list in status. Process D-032: QA/review once per milestone.

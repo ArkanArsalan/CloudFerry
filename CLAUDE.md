@@ -28,9 +28,9 @@ Binary: `cloudferry`. Module: `github.com/bezon/cloudferry`. GitHub: https://git
 For each task in `docs/TASKS.md`, in order:
 1. Mark it in-progress.
 2. Brief **go-developer**: task ID, FR IDs, files involved, acceptance criteria.
-3. Brief **qa-reviewer** (one agent) with the developer report and the same acceptance criteria.
-4. On CHANGES REQUIRED: back to go-developer, then one re-check by qa-reviewer limited to the fixes. Max 3 rounds, then stop and ask Bezon.
-5. On APPROVE: mark done, one git commit with a clear message, post the Task report.
+3. **No per-task QA/review** (Bezon, 2026-11-13). The Planner verifies the developer's work by running `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...` and `go test ./...`, checks the key safety logic by reading, then marks the task done, commits, and posts a short Task report.
+4. **One qa-reviewer pass per milestone**, after the milestone's last task: it tests and reviews the whole milestone (all of v0.1, then all of v0.2, …). Fixes go back to go-developer; one re-check limited to the fixes. Max 3 rounds, then stop and ask Bezon.
+5. Then the Milestone report (below).
 
 **Keep token use low (Bezon, 2026-11-12).** Do not test everything. Briefs must be short and scoped:
 - Tests cover the acceptance criteria and the data-safety paths (PRD §4.1). No fuzzing, stress loops or exhaustive edge-case tables unless the task is the rclone runner, the syncer, the first link, or trash/delete logic, and even there keep it targeted.

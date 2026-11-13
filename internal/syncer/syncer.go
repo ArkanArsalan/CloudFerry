@@ -36,6 +36,9 @@ type Config struct {
 	BackoffMax   time.Duration     // default 30m
 	Linked       bool              // first link done by the user; if false nothing ever syncs
 	OnChange     func(Status)      // optional; called on every state change, outside any lock
+	// Repair restores rclone's listings after a NeedsRepair outcome (D-026).
+	// nil means no automatic repair: such a pair is blocked at once.
+	Repair func(ctx context.Context) error
 }
 
 // State is the pair state.
@@ -55,6 +58,9 @@ const (
 
 const maxConflicts = 100
 
+// maxRepairs is how many repairs in a row (without an OK between) are tried.
+const maxRepairs = 3
+
 // Status is a snapshot of the pair.
 type Status struct {
 	Name                             string
@@ -65,6 +71,7 @@ type Status struct {
 	Pending                          int
 	Conflicts                        []string
 	Skipped                          []string
+	WouldDelete                      []string // files a delete-guard abort would have deleted
 	Failures                         int
 }
 
@@ -100,6 +107,7 @@ type Syncer struct {
 	last      time.Time // last change of the current burst
 	pollAt    time.Time
 	nextRetry time.Time
+	repairs   int // repairs since the last OK
 }
 
 // New validates cfg and returns a Syncer. events is the watcher's channel.
@@ -167,6 +175,7 @@ func (s *Syncer) copyLocked() Status {
 	st := s.st
 	st.Conflicts = append([]string(nil), s.st.Conflicts...)
 	st.Skipped = append([]string(nil), s.st.Skipped...)
+	st.WouldDelete = append([]string(nil), s.st.WouldDelete...)
 	return st
 }
 
@@ -353,14 +362,20 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	if r.err == nil {
 		outcome = r.res.Outcome.String()
 	}
-	s.update(func(st *Status) { st.LastAttempt, st.Outcome = now, outcome })
+	var wouldDelete []string
+	if r.err == nil && r.res.Outcome == rclonecmd.DeleteGuard {
+		wouldDelete = append(wouldDelete, r.res.WouldDelete...)
+	}
+	s.update(func(st *Status) { st.LastAttempt, st.Outcome, st.WouldDelete = now, outcome, wouldDelete })
 
 	reason := r.res.Message
 	if r.err != nil {
 		reason = r.err.Error()
 	}
 	switch {
-	case r.err != nil && errors.Is(r.err, rclonecmd.ErrInnerMount):
+	case r.err != nil && (errors.Is(r.err, rclonecmd.ErrInnerMount) || errors.Is(r.err, rclonecmd.ErrCannotRun)):
+		// Permanent: retrying cannot help (mount inside the folder, rclone
+		// missing or not executable, invalid request).
 		s.setState(StateBlocked, reason)
 		return
 	case r.err != nil:
@@ -376,6 +391,10 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 		case rclonecmd.AuthRequired:
 			s.setState(StateAuthRequired, reason)
 			return
+		case rclonecmd.NeedsRepair:
+			if !s.tryRepair(ctx) {
+				return
+			}
 		default: // DeleteGuard, AccessCheckFailed, NeedsRelink, NotLinked, NeedsRepair, Fatal, unknown
 			s.setState(StateBlocked, reason)
 			return
@@ -388,10 +407,33 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	}
 }
 
+// tryRepair handles a NeedsRepair outcome (D-026). It reports true when the
+// state was left in backoff for a retry, and false when the pair was blocked.
+// At most maxRepairs repairs happen in a row; an OK resets the count.
+func (s *Syncer) tryRepair(ctx context.Context) bool {
+	const relink = "rclone's state could not be repaired automatically: the pair needs to be linked again (cloudferry link)"
+	if s.cfg.Repair == nil {
+		s.setState(StateBlocked, "rclone needs repair after an interrupted run and automatic repair is not available: "+relink)
+		return false
+	}
+	if s.repairs >= maxRepairs {
+		s.setState(StateBlocked, fmt.Sprintf("rclone needed repair %d times in a row: %s", maxRepairs, relink))
+		return false
+	}
+	s.repairs++
+	if err := s.cfg.Repair(ctx); err != nil {
+		s.setState(StateBlocked, "repair failed ("+err.Error()+"): "+relink)
+		return false
+	}
+	s.backoff(StateBackoff, "repaired rclone state after an interrupted run, retrying")
+	return true
+}
+
 // succeeded acknowledges exactly the entries that preceded this run's mark.
 func (s *Syncer) succeeded(r syncResult) {
 	now := time.Now()
 	ackErr := s.j.Ack(r.mark)
+	s.repairs = 0
 	s.update(func(st *Status) {
 		st.Failures = 0
 		st.LastSync = now

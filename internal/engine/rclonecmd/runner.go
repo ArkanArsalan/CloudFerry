@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,19 @@ func (e *InnerMountError) Error() string {
 }
 func (e *InnerMountError) Unwrap() error { return ErrInnerMount }
 
+// ErrCannotRun marks a permanent failure: the request is invalid or rclone
+// cannot be started at all (missing binary, no permission). Retrying cannot
+// help; the syncer blocks the pair. Test with errors.Is.
+var ErrCannotRun = errors.New("rclonecmd: cannot run rclone")
+
+type permanentError struct{ err error }
+
+func (e *permanentError) Error() string        { return e.err.Error() }
+func (e *permanentError) Unwrap() error        { return e.err }
+func (e *permanentError) Is(target error) bool { return target == ErrCannotRun }
+
+func permanent(err error) error { return &permanentError{err} }
+
 // Runner runs one rclone bisync at a time per call. It does not schedule,
 // retry, link or repair.
 type Runner struct {
@@ -37,6 +51,9 @@ type Runner struct {
 	// InnerMounts lists mount points strictly inside local. nil skips the check (tests).
 	InnerMounts func(local string) ([]string, error)
 	StopTimeout time.Duration // default 35 s
+
+	verMu   sync.Mutex
+	version string // cached by Version
 }
 
 // Request describes one bisync run. There is deliberately NO resync/link
@@ -62,6 +79,7 @@ type Result struct {
 	Copied, Deleted, Renamed int
 	Conflicts                []string
 	Skipped                  []string
+	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
 	Errors                   []string
 	LocalRenamed             []string // "old -> new" local files renamed by ApplyLink, in order
 	TrashDir                 string   // the run's trash dir (removed again if it stayed empty)
@@ -146,10 +164,10 @@ func makeTrashDir(root, local string) (string, error) {
 // be run at all or the request is invalid; every run that started returns a Result.
 func (r *Runner) Sync(ctx context.Context, req Request) (Result, error) {
 	if err := r.check(); err != nil {
-		return Result{}, err
+		return Result{}, permanent(err)
 	}
 	if err := validate(req); err != nil {
-		return Result{}, err
+		return Result{}, permanent(err)
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -166,6 +184,9 @@ func (r *Runner) Sync(ctx context.Context, req Request) (Result, error) {
 	if err := os.MkdirAll(req.WorkDir, 0o700); err != nil {
 		return Result{}, err
 	}
+	// The caller holds the pair lock (see ClearStaleLock). A removal error is
+	// not fatal: a lock that stays simply ends in LockHeld.
+	_, _ = r.ClearStaleLock(req.WorkDir)
 	trash, err := makeTrashDir(req.TrashRoot, req.Local)
 	if err != nil {
 		return Result{}, err
@@ -195,7 +216,11 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		return Result{}, fmt.Errorf("rclonecmd: starting rclone: %w", err)
+		err = fmt.Errorf("rclonecmd: starting rclone: %w", err)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
+			err = permanent(err)
+		}
+		return Result{}, err
 	}
 
 	st := newLogState(onProgress)
@@ -244,6 +269,9 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	res.Outcome, res.Message = classify(exit, interrupted, st)
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors
+	if res.Outcome == DeleteGuard {
+		res.WouldDelete = st.wouldDelete
+	}
 	st.mu.Unlock()
 	return res, nil
 }

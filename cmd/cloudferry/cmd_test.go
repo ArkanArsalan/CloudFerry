@@ -289,3 +289,29 @@ func TestConfirmDeletesOnlyWhenBlockedByGuard(t *testing.T) {
 		t.Errorf("no pair: code=%d stderr=%q", code, errb.String())
 	}
 }
+
+func TestStatusShowsWouldDelete(t *testing.T) {
+	e := newTestEnv(t) // no rclone needed: status only reads the state file
+	var many []string
+	for i := 0; i < 12; i++ {
+		many = append(many, fmt.Sprintf("gone%02d.txt", i))
+	}
+	st := pairState{Linked: true, LinkedAt: time.Now(), Status: &syncer.Status{
+		Name: "t", State: syncer.StateBlocked, Outcome: rclonecmd.DeleteGuard.String(),
+		Reason: "too many deletes", WouldDelete: many}}
+	if err := writeState(e.statePath(), st); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := e.cf("status")
+	if code != 0 {
+		t.Fatalf("status: %d %s", code, errs)
+	}
+	for _, want := range []string{"would have deleted", "gone00.txt", "gone09.txt", "and 2 more"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "gone10.txt") {
+		t.Errorf("list not capped:\n%s", out)
+	}
+}

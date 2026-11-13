@@ -3,9 +3,11 @@ package syncer
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -334,4 +336,48 @@ func TestShutdownDuringSync(t *testing.T) {
 	}
 	r.done <- nil // let the cleanup receive
 	waitFor(t, "goroutines gone", 2*time.Second, func() bool { return runtime.NumGoroutine() <= before-2 })
+}
+
+func TestNeedsRepairRetriesThenBlocks(t *testing.T) {
+	nr := rclonecmd.Result{Outcome: rclonecmd.NeedsRepair, Message: "must run --resync"}
+	ok := rclonecmd.Result{Outcome: rclonecmd.OK}
+	var repairs atomic.Int32
+	cfg := baseCfg()
+	cfg.Repair = func(context.Context) error { repairs.Add(1); return nil }
+	// NR, OK (resets the counter), then NR x4: three repairs, the 4th NR blocks.
+	eng := &fakeEngine{script: []rclonecmd.Result{nr, ok, nr, nr, nr, nr}}
+	r := newRig(t, cfg, eng)
+
+	waitFor(t, "repair then OK", 2*time.Second, func() bool {
+		return eng.count() == 2 && r.s.Status().State == StateIdle
+	})
+	if n := repairs.Load(); n != 1 {
+		t.Fatalf("repairs after first NeedsRepair: %d, want 1", n)
+	}
+	r.s.SyncNow()
+	waitFor(t, "blocked", 5*time.Second, func() bool { return r.s.Status().State == StateBlocked })
+	if n := repairs.Load(); n != 4 { // 1 + 3 after the reset
+		t.Fatalf("repair called %d times, want 4 (counter must reset on OK)", n)
+	}
+	if n := eng.count(); n != 6 {
+		t.Fatalf("engine called %d times, want 6", n)
+	}
+	if st := r.s.Status(); st.Reason == "" {
+		t.Fatal("blocked without a reason")
+	}
+}
+
+func TestPermanentEngineErrorBlocks(t *testing.T) {
+	cfg := baseCfg()
+	cfg.PollInterval = 20 * time.Millisecond
+	// What the runner returns when the binary is missing.
+	err := fmt.Errorf("%w: starting rclone: %w", rclonecmd.ErrCannotRun, exec.ErrNotFound)
+	eng := &fakeEngine{errs: []error{err}}
+	r := newRig(t, cfg, eng)
+	waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
+	r.send("a")
+	time.Sleep(300 * time.Millisecond) // several backoff intervals (40 ms) and polls
+	if n := eng.count(); n != 1 {
+		t.Fatalf("engine called %d times after a permanent error, want 1", n)
+	}
 }

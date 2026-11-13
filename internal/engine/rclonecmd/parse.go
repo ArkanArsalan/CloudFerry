@@ -15,6 +15,7 @@ const (
 	maxLine      = 1 << 20 // longer lines are truncated, not failed
 	maxErrors    = 50
 	maxListed    = 200
+	maxWouldDel  = 50
 	lastErrCount = 3
 )
 
@@ -56,6 +57,7 @@ type logState struct {
 	copied, deleted, renamed int
 	statsDeletes             int // from the latest stats line; covers moves into the backup dir
 	conflicts, skipped       []string
+	wouldDelete              []string // "File was deleted" lines; only reported for a delete-guard abort
 	errors                   []string
 	lastErrs, lastPlain      []string
 	seenConflict             map[string]bool
@@ -152,6 +154,12 @@ func (st *logState) add(raw string) {
 		if p != "" && !st.seenConflict[p] && len(st.conflicts) < maxListed {
 			st.seenConflict[p] = true
 			st.conflicts = append(st.conflicts, p)
+		}
+	}
+	if i := strings.Index(low, "file was deleted"); i >= 0 && len(st.wouldDelete) < maxWouldDel {
+		p := strings.TrimSpace(ll.Msg[i+len("file was deleted"):])
+		if p = strings.TrimSpace(strings.TrimPrefix(p, "-")); p != "" {
+			st.wouldDelete = append(st.wouldDelete, p)
 		}
 	}
 	if strings.Contains(low, "can't follow symlink") || strings.Contains(low, "non-regular file") {

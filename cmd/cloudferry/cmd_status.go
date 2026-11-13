@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/bezon/cloudferry/internal/syncer"
 )
 
 const statusSynopsis = "cloudferry status [--config file] [pair]"
@@ -129,6 +131,9 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 		}
 		listLimited(w, "conflicts (both versions are kept)", ss.Conflicts, 10)
 		listLimited(w, "skipped by the sync", ss.Skipped, 10)
+		if ss.State == syncer.StateBlocked {
+			listLimited(w, "files the stopped sync would have deleted (nothing was deleted)", ss.WouldDelete, 10)
+		}
 		listLimited(w, "folders the watcher skipped", st.WatchSkipped, 10)
 		listLimited(w, "folders the watcher could not read", st.WatchUnreadable, 10)
 		if st.WatchError != "" {

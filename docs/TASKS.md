@@ -2,7 +2,7 @@
 
 **Current gate: PRD approved 2026-11-11 (D-014). Phase 2 build loop is running on milestone v0.1.** Next gate: milestone report M-0.1, then wait for stakeholder approval.
 
-Status values: `todo` / `in-progress` / `done`. Each task is at most about half a day. Each task goes through developer → qa-reviewer (one agent, scoped tests, D-029) → commit → Task report (`docs/reports/<task-id>.md`). Spikes produce a note in `docs/spikes/` and are checked by the Planner.
+Status values: `todo` / `in-progress` / `done`. Each task is at most about half a day. Each task goes through developer → Planner verification → commit → Task report (`docs/reports/<task-id>.md`). One qa-reviewer pass per milestone, after its last task (D-032). Spikes produce a note in `docs/spikes/` and are checked by the Planner.
 
 ## Phase 0–1: Setup and PRD
 
@@ -25,7 +25,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.6 | rclone runner (`engine/rclonecmd`): build bisync args, run without shell, cancel, classify result from exit code + JSON log; fake rclone binary for tests | 4, 7, 8, 9a | done |
 | T-0.1.7 | Syncer: pair state machine, debounce + max wait, single-flight, poll timer, startup sync, journal acknowledgement | 4, 5, 6 | done |
 | T-0.1.8 | Safe first link (library in `engine/rclonecmd`): create the dedicated cloud folder, marker, preview of differences, rename differing local copies, resync path2 with trash, one retry (D-025). The `cloudferry link` command itself is wired in T-0.1.10 | 8, 10, 38 | done |
-| T-0.1.9 | Reliability: backoff, offline detection, crash/stale-lock recovery, clean shutdown | 11 | todo |
+| T-0.1.9 | Reliability: backoff, offline detection, crash/stale-lock recovery, clean shutdown | 11 | done |
 | T-0.1.10 | CLI: `run`, `sync`, `status` (status from a state file until v0.3), cross-process pair lock | 14 | done |
 | T-0.1.11 | systemd user unit, `cloudferry service install/uninstall/status` | 15 | todo |
 | T-0.1.12 | End-to-end suite: real rclone + local-dir remote covering UC-1…UC-5, UC-7; README quickstart | 1–12 | todo |

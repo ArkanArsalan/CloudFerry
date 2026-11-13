@@ -231,6 +231,9 @@ func TestRealDeleteGuard(t *testing.T) {
 	}
 	res := e.sync(false)
 	e.want(res, DeleteGuard)
+	if len(res.WouldDelete) != 6 || res.WouldDelete[0] != "a.txt" {
+		t.Fatalf("WouldDelete = %v, want the 6 removed files", res.WouldDelete)
+	}
 	for _, n := range names {
 		if !e.exists(e.local, n+".txt") {
 			t.Fatalf("%s deleted by an aborted run", n)
