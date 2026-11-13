@@ -6,9 +6,9 @@
 
 | Step | Task | Covers | Status |
 |---|---|---|---|
-| A1 | Seams: Engine, Provider, Platform interfaces; syncer and cmd use them; import-rule test | T-0.2.1, T-0.2.2, T-0.2.3, T-0.2.9 | in-progress |
-| A2 | Trash: index, `cloudferry trash list/restore/empty`, retention purge via `TrashExpired` | T-0.2.5 | todo |
-| B1 | IPC: `docs/API.md`, unix-socket HTTP server in the daemon (status, pairs, sync now, pause/resume), single instance | T-0.3.1, T-0.3.2, T-0.3.6 | todo |
+| A1 | Seams: Engine, Provider, Platform interfaces; syncer and cmd use them; import-rule test | T-0.2.1, T-0.2.2, T-0.2.3, T-0.2.9 | done |
+| A2 | Trash: index, `cloudferry trash list/restore/empty`, retention purge via `TrashExpired` | T-0.2.5 | done |
+| B1 | IPC: `docs/API.md`, unix-socket HTTP server in the daemon (status, pairs, sync now, pause/resume), single instance | T-0.3.1, T-0.3.2, T-0.3.6 | in-progress |
 | B2 | Event stream, live progress, history store (SQLite), conflict registry | T-0.3.3, T-0.3.5, T-0.3.11, T-0.3.12 | todo |
 | B3 | CLI on the API; desktop notifications; auth-expiry detection | T-0.3.7, T-0.3.8, T-0.3.9 | todo |
 | B4 | iCloud login spike + `cloudferry login` with CloudFerry-owned rclone config | T-0.3.14, T-0.3.15, T-0.3.10 | todo |

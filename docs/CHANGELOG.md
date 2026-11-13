@@ -20,3 +20,5 @@ One line per completed task, newest last.
 - 2026-11-13 T-0.1.12: End-to-end tests for UC-1..5 and UC-7 in test/e2e (real binary, real rclone, local remote); README quickstart.
 - 2026-11-14 M-0.1: v0.1 milestone QA+review (all invariants enforced); fixed stale-lock PID format (blocker), unknown errors now retry, failed link can be retried, ignore-list change refused, clearer messages (D-034). Milestone report docs/reports/M-0.1.md.
 - 2026-11-14 D-035: public version connects iCloud from the app with a CloudFerry-owned rclone config; FR-40 and tasks T-0.3.14, T-0.3.15 added.
+- 2026-11-14 A1: Engine/Provider/Platform seams + import-rule test (no behaviour change).
+- 2026-11-14 A2: trash list/restore/empty, hourly retention purge; docs/API.md written.
