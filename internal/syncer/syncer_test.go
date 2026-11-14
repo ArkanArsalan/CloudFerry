@@ -517,3 +517,40 @@ func TestPauseResume(t *testing.T) {
 		t.Fatalf("still paused: %+v", st)
 	}
 }
+
+func TestRunIdleWaitsForSyncAndBlocksNewOnes(t *testing.T) {
+	eng := &fakeEngine{block: make(chan struct{}), entered: make(chan struct{}, 4)}
+	r := newRig(t, baseCfg(), eng)
+	<-eng.entered // the start-up sync is running and blocked
+
+	inF, releaseF := make(chan struct{}), make(chan struct{})
+	res := make(chan error, 1)
+	go func() {
+		res <- r.s.RunIdle(context.Background(), func() error { close(inF); <-releaseF; return nil })
+	}()
+	select {
+	case <-inF:
+		t.Fatal("f ran while a sync was running")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(eng.block) // the sync ends (every later call returns at once)
+	select {
+	case <-inF:
+	case <-time.After(5 * time.Second):
+		t.Fatal("f never ran after the sync ended")
+	}
+	r.s.SyncNow() // user asks while f runs
+	time.Sleep(200 * time.Millisecond)
+	if n := eng.count(); n != 1 {
+		t.Fatalf("a sync started while f ran: %d calls", n)
+	}
+	close(releaseF)
+	if err := <-res; err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the sync after f", 5*time.Second, func() bool { return eng.count() == 2 })
+	time.Sleep(200 * time.Millisecond)
+	if n := eng.count(); n != 2 {
+		t.Fatalf("calls = %d, want exactly 2 (one start-up sync, one after f)", n)
+	}
+}

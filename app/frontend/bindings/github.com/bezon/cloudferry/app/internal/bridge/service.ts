@@ -20,6 +20,20 @@ import * as api$0 from "../../../api/models.js";
 import * as $models from "./models.js";
 
 /**
+ * GetConfig returns the effective configuration (read-only).
+ */
+export function GetConfig(): $CancellablePromise<api$0.Config> {
+    return $Call.ByID(3488048089);
+}
+
+/**
+ * GetConflicts lists the conflict copies that still exist (all pairs if pair is "").
+ */
+export function GetConflicts(pair: string): $CancellablePromise<api$0.Conflict[] | null> {
+    return $Call.ByID(2056678022, pair);
+}
+
+/**
  * GetStatus returns the daemon and all pairs.
  */
 export function GetStatus(): $CancellablePromise<api$0.Status> {
@@ -34,6 +48,28 @@ export function History(f: api$0.HistoryFilter): $CancellablePromise<$models.His
 }
 
 /**
+ * OpenConfigFile opens the config file in the default editor.
+ */
+export function OpenConfigFile(): $CancellablePromise<void> {
+    return $Call.ByID(3280362377);
+}
+
+/**
+ * OpenFolder opens the pair's local folder in the file manager. The path comes
+ * from the daemon and must be an existing directory.
+ */
+export function OpenFolder(pair: string): $CancellablePromise<void> {
+    return $Call.ByID(1903152365, pair);
+}
+
+/**
+ * OpenInCloud opens the pair's web page of the cloud (https only).
+ */
+export function OpenInCloud(pair: string): $CancellablePromise<void> {
+    return $Call.ByID(161078347, pair);
+}
+
+/**
  * Pause pauses a pair.
  */
 export function Pause(pair: string): $CancellablePromise<api$0.Pair> {
@@ -45,6 +81,13 @@ export function Pause(pair: string): $CancellablePromise<api$0.Pair> {
  */
 export function PauseAll(): $CancellablePromise<void> {
     return $Call.ByID(1094321904);
+}
+
+/**
+ * ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
+ */
+export function ResolveConflict(r: api$0.ResolveRequest): $CancellablePromise<void> {
+    return $Call.ByID(257013349, r);
 }
 
 /**

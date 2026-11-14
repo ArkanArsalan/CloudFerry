@@ -19,9 +19,11 @@ import (
 // Client talks to the daemon over its unix socket.
 type Client struct{ SocketPath string }
 
-func (c *Client) http() *http.Client {
+func (c *Client) http() *http.Client { return c.httpTimeout(5 * time.Second) }
+
+func (c *Client) httpTimeout(d time.Duration) *http.Client {
 	return &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout: d,
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -54,6 +56,10 @@ func apiError(status int, body []byte) error {
 
 // doBody is do with an optional JSON request body.
 func (c *Client) doBody(method, path string, in, out any) error {
+	return c.doBodyT(5*time.Second, method, path, in, out)
+}
+
+func (c *Client) doBodyT(timeout time.Duration, method, path string, in, out any) error {
 	var rd io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -69,7 +75,7 @@ func (c *Client) doBody(method, path string, in, out any) error {
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http().Do(req)
+	resp, err := c.httpTimeout(timeout).Do(req)
 	if err != nil {
 		return dialError(err)
 	}
@@ -175,6 +181,20 @@ func (c *Client) Conflicts(pair string) ([]Conflict, error) {
 	var cs []Conflict
 	err := c.Do("GET", "/v1/conflicts?pair="+url.QueryEscape(pair), &cs)
 	return cs, err
+}
+
+// ResolveConflict resolves one conflict (keep: KeepOriginal, KeepCopy or
+// KeepBoth). The daemon may wait for a running sync, so this call is allowed to
+// take longer than the others.
+func (c *Client) ResolveConflict(r ResolveRequest) error {
+	return c.doBodyT(60*time.Second, "POST", "/v1/conflicts/resolve", r, nil)
+}
+
+// Config returns the effective configuration.
+func (c *Client) Config() (Config, error) {
+	var cfg Config
+	err := c.Do("GET", "/v1/config", &cfg)
+	return cfg, err
 }
 
 // Trash lists trash items (all pairs if pair is "").

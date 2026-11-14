@@ -28,6 +28,8 @@ type daemonBackend struct {
 	hub   *ipc.Hub
 	hist  *history.DB                                         // nil when the history store could not be opened
 	check func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
+	cfg   *config.Config                                      // the loaded config (GET /v1/config)
+	path  string                                              // its file
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }
@@ -203,7 +205,8 @@ func (b *daemonBackend) selected(name string) ([]*pairDaemon, error) {
 const maxConflictPages = 4
 
 // Conflicts lists the recorded conflicts whose copy still exists in the
-// pair's local folder, newest first.
+// pair's local folder, newest first. The newest history entry of a copy
+// decides: a later "resolved" entry (kept both) hides it.
 func (b *daemonBackend) Conflicts(pair string) ([]api.Conflict, error) {
 	ds, err := b.selected(pair)
 	if err != nil {
@@ -214,6 +217,7 @@ func (b *daemonBackend) Conflicts(pair string) ([]api.Conflict, error) {
 	}
 	var out []api.Conflict
 	for _, d := range ds {
+		seen := map[string]bool{} // copy paths already decided by a newer entry
 		var before int64
 		for page := 0; page < maxConflictPages; page++ {
 			es, next, err := b.hist.Query(history.Filter{Pair: d.pair.Name, Kind: history.KindConflict, Before: before, Limit: history.MaxLimit})
@@ -221,12 +225,25 @@ func (b *daemonBackend) Conflicts(pair string) ([]api.Conflict, error) {
 				return nil, err
 			}
 			for _, e := range es {
-				if e.Message == "" || !filepath.IsLocal(filepath.FromSlash(e.Message)) {
+				if e.Op == opResolved { // Path is the copy
+					seen[e.Path] = true
 					continue
 				}
-				if _, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Message))); err == nil {
-					out = append(out, api.Conflict{Pair: d.pair.Name, Path: e.Path, Copy: e.Message, Time: e.Time})
+				if e.Message == "" || seen[e.Message] || !filepath.IsLocal(filepath.FromSlash(e.Message)) {
+					continue
 				}
+				seen[e.Message] = true
+				cfi, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Message)))
+				if err != nil {
+					continue
+				}
+				c := api.Conflict{Pair: d.pair.Name, Path: e.Path, Copy: e.Message, Time: e.Time, CopySize: cfi.Size(), CopyMTime: timePtr(cfi.ModTime())}
+				if e.Path != "" && filepath.IsLocal(filepath.FromSlash(e.Path)) {
+					if ofi, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Path))); err == nil {
+						c.OriginalSize, c.OriginalMTime = ofi.Size(), timePtr(ofi.ModTime())
+					}
+				}
+				out = append(out, c)
 			}
 			if next == 0 {
 				break

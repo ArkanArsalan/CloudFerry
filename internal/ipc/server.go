@@ -32,6 +32,10 @@ type Backend interface {
 	History(f api.HistoryFilter) ([]api.HistoryEntry, int64, error)
 	// Conflicts lists the conflict copies of one pair (all pairs if "") that still exist.
 	Conflicts(pair string) ([]api.Conflict, error)
+	// ResolveConflict resolves one conflict copy (api.ResolveRequest). ctx bounds the wait for a running sync.
+	ResolveConflict(ctx context.Context, req api.ResolveRequest) error
+	// Config is the effective configuration, without secrets.
+	Config() api.Config
 	// Trash lists the trash of one pair (all pairs if "").
 	Trash(pair string) ([]api.TrashItem, error)
 	// RestoreTrash restores one trash item and returns the path it was restored to.
@@ -207,6 +211,30 @@ func newHandler(b Backend, started time.Time) http.Handler {
 			cs = []api.Conflict{}
 		}
 		writeJSON(w, http.StatusOK, cs)
+	})
+	mux.HandleFunc("POST /v1/conflicts/resolve", func(w http.ResponseWriter, r *http.Request) {
+		var req api.ResolveRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.Pair == "" || req.Path == "" || req.Copy == "" || req.Keep == "" {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"pair", "path", "copy", "keep"}`)
+			return
+		}
+		if err := b.ResolveConflict(r.Context(), req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, struct{}{})
+	})
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, r *http.Request) {
+		cfg := b.Config()
+		if cfg.Pairs == nil {
+			cfg.Pairs = []api.ConfigPair{}
+		}
+		for i := range cfg.Pairs {
+			if cfg.Pairs[i].Ignore == nil {
+				cfg.Pairs[i].Ignore = []string{}
+			}
+		}
+		writeJSON(w, http.StatusOK, cfg)
 	})
 	mux.HandleFunc("GET /v1/trash", func(w http.ResponseWriter, r *http.Request) {
 		items, err := b.Trash(r.URL.Query().Get("pair"))

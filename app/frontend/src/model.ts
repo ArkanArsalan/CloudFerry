@@ -1,7 +1,7 @@
 // Plain helpers: wording and the shapes of the event data (docs/API.md).
-import type { Pair } from "../bindings/github.com/bezon/cloudferry/api/models.js";
+import type { Conflict, Pair } from "../bindings/github.com/bezon/cloudferry/api/models.js";
 
-export type { Pair };
+export type { Conflict, Pair };
 
 export interface DaemonEvent {
   seq: number;
@@ -118,6 +118,7 @@ export function activityFromHistory(e: {
     case "transfer":
       return { ...base, kind: "transfer", text: `${OP_TEXT[e.op] ?? e.op} ${e.path}` };
     case "conflict":
+      if (e.op === "resolved") return { ...base, kind: "conflict", text: `Conflict resolved, ${e.message}: ${e.path}` };
       return { ...base, kind: "conflict", text: `Conflict in ${e.path}: both versions kept (${e.message})` };
     case "error":
       return { ...base, kind: "error", text: e.message || "Error" };
@@ -128,6 +129,10 @@ export function activityFromHistory(e: {
 export function percent(p?: Progress): number | null {
   if (!p || p.total_bytes <= 0) return null;
   return Math.min(100, Math.round((p.bytes / p.total_bytes) * 100));
+}
+
+export function formatTime(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleString() : "unknown";
 }
 
 export function formatBytes(n: number): string {

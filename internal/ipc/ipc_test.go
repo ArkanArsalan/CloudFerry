@@ -68,8 +68,10 @@ func (f *fakeBackend) Resume(n string) (api.Pair, error) { return f.set(n, false
 func (f *fakeBackend) History(api.HistoryFilter) ([]api.HistoryEntry, int64, error) {
 	return nil, 0, nil
 }
-func (f *fakeBackend) Conflicts(string) ([]api.Conflict, error) { return nil, nil }
-func (f *fakeBackend) Trash(string) ([]api.TrashItem, error)    { return nil, nil }
+func (f *fakeBackend) Conflicts(string) ([]api.Conflict, error)                  { return nil, nil }
+func (f *fakeBackend) ResolveConflict(context.Context, api.ResolveRequest) error { return nil }
+func (f *fakeBackend) Config() api.Config                                        { return api.Config{} }
+func (f *fakeBackend) Trash(string) ([]api.TrashItem, error)                     { return nil, nil }
 func (f *fakeBackend) RestoreTrash(string, string, string) (string, error) {
 	return "", api.ErrNotFound
 }

@@ -129,6 +129,10 @@ type Syncer struct {
 	journalErr string
 	// paused: no new sync starts; events are still journaled.
 	paused bool
+	// active: a sync is running. hold: a RunIdle callback is running and no
+	// sync may start. idleWake is closed (and replaced) when either changes.
+	active, hold bool
+	idleWake     chan struct{}
 
 	// State owned by the Run goroutine.
 	running   bool
@@ -160,10 +164,11 @@ func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Synce
 	}
 	s := &Syncer{
 		cfg: cfg, eng: eng, j: j, events: events,
-		change:  make(chan struct{}, 1),
-		syncNow: make(chan struct{}, 1),
-		done:    make(chan syncResult, 1),
-		st:      Status{Name: cfg.Name, State: StateIdle},
+		change:   make(chan struct{}, 1),
+		syncNow:  make(chan struct{}, 1),
+		done:     make(chan syncResult, 1),
+		st:       Status{Name: cfg.Name, State: StateIdle},
+		idleWake: make(chan struct{}),
 	}
 	s.paused = cfg.Paused
 	if !cfg.Linked {
@@ -179,6 +184,47 @@ func (s *Syncer) SyncNow() {
 	case s.syncNow <- struct{}{}:
 	default:
 	}
+}
+
+// RunIdle waits (bounded by ctx) until no sync is running, then runs f while
+// no sync can start: the same single-flight guard as a sync, so f never races
+// the engine (invariant I5). Afterwards it asks for a sync, unless the pair is
+// paused; f runs also for a paused pair. Only one RunIdle runs at a time; the
+// others wait. A SyncNow that arrives while f runs is absorbed by the single
+// sync requested at the end.
+func (s *Syncer) RunIdle(ctx context.Context, f func() error) error {
+	for {
+		s.mu.Lock()
+		if !s.active && !s.hold {
+			s.hold = true
+			s.mu.Unlock()
+			break
+		}
+		wake := s.idleWake
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wake:
+		}
+	}
+	defer func() {
+		s.mu.Lock()
+		s.hold = false
+		paused := s.paused
+		s.wakeLocked()
+		s.mu.Unlock()
+		if !paused {
+			s.SyncNow()
+		}
+	}()
+	return f()
+}
+
+// wakeLocked wakes the RunIdle callers that wait. s.mu must be held.
+func (s *Syncer) wakeLocked() {
+	close(s.idleWake)
+	s.idleWake = make(chan struct{})
 }
 
 // ConfirmDeletes records the user's confirmation of a delete-guard trip.
@@ -370,6 +416,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 			}
 			if s.running {
 				<-s.done // the engine honours ctx
+				s.endActive()
 			}
 			return nil
 		case <-s.change:
@@ -386,6 +433,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 			s.startSync(ctx, false)
 		case r := <-s.done:
 			s.running = false
+			s.endActive()
 			if ctx.Err() == nil {
 				s.handleResult(ctx, r)
 			}
@@ -396,6 +444,14 @@ func (s *Syncer) Run(ctx context.Context) error {
 	}
 }
 
+// endActive records that the sync has ended.
+func (s *Syncer) endActive() {
+	s.mu.Lock()
+	s.active = false
+	s.wakeLocked()
+	s.mu.Unlock()
+}
+
 // nextDue is when the timer should fire in the current state, if at all.
 // Syncing, auth-required, blocked and unlinked never have a timer.
 func (s *Syncer) nextDue() (time.Time, bool) {
@@ -403,9 +459,9 @@ func (s *Syncer) nextDue() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	s.mu.Lock()
-	state, paused := s.st.State, s.paused
+	state, paused, hold := s.st.State, s.paused, s.hold
 	s.mu.Unlock()
-	if paused {
+	if paused || hold { // after a hold, RunIdle asks for a sync
 		return time.Time{}, false
 	}
 	switch state {
@@ -456,11 +512,12 @@ func (s *Syncer) onChange() {
 // confirmation into ForceDeletes; the confirmation is cleared by any start.
 func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
 	s.mu.Lock()
-	paused := s.paused
-	s.mu.Unlock()
-	if paused {
+	if s.paused || s.hold {
+		s.mu.Unlock()
 		return
 	}
+	s.active = true // under the same lock RunIdle uses to take the hold
+	s.mu.Unlock()
 	m := s.j.Mark()
 	req := s.cfg.Request
 	req.OnProgress = s.throttledProgress(req.OnProgress)

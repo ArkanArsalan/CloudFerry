@@ -6,6 +6,12 @@ package bridge
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -45,11 +51,13 @@ type Service struct {
 	// Retry is how long to wait before reconnecting (default DefaultRetry).
 	Retry time.Duration
 	state atomic.Int32 // 0 unknown, 1 up, 2 down
+	// open hands a folder, file or https URL to the desktop (xdg-open).
+	open func(target string) error
 }
 
 // New returns a service that talks to the daemon socket.
 func New(socketPath string, em Emitter) *Service {
-	return &Service{client: &api.Client{SocketPath: socketPath}, em: em, Retry: DefaultRetry}
+	return &Service{client: &api.Client{SocketPath: socketPath}, em: em, Retry: DefaultRetry, open: xdgOpen}
 }
 
 // GetStatus returns the daemon and all pairs.
@@ -100,6 +108,71 @@ func (s *Service) History(f api.HistoryFilter) (HistoryResult, error) {
 		es = []api.HistoryEntry{}
 	}
 	return HistoryResult{Entries: es, NextBefore: next}, err
+}
+
+// GetConfig returns the effective configuration (read-only).
+func (s *Service) GetConfig() (api.Config, error) { return s.client.Config() }
+
+// GetConflicts lists the conflict copies that still exist (all pairs if pair is "").
+func (s *Service) GetConflicts(pair string) ([]api.Conflict, error) {
+	cs, err := s.client.Conflicts(pair)
+	if cs == nil {
+		cs = []api.Conflict{}
+	}
+	return cs, err
+}
+
+// ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
+func (s *Service) ResolveConflict(r api.ResolveRequest) error { return s.client.ResolveConflict(r) }
+
+// OpenFolder opens the pair's local folder in the file manager. The path comes
+// from the daemon and must be an existing directory.
+func (s *Service) OpenFolder(pair string) error {
+	p, err := s.client.Pair(pair)
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(p.Local) {
+		return fmt.Errorf("the folder %q is not an absolute path", p.Local)
+	}
+	if fi, err := os.Stat(p.Local); err != nil || !fi.IsDir() {
+		return fmt.Errorf("the folder %s does not exist", p.Local)
+	}
+	return s.open(p.Local)
+}
+
+// OpenInCloud opens the pair's web page of the cloud (https only).
+func (s *Service) OpenInCloud(pair string) error {
+	p, err := s.client.Pair(pair)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(p.WebURL, "https://") {
+		return errors.New("this folder has no web page to open")
+	}
+	return s.open(p.WebURL)
+}
+
+// OpenConfigFile opens the config file in the default editor.
+func (s *Service) OpenConfigFile() error {
+	cfg, err := s.client.Config()
+	if err != nil {
+		return err
+	}
+	if fi, err := os.Stat(cfg.ConfigPath); !filepath.IsAbs(cfg.ConfigPath) || err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("the config file %q cannot be opened", cfg.ConfigPath)
+	}
+	return s.open(cfg.ConfigPath)
+}
+
+// xdgOpen runs xdg-open without a shell and does not wait for it.
+func xdgOpen(target string) error {
+	cmd := exec.Command("xdg-open", target)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("cannot open it: %w", err)
+	}
+	go cmd.Wait()
+	return nil
 }
 
 // Follow follows the daemon's event stream until ctx ends: every event goes to

@@ -113,12 +113,61 @@ type HistoryPage struct {
 	NextBefore *int64         `json:"next_before"`
 }
 
-// Conflict is one conflict copy that still exists (GET /v1/conflicts).
+// Conflict is one conflict copy that still exists (GET /v1/conflicts). The
+// size and time fields describe the two files now; the times are null if the
+// original no longer exists.
 type Conflict struct {
-	Pair string    `json:"pair"`
-	Path string    `json:"path"`
-	Copy string    `json:"copy"`
-	Time time.Time `json:"time"`
+	Pair          string     `json:"pair"`
+	Path          string     `json:"path"`
+	Copy          string     `json:"copy"`
+	Time          time.Time  `json:"time"`
+	OriginalSize  int64      `json:"original_size"`
+	OriginalMTime *time.Time `json:"original_mtime"`
+	CopySize      int64      `json:"copy_size"`
+	CopyMTime     *time.Time `json:"copy_mtime"`
+}
+
+// Values of ResolveRequest.Keep.
+const (
+	KeepOriginal = "original"
+	KeepCopy     = "copy"
+	KeepBoth     = "both"
+)
+
+// ResolveRequest is the body of POST /v1/conflicts/resolve.
+type ResolveRequest struct {
+	Pair string `json:"pair"`
+	Path string `json:"path"`
+	Copy string `json:"copy"`
+	Keep string `json:"keep"`
+}
+
+// Config is the effective configuration (GET /v1/config). It holds no secrets.
+type Config struct {
+	ConfigPath string       `json:"config_path"`
+	Daemon     ConfigDaemon `json:"daemon"`
+	Pairs      []ConfigPair `json:"pairs"`
+}
+
+// ConfigDaemon is the daemon part of Config.
+type ConfigDaemon struct {
+	Notifications bool   `json:"notifications"`
+	RcloneMode    string `json:"rclone_mode"` // "own" (CloudFerry's own rclone config) or "advanced" (rclone's)
+}
+
+// ConfigPair is one pair of Config, with every default applied. Durations are
+// in seconds; TrashRetention is "forever" or like "30d".
+type ConfigPair struct {
+	Name             string   `json:"name"`
+	Local            string   `json:"local"`
+	Remote           string   `json:"remote"`
+	Provider         string   `json:"provider"`
+	Debounce         int      `json:"debounce"`
+	MaxWait          int      `json:"max_wait"`
+	PollInterval     int      `json:"poll_interval"`
+	MaxDeletePercent int      `json:"max_delete_percent"`
+	TrashRetention   string   `json:"trash_retention"`
+	Ignore           []string `json:"ignore"`
 }
 
 // TrashItem is one file in a pair's local trash (GET /v1/trash).

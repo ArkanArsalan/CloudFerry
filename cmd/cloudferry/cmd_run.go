@@ -267,7 +267,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if err := ipc.ServeListener(ctx, ln, &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair}); err != nil {
+		if err := ipc.ServeListener(ctx, ln, &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair, cfg: s.cfg, path: s.cfgPath}); err != nil {
 			log.Error("the API server stopped", "error", err.Error())
 		}
 	}()

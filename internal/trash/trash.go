@@ -245,6 +245,74 @@ func (t Trash) Restore(item Item, localRoot string) (restoredAs string, err erro
 	return dst, nil
 }
 
+// NewRun creates a new, empty run directory (same layout and id format as the
+// sync runs use) and returns its run id. The Root is created if missing.
+func (t Trash) NewRun() (runID string, err error) {
+	if exists, err := t.checkRoot(); err != nil {
+		return "", err
+	} else if !exists {
+		if err := os.MkdirAll(t.Root, 0o700); err != nil {
+			return "", err
+		}
+	}
+	stamp := time.Now().UTC().Format(runStamp)
+	for n := 1; n <= 10000; n++ {
+		id := fmt.Sprintf("%s-%d", stamp, n)
+		err := os.Mkdir(filepath.Join(t.Root, id), 0o700)
+		if err == nil {
+			return id, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return "", errors.New("trash: cannot create a unique run directory")
+}
+
+// Move puts the regular file src into run runID of this trash as rel (a slash
+// path), never overwriting. Across file systems it copies, syncs and only then
+// removes src. The file is never deleted without a copy in the trash.
+func (t Trash) Move(runID, rel, src string) error {
+	if _, err := t.checkRoot(); err != nil {
+		return err
+	}
+	rel, err := cleanRel(rel)
+	if err != nil {
+		return err
+	}
+	runDir, err := t.runDir(runID)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(runDir, filepath.FromSlash(rel))
+	if !inside(runDir, dst) {
+		return fmt.Errorf("trash: refusing path %q", rel)
+	}
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("trash: %s is not a regular file", src)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return fmt.Errorf("trash: %s already exists in the trash", rel)
+	}
+	if err := os.Rename(src, dst); err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return err
+		}
+		if err := copyFile(src, dst, fi); err != nil {
+			return err
+		}
+		return os.Remove(src)
+	}
+	return nil
+}
+
 // freeName returns p, or p with ".restored", ".restored-2", ... added before
 // the extension, whichever does not exist yet.
 func freeName(p string) (string, error) {
@@ -291,6 +359,9 @@ func copyFile(src, dst string, fi fs.FileInfo) (err error) {
 		}
 	}()
 	if _, err = io.Copy(out, in); err != nil {
+		return err
+	}
+	if err = out.Sync(); err != nil { // the original is removed next: make the copy durable first
 		return err
 	}
 	if err = out.Close(); err != nil {

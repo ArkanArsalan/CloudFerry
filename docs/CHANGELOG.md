@@ -27,3 +27,4 @@ One line per completed task, newest last.
 - 2026-11-14 B3: desktop notifications (gdbus), login-expiry warning, auth status, cloudferry login with a CloudFerry-owned rclone config (own-config mode; advanced mode unchanged); login spike notes.
 - 2026-11-14 M-B: quick QA over steps A+B: APPROVE; fixed login password exposure in argv (security review), pause clears a pending delete confirmation, history writes queued, stale-lock test race.
 - 2026-11-14 C1: desktop app preview (Wails v3, React): status cards, sync now, pause/resume, live activity, tray menu, hide to tray; public api package for clients.
+- 2026-11-14 C3a: conflict resolver (keep original / copy / both; discarded version to trash), read-only settings, open folder / open in iCloud / edit config in the app.
