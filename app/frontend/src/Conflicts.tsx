@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
 import { Conflict, formatBytes, formatTime } from "./model";
 
@@ -8,9 +8,12 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** One row per conflict, both versions side by side; every choice is confirmed first. */
 export default function Conflicts(props: {
-  conflicts: Conflict[]; now: number; reload: () => Promise<void>; setError: (m: string) => void;
+  conflicts: Conflict[]; highlight?: string; now: number; reload: () => Promise<void>; setError: (m: string) => void;
 }) {
-  const { conflicts, reload, setError } = props;
+  const { conflicts, highlight, reload, setError } = props;
+  useEffect(() => {
+    if (highlight) document.getElementById(`conflict-${highlight}`)?.scrollIntoView({ block: "center" });
+  }, [highlight, conflicts.length]);
   const [asking, setAsking] = useState<{ key: string; keep: Keep } | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -39,7 +42,7 @@ export default function Conflicts(props: {
         const key = `${c.pair}/${c.copy}`;
         const q = asking?.key === key ? asking.keep : null;
         return (
-          <article key={key} className="card conflict">
+          <article key={key} id={`conflict-${key}`} className={key === highlight ? "card conflict picked" : "card conflict"}>
             <div className="title">
               <h2>{c.path}</h2>
               <span className="muted">{c.pair}</span>

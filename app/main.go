@@ -49,8 +49,14 @@ func main() {
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		// A second launch brings the first window back instead of starting another app.
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               "io.github.arkanarsalan.cloudferry.app",
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
+			UniqueID: "io.github.arkanarsalan.cloudferry.app",
+			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+				show()
+				// d.Args is the second process's os.Args (program name first).
+				if l := parseLaunch(d.Args); l.View != "" {
+					em.Emit(EventNavigate, l)
+				}
+			},
 		},
 		Linux: application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
 	})
@@ -60,7 +66,7 @@ func main() {
 		Title:  "CloudFerry",
 		Width:  760,
 		Height: 720,
-		URL:    "/",
+		URL:    startURL(parseLaunch(os.Args)),
 	})
 	// Closing the window hides it; the tray menu (or a second launch) brings it
 	// back and "Quit" really quits.

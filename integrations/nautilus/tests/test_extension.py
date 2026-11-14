@@ -302,6 +302,22 @@ class TestMenu(Base):
         self.core.app_path = None
         self.assertNotIn("Show conflict versions", self.labels(["/s/a.txt"]))
 
+    def test_conflict_action_starts_app_on_conflicts_view_with_path(self):
+        launched = []
+        orig = cn.subprocess.Popen
+        cn.subprocess.Popen = lambda argv, **kw: launched.append(argv)
+        try:
+            self.core.app_path = "/bin/cloudferry-app"
+            self.core._act("conflicts", "p", "/s/a.txt")
+            self.core._act("conflicts", "p", "relative/a.txt")  # not absolute: no --path
+            self.core._act("conflicts", "p")
+        finally:
+            cn.subprocess.Popen = orig
+        self.assertEqual(launched, [
+            ["/bin/cloudferry-app", "--view", "conflicts", "--path", "/s/a.txt"],
+            ["/bin/cloudferry-app", "--view", "conflicts"],
+            ["/bin/cloudferry-app", "--view", "conflicts"]])
+
     def test_menu_from_cache_with_stalled_daemon_and_action_off_thread(self):
         self.assertTrue(wait_for(lambda: "p" in self.core.pairs))  # loaded from /v1/status
         self._seed("/s/a", "synced")

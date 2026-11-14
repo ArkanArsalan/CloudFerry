@@ -21,7 +21,12 @@ export default function App() {
   const [activity, setActivity] = useState<Activity[]>([]);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
-  const [view, setView] = useState<"status" | "conflicts" | "settings">("status");
+  // The command line (`--view conflicts --path /abs/file`) arrives in the URL query at first start
+  // and as a "cloudferry:navigate" event when the app is already running.
+  const startQuery = useRef(new URLSearchParams(window.location.search));
+  const [view, setView] = useState<"status" | "conflicts" | "settings">(
+    startQuery.current.get("view") === "conflicts" ? "conflicts" : "status");
+  const [focusPath, setFocusPath] = useState(startQuery.current.get("path") ?? "");
   const [foldersOf, setFoldersOf] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [now, setNow] = useState(Date.now());
@@ -57,6 +62,13 @@ export default function App() {
       if (isUp) refresh();
       else setProgress({});
     });
+    const offNav = Events.On("cloudferry:navigate", (ev: any) => {
+      if (ev.data?.view !== "conflicts") return;
+      setError("");
+      setView("conflicts");
+      setFocusPath(ev.data.path ?? "");
+      refresh();
+    });
     const offEvent = Events.On("cloudferry:event", (ev: any) => {
       const e = ev.data as DaemonEvent;
       if (e.kind === "state") {
@@ -83,6 +95,7 @@ export default function App() {
     const tick = setInterval(() => setNow(Date.now()), 15000);
     return () => {
       offDaemon();
+      offNav();
       offEvent();
       clearInterval(tick);
     };
@@ -121,6 +134,12 @@ export default function App() {
     }
   }, []);
 
+  // The conflict whose original or copy is the file the file manager pointed at, if any.
+  const match = focusPath === "" ? undefined : conflicts.find((c) => {
+    const local = pairs.find((p) => p.name === c.pair)?.local.replace(/\/+$/, "");
+    return local !== undefined && [c.path, c.copy].some((r) => `${local}/${r}` === focusPath);
+  });
+  const highlight = match ? `${match.pair}/${match.copy}` : "";
   const state = overall(up, pairs);
   return (
     <main>
@@ -156,7 +175,7 @@ export default function App() {
       )}
 
       {up === true && view === "conflicts" && (
-        <Conflicts conflicts={conflicts} now={now} reload={reloadConflicts} setError={setError} />
+        <Conflicts conflicts={conflicts} highlight={highlight} now={now} reload={reloadConflicts} setError={setError} />
       )}
       {up === true && view === "settings" && <Settings setError={setError} />}
 

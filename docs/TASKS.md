@@ -105,7 +105,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.2.12 | T-0.5.9 | Way back to whole mode: FT-3. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
 | M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | — | Resolved in FS-2 (JSON `object` field). |
-| M-0.4 QA | later | Optional app `--view conflicts` flag for the Nautilus item (needs Wails second-instance hand-off). (Cache cap, try/except fixed in CO-1; Wrap seeding is correct as is.) |
+| M-0.4 QA | — | Resolved (CO-1, APP-2). |
 | T-0.2.8 | — | Resolved in FX-1. Left: a look-alike name clash that exists before the daemon starts is found only when that folder next changes. |
 
 ## v0.2 Foundation

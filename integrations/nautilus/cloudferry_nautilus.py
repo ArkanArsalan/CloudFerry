@@ -342,12 +342,12 @@ class Core:
             items.append(("conflicts", "Show conflict versions"))
         return pair, items
 
-    def perform(self, action, pair_name, web_url=None):
+    def perform(self, action, pair_name, web_url=None, path=None):
         """Run a menu action. Returns at once; errors are logged, never raised."""
         if action == "open":
             self._guard(self._open, web_url)  # no HTTP; launching is quick and wants the main thread
             return
-        t = threading.Thread(target=self._guard, args=(self._act, action, pair_name),
+        t = threading.Thread(target=self._guard, args=(self._act, action, pair_name, path),
                              daemon=True, name="cloudferry-action")
         t.start()
         self.threads.append(t)
@@ -367,14 +367,17 @@ class Core:
             raise RuntimeError("no way to open addresses")
         self.open_uri(url)
 
-    def _act(self, action, pair_name):
+    def _act(self, action, pair_name, path=None):
         if action in ("sync", "pause", "resume"):
             name = urllib.parse.quote(pair_name, safe="")
             self._request("/v1/pairs/%s/%s" % (name, action), method="POST")
         elif action == "conflicts":
             if not self.app_path:
                 raise RuntimeError("the desktop app is not installed")
-            subprocess.Popen([self.app_path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            argv = [self.app_path, "--view", "conflicts"]
+            if path and os.path.isabs(path):
+                argv += ["--path", path]
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         else:
             raise ValueError("unknown action %r" % action)
@@ -462,15 +465,16 @@ class CloudFerryExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.Colum
             top.set_submenu(sub)
             for action, label in items:
                 it = Nautilus.MenuItem(name="CloudFerry::" + action, label=label)
-                it.connect("activate", self._activate, action, pair.get("name", ""), pair.get("web_url"))
+                it.connect("activate", self._activate, action, pair.get("name", ""), pair.get("web_url"),
+                           paths[0] if len(paths) == 1 and not background else None)
                 sub.append_item(it)
             return [top]
         except Exception as e:  # a menu problem must never reach Nautilus
             log.warning("cloudferry menu failed: %s", e)
             return []
 
-    def _activate(self, _item, action, pair_name, web_url):
-        self.core.perform(action, pair_name, web_url)
+    def _activate(self, _item, action, pair_name, web_url, path=None):
+        self.core.perform(action, pair_name, web_url, path)
 
     def get_file_items(self, files):
         try:
