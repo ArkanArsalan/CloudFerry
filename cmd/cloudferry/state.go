@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/syncer"
 )
 
@@ -109,6 +108,5 @@ func writeState(path string, st pairState) error {
 // guardBlocked reports whether the state says the pair is blocked by the
 // delete guard: the only situation in which a forced sync may be confirmed.
 func guardBlocked(st pairState) bool {
-	return st.Status != nil && st.Status.State == syncer.StateBlocked &&
-		st.Status.Outcome == engine.DeleteGuard.String()
+	return st.Status != nil && st.Status.GuardStopped()
 }

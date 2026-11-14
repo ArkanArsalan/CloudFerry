@@ -68,6 +68,11 @@ const (
 	StateOffline      State = "offline"
 	StateAuthRequired State = "auth-required"
 	StateBlocked      State = "blocked"
+	// StateAttention is shown while the pair is otherwise idle but one or
+	// more folders (folder mode) are stopped by the delete guard or a missing
+	// folder and wait for the user. The other folders keep syncing; Status
+	// has the list and the reason reads "folder X needs you: ...".
+	StateAttention State = "attention"
 	// StateError is shown while the change journal cannot be written. It is
 	// sticky: only a restart clears it. Syncing continues underneath.
 	StateError State = "error"
@@ -92,7 +97,8 @@ type Status struct {
 	Pending                          int
 	Conflicts                        []string
 	Skipped                          []string
-	WouldDelete                      []string // files a delete-guard abort would have deleted
+	WouldDelete                      []string             // files a delete-guard abort would have deleted
+	Blocked                          []engine.BlockedUnit // folders waiting for the user (StateAttention)
 	Failures                         int
 }
 
@@ -129,6 +135,11 @@ type Syncer struct {
 	// confirm: a valid ConfirmDeletes is pending for the next SyncNow run.
 	guardTripped bool
 	confirm      bool
+	// blocked: folders the last run left waiting for the user (outcome
+	// PartlyBlocked), with the text for Status.Reason. Empty after any other
+	// result. guardTripped is also true when one of them is a guard stop.
+	blocked   []engine.BlockedUnit
+	attention string
 	// journalErr is non-empty once an Append failed (other than for a path
 	// encoding); Status then reports StateError with this text.
 	journalErr string
@@ -293,14 +304,30 @@ func (s *Syncer) wakeLocked() {
 	s.idleWake = make(chan struct{})
 }
 
+// confirmableLocked: the pair is blocked by a DeleteGuard outcome, or (folder
+// mode) idle/pending with at least one folder stopped by the guard. s.mu held.
+func (s *Syncer) confirmableLocked() bool {
+	if !s.guardTripped {
+		return false
+	}
+	switch s.st.State {
+	case StateBlocked:
+		return true
+	case StateIdle, StatePending:
+		return len(s.blocked) > 0
+	}
+	return false
+}
+
 // ConfirmDeletes records the user's confirmation of a delete-guard trip.
-// It takes effect only while the pair is blocked by a DeleteGuard outcome;
+// It takes effect only while the pair is blocked by a DeleteGuard outcome
+// (or has a folder the guard stopped, see confirmableLocked);
 // otherwise (stale click, mid-sync, backoff...) it is ignored and records
 // nothing. A valid confirmation makes the next SyncNow-started run, and only
 // that one, use ForceDeletes (invariant I4). Automatic runs never do.
 func (s *Syncer) ConfirmDeletes() {
 	s.mu.Lock()
-	if s.st.State == StateBlocked && s.guardTripped {
+	if s.confirmableLocked() {
 		s.confirm = true
 	}
 	s.mu.Unlock()
@@ -346,7 +373,10 @@ func (s *Syncer) copyLocked() Status {
 		st.State, st.Reason = StateError, s.journalErr
 	} else if s.paused {
 		st.State = StatePaused
+	} else if st.State == StateIdle && len(s.blocked) > 0 {
+		st.State, st.Reason = StateAttention, s.attention
 	}
+	st.Blocked = append([]engine.BlockedUnit(nil), s.blocked...)
 	st.Conflicts = append([]string(nil), s.st.Conflicts...)
 	st.Skipped = append([]string(nil), s.st.Skipped...)
 	st.WouldDelete = append([]string(nil), s.st.WouldDelete...)
@@ -665,7 +695,8 @@ func (s *Syncer) startSyncMode(ctx context.Context, userStarted, targeted bool) 
 	req.Only = nil // only a targeted start below may set it
 	req.OnProgress = s.throttledProgress(req.OnProgress)
 	s.mu.Lock()
-	req.ForceDeletes = userStarted && s.confirm && s.st.State == StateBlocked && s.guardTripped
+	req.ForceDeletes = userStarted && s.confirm && s.confirmableLocked()
+	req.UserStarted = userStarted // a user run retries stopped folders; see engine.Request
 	s.confirm = false
 	s.mu.Unlock()
 	if targeted && !userStarted && !req.ForceDeletes {
@@ -689,14 +720,18 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	s.followUp = false
 	s.mu.Lock()
 	s.confirm = false
-	s.guardTripped = r.err == nil && r.res.Outcome == engine.DeleteGuard
+	s.guardTripped = r.err == nil && (r.res.Outcome == engine.DeleteGuard || guardUnit(r.res))
+	s.blocked, s.attention = nil, ""
+	if r.err == nil && r.res.Outcome == engine.PartlyBlocked {
+		s.blocked, s.attention = append([]engine.BlockedUnit(nil), r.res.Blocked...), r.res.Message
+	}
 	s.mu.Unlock()
 	outcome := "error"
 	if r.err == nil {
 		outcome = r.res.Outcome.String()
 	}
 	var wouldDelete []string
-	if r.err == nil && r.res.Outcome == engine.DeleteGuard {
+	if r.err == nil && (r.res.Outcome == engine.DeleteGuard || r.res.Outcome == engine.PartlyBlocked) {
 		wouldDelete = append(wouldDelete, r.res.WouldDelete...)
 	}
 	s.update(func(st *Status) { st.LastAttempt, st.Outcome, st.WouldDelete = now, outcome, wouldDelete })
@@ -720,7 +755,15 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	default:
 		switch r.res.Outcome {
 		case engine.OK:
-			s.succeeded(r)
+			s.succeeded(r, true)
+		case engine.PartlyBlocked:
+			// I6: the run skipped or was stopped at some folders, and the
+			// journal cannot say which entries belong to them, so NOTHING is
+			// acknowledged. The entries stay pending until a run that ends
+			// OK (every folder synced) acks up to its own mark. Pending is
+			// only a count and a "pending" emblem: it starts no run, so it
+			// cannot loop.
+			s.succeeded(r, false)
 		case engine.Retryable, engine.LockHeld, engine.Fatal, engine.KeyUnavailable:
 			// Fatal is an unrecognised rclone failure (D-034): retry with
 			// backoff and show rclone's text; the guards stay in force.
@@ -771,10 +814,27 @@ func (s *Syncer) tryRepair(ctx context.Context) bool {
 	return true
 }
 
-// succeeded acknowledges exactly the entries that preceded this run's mark.
-func (s *Syncer) succeeded(r syncResult) {
+// guardUnit reports whether a PartlyBlocked result holds a unit the delete guard stopped.
+func guardUnit(res engine.Result) bool {
+	if res.Outcome != engine.PartlyBlocked {
+		return false
+	}
+	for _, b := range res.Blocked {
+		if b.Outcome == engine.DeleteGuard {
+			return true
+		}
+	}
+	return false
+}
+
+// succeeded records a completed run. With ack it acknowledges exactly the
+// entries that preceded this run's mark; without (PartlyBlocked) none.
+func (s *Syncer) succeeded(r syncResult, ack bool) {
 	now := time.Now()
-	ackErr := s.j.Ack(r.mark)
+	var ackErr error
+	if ack {
+		ackErr = s.j.Ack(r.mark)
+	}
 	s.repairs = 0
 	s.update(func(st *Status) {
 		st.Failures = 0
@@ -824,12 +884,36 @@ func (s *Syncer) backoff(state State, reason string) {
 // false (invariant I4). It reports whether the pair was blocked by the guard.
 func (s *Syncer) Unblock() bool {
 	s.mu.Lock()
-	if s.st.State != StateBlocked || !s.guardTripped {
+	if !s.confirmableLocked() {
 		s.mu.Unlock()
 		return false
 	}
+	partly := s.st.State != StateBlocked
 	s.guardTripped, s.confirm = false, false
+	if partly {
+		// Folder mode: the pair itself was never blocked; only forget the list.
+		s.blocked, s.attention = nil, ""
+		s.mu.Unlock()
+		s.update(func(*Status) {})
+		return true
+	}
 	s.mu.Unlock()
 	s.update(func(st *Status) { st.State, st.Reason, st.Outcome, st.WouldDelete = StateIdle, "", "", nil })
 	return true
+}
+
+// GuardStopped reports whether the status says the delete guard stopped the
+// pair, or (folder mode, StateAttention) at least one folder.
+func (st Status) GuardStopped() bool {
+	switch st.State {
+	case StateBlocked:
+		return st.Outcome == engine.DeleteGuard.String()
+	case StateAttention:
+		for _, b := range st.Blocked {
+			if b.Outcome == engine.DeleteGuard {
+				return true
+			}
+		}
+	}
+	return false
 }

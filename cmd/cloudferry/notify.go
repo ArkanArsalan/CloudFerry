@@ -99,6 +99,8 @@ func (r *notifyRules) onStatus(pair string, st syncer.Status) {
 		}
 	case syncer.StateAuthRequired:
 		kind = "auth"
+	case syncer.StateAttention:
+		kind = "folder"
 	}
 
 	r.mu.Lock()
@@ -137,6 +139,9 @@ func (r *notifyRules) onStatus(pair string, st syncer.Status) {
 			}
 			r.send(pair, kind, notifyInterval, "CloudFerry: sign in again", body,
 				platform.UrgencyCritical)
+		case "folder":
+			r.send(pair, kind, notifyInterval, "CloudFerry: a folder of "+pair+" needs you",
+				clip(st.Reason, 200)+" The other folders keep syncing; nothing was deleted.", platform.UrgencyNormal)
 		default:
 			r.send(pair, kind, notifyInterval, "CloudFerry: "+pair+" is blocked",
 				fmt.Sprintf("Pair %s stopped syncing: %s", pair, clip(st.Reason, 200)),

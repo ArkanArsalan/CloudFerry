@@ -346,6 +346,8 @@ func describeOutcome(o engine.Outcome, pair string, maxDelete int) string {
 		return rclonecmd.KeyUnavailableMessage
 	case engine.DeleteGuard:
 		return fmt.Sprintf("blocked: this sync would delete more than %d%% of the files. Nothing was deleted. If the deletions are intended, run \"cloudferry sync --confirm-deletes %s\"", maxDelete, pair)
+	case engine.PartlyBlocked:
+		return "some folders need you (stopped by the delete guard or missing); the other folders were synced. Nothing was deleted there"
 	case engine.LockHeld:
 		return "rclone's own lock is held (another sync is running, or an earlier one crashed); it can be tried again later"
 	case engine.AccessCheckFailed:
