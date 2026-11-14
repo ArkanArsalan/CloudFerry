@@ -22,6 +22,10 @@ type Engine struct {
 	HomeCheck func(pairWorkDir, name string) (string, error)
 	// Lister, if set, lets a full run switch on new one-sided folders (D-046 (c)).
 	Lister DirLister
+	// HomeDir is the user's home folder. autoNew leaves a new one-sided folder
+	// alone when a visible top-level folder of that name exists there, so the
+	// user can still switch it on as a home folder.
+	HomeDir string
 }
 
 var _ engine.Engine = (*Engine)(nil)
@@ -44,6 +48,9 @@ func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
 		if f.State != "new" || (f.Where != "local" && f.Where != "cloud") || ctx.Err() != nil {
 			continue
 		}
+		if e.homeHas(f.Name) {
+			continue
+		}
 		pv, err := m.SwitchOnPreview(ctx, pr, f.Name)
 		if err != nil || len(pv.Differ) > 0 ||
 			(f.Where == "local" && len(pv.OnlyRemote) > 0) || (f.Where == "cloud" && len(pv.OnlyLocal) > 0) {
@@ -54,6 +61,15 @@ func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
 	if ns, err := (Store{req.WorkDir}).Load(); err == nil {
 		*st = ns
 	}
+}
+
+// homeHas reports whether HomeDir holds a visible folder (not a symlink) called name.
+func (e *Engine) homeHas(name string) bool {
+	if e.HomeDir == "" || strings.HasPrefix(name, ".") {
+		return false
+	}
+	fi, err := os.Lstat(filepath.Join(e.HomeDir, name))
+	return err == nil && fi.IsDir()
 }
 
 func (e *Engine) RepairSupported(ctx context.Context) bool    { return e.inner.RepairSupported(ctx) }

@@ -37,6 +37,7 @@ EVENT_READ_TIMEOUT = 40.0  # the daemon sends a heartbeat every 15 s
 BACKOFF_MIN, BACKOFF_MAX = 1.0, 30.0
 MAX_INFOS = 4096  # bounded memory of FileInfo objects
 MAX_INFOS_PER_PATH = 4
+HOMES_INTERVAL = 5.0  # seconds between reloads of the home folder lists
 MAX_CACHE = 50000  # bounded memory of states; the oldest entries are dropped
 
 # state -> (emblem name or None, column text)
@@ -129,8 +130,11 @@ class Core:
     """Cache, miss queue and the two background threads. No Nautilus types here
     except the FileInfo objects handed in."""
 
-    def __init__(self, sock_path, idle_add, app_path=None, open_uri=None):
+    def __init__(self, sock_path, idle_add, app_path=None, open_uri=None, home=None):
         self.sock_path = sock_path
+        self.home = home or os.path.expanduser("~")
+        self.homes = {}  # pair name -> [absolute paths of its switched-on home folders]
+        self.homes_dirty = threading.Event()  # set: reload the home folders in the background
         self.idle_add = idle_add
         self.app_path = app_path  # desktop app for "Show conflict versions", or None
         self.open_uri = open_uri  # callable(url), used on the main thread
@@ -167,7 +171,7 @@ class Core:
 
     # ---- background threads ----
     def start(self):
-        for fn in (self._batch_loop, self._events_loop):
+        for fn in (self._batch_loop, self._events_loop, self._homes_loop):
             t = threading.Thread(target=fn, daemon=True, name="cloudferry-" + fn.__name__)
             t.start()
             self.threads.append(t)
@@ -253,6 +257,7 @@ class Core:
             if not up:
                 self.cache.clear()
                 self.pairs = {}
+                self.homes = {}
                 self.pending.clear()
         self._invalidate_all()  # down: drops emblems; up: asks everything again
 
@@ -284,8 +289,36 @@ class Core:
                 for e in self.cache.values():
                     e[1] = False
             self._invalidate_all()
+        if kind == "state":
+            self.homes_dirty.set()  # a home folder may have been switched on or off
 
     connected_at = 0.0
+
+    def _homes_loop(self):
+        """Keeps self.homes current. At most one reload per HOMES_INTERVAL; a
+        failed call keeps the old list. Runs off the main thread."""
+        while not self.stop_flag.is_set():
+            if not self.homes_dirty.wait(1.0):
+                continue
+            self.homes_dirty.clear()
+            if self.connected:
+                self._load_homes()
+            self.stop_flag.wait(HOMES_INTERVAL)
+
+    def _load_homes(self):
+        with self.lock:
+            names = [n for n, p in self.pairs.items() if p.get("linked")]
+        for name in names:
+            try:
+                l = self._request("/v1/pairs/%s/home-folders" % urllib.parse.quote(name, safe=""))
+            except (OSError, ValueError, http.client.HTTPException):
+                continue
+            folders = l.get("folders") if isinstance(l, dict) else None
+            paths = [os.path.join(self.home, f["name"]) for f in folders or []
+                     if isinstance(f, dict) and f.get("state") == "on" and isinstance(f.get("name"), str)
+                     and f["name"] and "/" not in f["name"] and not f["name"].startswith(".")]
+            with self.lock:
+                self.homes[name] = paths
 
     def _load_pairs(self):
         try:
@@ -302,13 +335,15 @@ class Core:
     def _pair_of(self, path):
         best = None
         for p in self.pairs.values():
+            roots = list(self.homes.get(p.get("name"), []))  # switched-on home folders
             local = p.get("local")
-            if not isinstance(local, str) or not local:
-                continue
-            local = local.rstrip("/") or "/"
-            inside = path == local or path.startswith(local.rstrip("/") + "/")
-            if inside and (best is None or len(local) > len(best[0])):
-                best = (local, p)
+            if isinstance(local, str) and local:
+                roots.append(local)
+            for root in roots:
+                root = root.rstrip("/") or "/"
+                inside = path == root or path.startswith(root.rstrip("/") + "/")
+                if inside and (best is None or len(root) > len(best[0])):
+                    best = (root, p)
         return best[1] if best else None
 
     def plan(self, paths, background=False):
@@ -399,6 +434,7 @@ class Core:
                 self.connected_at = time.monotonic()
                 self._set_connected(True)
                 self._load_pairs()
+                self.homes_dirty.set()
                 backoff = BACKOFF_MIN
                 while not self.stop_flag.is_set():
                     line = resp.readline()

@@ -34,9 +34,10 @@ func trips(deletes, entries, pct int) bool { return 100*deletes > pct*entries }
 
 func TestEffectiveMaxDelete(t *testing.T) {
 	cases := []struct{ entries, configured, want int }{
-		{5, 25, 80},   // 2 deletes of 5 pass; the floor needs 4/5 = 80 %
+		{5, 25, 60},   // 4 files + marker: 3 deletes pass (k=3), all 4 trip
 		{10, 25, 40},  // 4 of 10 = 40 % passes
-		{3, 25, 99},   // capped
+		{3, 25, 34},   // 2 files + marker: k=1
+		{2, 25, 25},   // k<1: configured
 		{400, 25, 25}, // large folder keeps the configured percent
 		{10, 60, 60},  // never lowered
 	}
@@ -45,14 +46,14 @@ func TestEffectiveMaxDelete(t *testing.T) {
 			t.Errorf("entries=%d configured=%d: got %d want %d", c.entries, c.configured, got, c.want)
 		}
 	}
-	if trips(2, 5, effectiveMaxDelete(listingDir(t, 5), 25)) {
-		t.Error("2 deletes of 5 files must pass")
+	if p := effectiveMaxDelete(listingDir(t, 5), 25); trips(3, 5, p) || !trips(4, 5, p) {
+		t.Error("4 files + marker: 3 deletes pass, deleting all 4 trips")
 	}
 	if !trips(5, 10, effectiveMaxDelete(listingDir(t, 10), 25)) {
 		t.Error("5 deletes of 10 files must trip")
 	}
-	if !trips(3, 3, effectiveMaxDelete(listingDir(t, 3), 25)) {
-		t.Error("all files of a 3-file folder must trip")
+	if p := effectiveMaxDelete(listingDir(t, 3), 25); trips(1, 3, p) || !trips(2, 3, p) {
+		t.Error("2 files + marker: 1 delete passes, both trip")
 	}
 	if p := effectiveMaxDelete(listingDir(t, 400), 25); !trips(101, 400, p) || trips(100, 400, p) {
 		t.Error("large folder: 25 % applies")

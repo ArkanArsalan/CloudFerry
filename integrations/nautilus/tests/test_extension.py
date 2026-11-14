@@ -91,6 +91,7 @@ class FakeDaemon:
 
     def __init__(self, path):
         self.path, self.status, self.stall = path, {}, False
+        self.homes = {}  # pair -> home-folders answer
         self.pairs, self.posts = [], []  # pairs for /v1/status; (method, target) of POSTs
         self.events = []  # connected event streams (sockets)
         self.srv = socket.socket(socket.AF_UNIX)
@@ -128,6 +129,12 @@ class FakeDaemon:
         if data.startswith(b"POST"):
             self.posts.append((threading.current_thread().name, u.path))
             c.sendall(b"HTTP/1.1 202 Accepted\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            c.close()
+            return
+        if u.path.startswith("/v1/pairs/") and u.path.endswith("/home-folders"):
+            body = json.dumps(self.homes.get(u.path.split("/")[3], {"folders": []})).encode()
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n"
+                      b"Connection: close\r\n\r\n" % len(body) + body)
             c.close()
             return
         if u.path == "/v1/status":
@@ -260,6 +267,7 @@ PAIR = {"name": "p", "local": "/s", "linked": True, "paused": False,
 
 class TestMenu(Base):
     def setUp(self):
+        cn.HOMES_INTERVAL = 0.05
         self.daemon_pairs = [dict(PAIR)]
         super().setUp()
 
@@ -289,6 +297,19 @@ class TestMenu(Base):
         self.core.pairs["p"]["web_url"] = "http://x/"
         self.assertNotIn("Open in iCloud", self.labels(["/s/a"]))  # https only
         self.assertEqual(self.ext._menu(["/elsewhere/a"], False), [])
+
+    def test_menu_inside_switched_on_home_folders(self):
+        self._with_pairs()
+        self.core.home = "/h"
+        self.daemon.homes["p"] = {"folders": [{"name": "Docs", "state": "on"}, {"name": "Pics", "state": "off"},
+                                              {"name": "../x", "state": "on"}]}
+        self.core.homes_dirty.set()
+        self.assertTrue(wait_for(lambda: self.core.homes.get("p") == ["/h/Docs"]))
+        self._seed("/h/Docs/a.txt", "synced")
+        self.assertEqual(self.labels(["/h/Docs/a.txt"]), ["Sync now", "Open in iCloud"])
+        self.assertEqual(self.labels(["/h/Docs"], True)[-1], "Pause syncing")
+        self.assertEqual(self.labels(["/h/Pics/a.txt"]), [])  # switched off
+        self.assertEqual(self.labels(["/h/Docsx/a"]), [])
 
     def test_conflict_item_needs_state_or_copy_and_app(self):
         self._with_pairs()

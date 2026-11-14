@@ -405,7 +405,7 @@ func authHelp(p config.Pair) string {
 func (a *app) eng() engine.Engine {
 	a.semOnce.Do(func() { a.syncSem = make(chan struct{}, maxConcurrentSyncs) })
 	u := units.New(a.runner)
-	u.HomeCheck, u.Lister = a.checkHome, a.runner
+	u.HomeCheck, u.Lister, u.HomeDir = a.checkHome, a.runner, a.env.Dirs.Home
 	return gatedEngine{u, a.syncSem}
 }
 
