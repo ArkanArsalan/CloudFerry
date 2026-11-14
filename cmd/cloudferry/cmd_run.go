@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -166,6 +167,9 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
 		Linked: st.Linked, Paused: st.Paused, OnChange: sw.onChange,
+		OnPanic: func(where string, v any, stack []byte) {
+			log.Error("internal error: a panic was recovered; the other folders keep running", "pair", p.Name, "where", where, "panic", fmt.Sprint(v), "stack", string(stack))
+		},
 	}
 	ft := newTracker(p, local, pp, sink)
 	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw, ft: ft}
@@ -318,7 +322,8 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			if err := d.w.Run(ctx); err != nil && ctx.Err() == nil {
+			err := runRecovered(func() error { return d.w.Run(ctx) }, log, d.pair.Name, "watcher")
+			if err != nil && ctx.Err() == nil {
 				msg := fmt.Sprintf(gone, d.pair.Local, d.pair.Name)
 				log.Error(msg, "error", err.Error())
 				d.sw.mu.Lock()
@@ -332,7 +337,11 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				}
 			}
 		}()
-		go func() { defer wg.Done(); _ = d.s.Run(ctx) }()
+		go func() {
+			defer wg.Done()
+			// The syncer records its own panics; this is the last line of defence.
+			_ = runRecovered(func() error { return d.s.Run(ctx) }, log, d.pair.Name, "syncer")
+		}()
 	}
 	be.onb = &onboarder{a: a, log: log, repair: repair, sink: sink, rules: rules, ctx: ctx,
 		launch: func(d *pairDaemon) { watchersLeft.Add(1); launch(d) }}
@@ -395,6 +404,18 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	return 0
+}
+
+// runRecovered runs f; a panic is logged with its stack and returned as an
+// error, so one pair's goroutine can never end the daemon.
+func runRecovered(f func() error, log *slog.Logger, pair, what string) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Error("internal error: a panic was recovered", "pair", pair, "where", what, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			err = fmt.Errorf("internal error in the %s: %v", what, v)
+		}
+	}()
+	return f()
 }
 
 // pruneHistory removes history older than the retention time now and then

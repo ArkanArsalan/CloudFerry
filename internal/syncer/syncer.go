@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -53,6 +54,9 @@ type Config struct {
 	// Repair restores rclone's listings after a NeedsRepair outcome (D-026).
 	// nil means no automatic repair: such a pair is blocked at once.
 	Repair func(ctx context.Context) error
+	// OnPanic is optional: it gets a panic recovered inside this syncer (the
+	// engine call, the state machine or the journal intake) and its stack, to log.
+	OnPanic func(where string, v any, stack []byte)
 }
 
 // State is the pair state.
@@ -143,6 +147,9 @@ type Syncer struct {
 	// journalErr is non-empty once an Append failed (other than for a path
 	// encoding); Status then reports StateError with this text.
 	journalErr string
+	// crashed is non-empty once the state machine or the intake panicked: the
+	// pair then stays stopped, in StateError, with this text.
+	crashed string
 	// paused: no new sync starts; events are still journaled.
 	paused bool
 	// active: a sync is running. hold: a RunIdle callback is running and no
@@ -369,7 +376,9 @@ func (s *Syncer) Status() Status {
 func (s *Syncer) copyLocked() Status {
 	st := s.st
 	st.Paused = s.paused
-	if s.journalErr != "" {
+	if s.crashed != "" {
+		st.State, st.Reason = StateError, s.crashed
+	} else if s.journalErr != "" {
 		st.State, st.Reason = StateError, s.journalErr
 	} else if s.paused {
 		st.State = StatePaused
@@ -457,6 +466,11 @@ func (s *Syncer) setState(state State, reason string) {
 // intake journals every watcher event. Each Append waits for an fsync, so it
 // runs apart from the state machine.
 func (s *Syncer) intake(ctx context.Context) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.crash("journal intake", v, debug.Stack())
+		}
+	}()
 	for {
 		var ev watcher.Event
 		select {
@@ -492,6 +506,12 @@ func (s *Syncer) Run(ctx context.Context) error {
 	wg.Add(1)
 	go func() { defer wg.Done(); s.intake(ctx) }()
 	defer wg.Wait()
+	defer func() {
+		// A panic stops this pair only; it stays in StateError until restart.
+		if v := recover(); v != nil {
+			s.crash("state machine", v, debug.Stack())
+		}
+	}()
 
 	if s.cfg.Linked {
 		s.startSync(ctx, false) // FR-6a
@@ -552,6 +572,23 @@ func (s *Syncer) Run(ctx context.Context) error {
 			timer.Stop()
 		}
 	}
+}
+
+// crash records a recovered panic: the pair shows an error and stays stopped.
+func (s *Syncer) crash(where string, v any, stack []byte) {
+	s.mu.Lock()
+	if s.crashed == "" {
+		s.crashed = fmt.Sprintf("internal error in the %s (%v): this folder is stopped until CloudFerry is restarted; please report it", where, v)
+	}
+	s.active = false
+	s.mu.Unlock()
+	if s.cfg.OnPanic != nil {
+		s.cfg.OnPanic(where, v, stack)
+	}
+	func() {
+		defer func() { _ = recover() }() // a callback that panicked once may panic again
+		s.update(func(*Status) {})
+	}()
 }
 
 // endActive records that the sync has ended.
@@ -708,8 +745,19 @@ func (s *Syncer) startSyncMode(ctx context.Context, userStarted, targeted bool) 
 	s.first, s.last = time.Time{}, time.Time{}
 	s.update(func(st *Status) { st.State, st.Reason, st.NextRetry = StateSyncing, "", time.Time{} })
 	go func() {
-		res, err := s.eng.Sync(ctx, req)
-		s.done <- syncResult{mark: m, res: res, err: err}
+		var res engine.Result
+		var err error
+		defer func() {
+			// A panic in the engine is a failed run, retried with backoff.
+			if v := recover(); v != nil {
+				if s.cfg.OnPanic != nil {
+					s.cfg.OnPanic("engine", v, debug.Stack())
+				}
+				res, err = engine.Result{}, fmt.Errorf("internal error in the sync engine: %v", v)
+			}
+			s.done <- syncResult{mark: m, res: res, err: err}
+		}()
+		res, err = s.eng.Sync(ctx, req)
 	}()
 }
 
