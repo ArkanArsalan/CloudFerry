@@ -335,6 +335,18 @@ type FoldersEnableResult struct {
 	WholeKept string   `json:"whole_kept"` // where the old whole-pair sync state was kept ("" if none)
 }
 
+// FoldersDisableRequest is the body of POST /v1/pairs/{name}/folders/disable:
+// every folder that is off or new must be named; it becomes part of the whole sync.
+type FoldersDisableRequest struct {
+	IncludeOff []string `json:"include_off"`
+}
+
+// FoldersDisableResult says what going back to a whole pair did.
+type FoldersDisableResult struct {
+	Included  []string `json:"included"`   // off or new folders that are part of the whole sync now
+	UnitsKept string   `json:"units_kept"` // where the folder-mode state was kept ("" if none)
+}
+
 // FolderOffRequest is the body of POST /v1/pairs/{name}/folders/{folder}/off.
 type FolderOffRequest struct {
 	RemoveLocal bool `json:"remove_local"`

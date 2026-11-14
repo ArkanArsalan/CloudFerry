@@ -64,6 +64,7 @@ type Onboarding interface {
 type Folders interface {
 	Folders(ctx context.Context, name string) (api.FolderList, error)
 	FoldersEnable(ctx context.Context, name string, req api.FoldersEnableRequest) (api.FoldersEnableResult, error)
+	FoldersDisable(ctx context.Context, name string, req api.FoldersDisableRequest) (api.FoldersDisableResult, error)
 	FolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error)
 	// FolderApply needs the token of a preview, like LinkApply.
 	FolderApply(ctx context.Context, name, folder, token string) (api.Pair, error)
@@ -453,6 +454,21 @@ func folders(mux *http.ServeMux, b Backend) {
 		}
 		if res.Off == nil {
 			res.Off = []string{}
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	handle("POST /v1/pairs/{name}/folders/disable", func(w http.ResponseWriter, r *http.Request) {
+		var req api.FoldersDisableRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		res, err := fb.FoldersDisable(r.Context(), r.PathValue("name"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if res.Included == nil {
+			res.Included = []string{}
 		}
 		writeJSON(w, http.StatusOK, res)
 	})

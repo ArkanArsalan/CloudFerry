@@ -141,6 +141,21 @@ export interface FolderOffResult {
 }
 
 /**
+ * FoldersDisableResult says what going back to a whole pair did.
+ */
+export interface FoldersDisableResult {
+    /**
+     * off or new folders that are part of the whole sync now
+     */
+    "included": string[] | null;
+
+    /**
+     * where the folder-mode state was kept ("" if none)
+     */
+    "units_kept": string;
+}
+
+/**
  * FoldersEnableResult says what enabling folder mode did.
  */
 export interface FoldersEnableResult {

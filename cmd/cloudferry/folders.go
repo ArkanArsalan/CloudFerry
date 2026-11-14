@@ -91,21 +91,7 @@ func (b *daemonBackend) FoldersEnable(ctx context.Context, name string, req api.
 			return conflictErr("pair %q is blocked (%s); fix that first", name, st.Reason)
 		}
 		// (a) one normal, not forced, whole-pair sync; it must end OK.
-		syncWhole := func(c context.Context) error {
-			// Through the syncer: journal ack, history and status as for any sync.
-			r, err := d.s.SyncHeld(c)
-			switch {
-			case err != nil:
-				return conflictErr("the normal sync before the change could not run: %v. Folder mode was not enabled", err)
-			case r.Outcome != engine.OK:
-				msg := describeOutcome(r.Outcome, name, d.pair.MaxDeletePercent)
-				if r.Message != "" {
-					msg += " (rclone said: " + r.Message + ")"
-				}
-				return conflictErr("the normal sync before the change did not finish OK: %s. Folder mode was not enabled", msg)
-			}
-			return nil
-		}
+		syncWhole := b.syncHeldOK(d, name, "Folder mode was not enabled")
 		var eerr error
 		res, eerr = m.EnableFolders(c, pr, req.Off, syncWhole)
 		return eerr
@@ -114,6 +100,52 @@ func (b *daemonBackend) FoldersEnable(ctx context.Context, name string, req api.
 		return api.FoldersEnableResult{}, err
 	}
 	return api.FoldersEnableResult{Linked: res.Linked, Off: res.Off, WholeKept: res.WholeKept}, nil
+}
+
+// syncHeldOK returns a function that runs one normal sync through the syncer
+// (journal ack, history and status as for any sync) and fails unless it ends OK.
+func (b *daemonBackend) syncHeldOK(d *pairDaemon, name, after string) func(context.Context) error {
+	return func(c context.Context) error {
+		r, err := d.s.SyncHeld(c)
+		switch {
+		case err != nil:
+			return conflictErr("the normal sync before the change could not run: %v. %s", err, after)
+		case r.Outcome != engine.OK:
+			msg := describeOutcome(r.Outcome, name, d.pair.MaxDeletePercent)
+			if r.Message != "" {
+				msg += " (rclone said: " + r.Message + ")"
+			}
+			return conflictErr("the normal sync before the change did not finish OK: %s. %s", msg, after)
+		}
+		return nil
+	}
+}
+
+// FoldersDisable turns a folder-mode pair back into a whole pair. Every folder
+// that is off or new must be named in include_off; it becomes part of the whole
+// sync after a first-link comparison that keeps both versions of differing
+// files. User-started only (I1).
+func (b *daemonBackend) FoldersDisable(ctx context.Context, name string, req api.FoldersDisableRequest) (api.FoldersDisableResult, error) {
+	d, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.FoldersDisableResult{}, err
+	}
+	if d.s.Status().Paused {
+		return api.FoldersDisableResult{}, conflictErr("pair %q is paused; resume it first", name)
+	}
+	var res units.DisableResult
+	err = b.idle(ctx, d, func(c context.Context) error {
+		if st := d.s.Status(); st.State == syncer.StateBlocked {
+			return conflictErr("pair %q is blocked (%s); fix that first", name, st.Reason)
+		}
+		var derr error
+		res, derr = m.DisableFolders(c, pr, req.IncludeOff, b.syncHeldOK(d, name, "Folder mode was not changed"))
+		return derr
+	})
+	if err != nil {
+		return api.FoldersDisableResult{}, err
+	}
+	return api.FoldersDisableResult{Included: res.Included, UnitsKept: res.UnitsKept}, nil
 }
 
 // FolderPreview shows what switching a folder on would do (like LinkPreview).

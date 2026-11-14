@@ -176,6 +176,12 @@ func (s *Service) FoldersEnable(pair string, off []string) (api.FoldersEnableRes
 	return s.client.FoldersEnable(pair, off)
 }
 
+// FoldersDisable turns a folder-mode pair back into a whole pair; the folders
+// in includeOff (every off or new folder) become part of the whole sync.
+func (s *Service) FoldersDisable(pair string, includeOff []string) (api.FoldersDisableResult, error) {
+	return s.client.FoldersDisable(pair, includeOff)
+}
+
 // FolderPreview shows what switching a folder on would do.
 func (s *Service) FolderPreview(pair, folder string) (api.LinkPreview, error) {
 	return s.client.FolderPreview(pair, folder)

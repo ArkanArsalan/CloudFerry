@@ -184,6 +184,18 @@ func (c *Client) FoldersEnable(name string, off []string) (FoldersEnableResult, 
 	return r, err
 }
 
+// FoldersDisable turns a folder-mode pair back into a whole pair; every folder
+// that is off or new must be named in includeOff. It runs a sync first, so
+// there is no time limit.
+func (c *Client) FoldersDisable(name string, includeOff []string) (FoldersDisableResult, error) {
+	var r FoldersDisableResult
+	if includeOff == nil {
+		includeOff = []string{}
+	}
+	err := c.doBodyT(0, "POST", pairPath(name, "folders/disable"), FoldersDisableRequest{IncludeOff: includeOff}, &r)
+	return r, err
+}
+
 // FolderPreview shows what switching a folder on would do; like LinkPreview.
 func (c *Client) FolderPreview(name, folder string) (LinkPreview, error) {
 	var pv LinkPreview
