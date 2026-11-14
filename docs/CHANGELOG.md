@@ -38,3 +38,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.3.4: per-file status API and files event.
 - 2026-11-14 T-0.4.2–4: Nautilus extension core (emblems, status column, live refresh).
 - 2026-11-14 T-0.4.5–7: Nautilus right-click menu, `cloudferry integration`, v0.4 checklist.
+- 2026-11-14 M-0.4: Nautilus integration milestone, QA APPROVE; graphify (code-only) run.

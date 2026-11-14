@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: folder toggles done (`docs/reports/M-FT.md`). Bezon: "yes you can continue" (2026-11-14), so the Planner started v0.4 Nautilus: first T-0.3.4 per-file status. Open for Bezon: app test on real iCloud, the two FR-39 questions, `sudo dnf install nautilus-python` for the Nautilus spike.**
+**Current gate: v0.4 Nautilus milestone complete (`docs/reports/M-0.4.md`, 2026-11-14), after folder toggles (`M-FT.md`) and the app (`M-C.md`). WAITING for Bezon: on-screen Nautilus check (needs `sudo dnf install nautilus-python`), app and folder-toggle tests on real iCloud, the two FR-39 questions, next priority.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -159,7 +159,7 @@ Prerequisite: `sudo dnf install nautilus-python`.
 | T-0.4.5 | Right-click actions | 26 | done |
 | T-0.4.6 | `cloudferry integration install/uninstall` via Platform | 18, 25 | done |
 | T-0.4.7 | Extension tests against a fake daemon; manual test checklist | 25, 26 | done (on-screen check by Bezon pending) |
-| M-0.4 | Milestone report | | todo |
+| M-0.4 | Milestone report | | done (QA APPROVE; on-screen check by Bezon pending) |
 
 ## v0.5 Desktop app
 
