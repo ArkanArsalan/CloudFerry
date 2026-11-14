@@ -75,6 +75,10 @@ func (s *Service) Pause(pair string) (api.Pair, error) { return s.client.Pause(p
 // Resume resumes a pair.
 func (s *Service) Resume(pair string) (api.Pair, error) { return s.client.Resume(pair) }
 
+// ConfirmDeletes allows ONE forced sync after a delete-guard stop. The daemon
+// answers 409 unless the pair is guard-stopped; its message reaches the user as is.
+func (s *Service) ConfirmDeletes(pair string) error { return s.client.ConfirmDeletes(pair) }
+
 // PauseAll pauses every pair that is not paused yet.
 func (s *Service) PauseAll() error {
 	return s.eachPair(func(p api.Pair) bool { return !p.Paused }, s.client.Pause)

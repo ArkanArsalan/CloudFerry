@@ -145,3 +145,27 @@ export function formatBytes(n: number): string {
   }
   return `${i === 0 ? n : n.toFixed(1)} ${u[i]}`;
 }
+
+/** True when the delete guard stopped this pair (or one of its folders). */
+export function guardStopped(p: Pair): boolean {
+  const n = p.would_delete?.length ?? 0;
+  return (p.state === "blocked" && p.outcome === "DeleteGuard") || (p.state === "attention" && n > 0);
+}
+
+export const DELETE_LIST_LIMIT = 20;
+
+/** Folders the stopped files live in (folder mode names start with the folder), or [] for the whole pair. */
+export function guardFolders(names: string[]): string[] {
+  const set = new Set<string>();
+  for (const n of names) {
+    const i = n.indexOf("/");
+    if (i > 0) set.add(n.slice(0, i));
+  }
+  return [...set];
+}
+
+/** The daemon lists at most 50 names, so a full list means "at least". */
+export function deleteCountText(n: number): string {
+  const files = `${n}${n >= 50 ? " or more" : ""} file${n === 1 ? "" : "s"}`;
+  return files;
+}

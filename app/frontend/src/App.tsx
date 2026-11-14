@@ -7,7 +7,8 @@ import Setup from "./Setup";
 import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
 import {
   ACTIVITY_LIMIT, Activity, Conflict, DaemonEvent, OVERALL_TEXT, Pair, Progress,
-  activityFromEvent, activityFromHistory, formatBytes, overall, pairDetail,
+  DELETE_LIST_LIMIT, activityFromEvent, activityFromHistory, deleteCountText, formatBytes, guardFolders,
+  guardStopped, overall, pairDetail,
   percent, relativeTime, stateText,
 } from "./model";
 
@@ -220,6 +221,7 @@ function PairCard(props: {
           </span>
         </div>
       )}
+      {guardStopped(p) && <DeletePanel pair={p} busy={busy} act={act} />}
       <p className="meta">
         Last sync: {relativeTime(p.last_sync, now)} · {p.pending} change{p.pending === 1 ? "" : "s"} waiting
       </p>
@@ -238,5 +240,47 @@ function PairCard(props: {
         {conflicts > 0 && <button className="link warn" onClick={showConflicts}>Conflicts ({conflicts})</button>}
       </div>
     </article>
+  );
+}
+
+/** Shown when the delete guard stopped a pair. Nothing is ever confirmed automatically or remembered. */
+function DeletePanel(props: {
+  pair: Pair; busy: boolean; act: (pair: string, f: () => Promise<unknown>) => void;
+}) {
+  const { pair: p, busy, act } = props;
+  const [asking, setAsking] = useState(false);
+  const names = p.would_delete ?? [];
+  const count = deleteCountText(names.length);
+  const folders = guardFolders(names);
+  const where = folders.length > 0
+    ? `in ${folders.length === 1 ? "the folder" : "the folders"} ${folders.join(", ")} of "${p.name}"`
+    : `in "${p.name}"`;
+  const shown = names.slice(0, DELETE_LIST_LIMIT);
+  return (
+    <div className="guard" role="region" aria-label="Deletes waiting for your decision">
+      <p><strong>{count} would be deleted {where}.</strong> Nothing has been deleted.</p>
+      {names.length > 0 && (
+        <ul className="guard-list">
+          {shown.map((n) => <li key={n}>{n}</li>)}
+          {names.length > shown.length && <li className="muted">…and {names.length - shown.length} more</li>}
+        </ul>
+      )}
+      <p className="muted">Deleted files on this computer go to CloudFerry's trash; files deleted in iCloud go to iCloud's Recently Deleted.</p>
+      {!asking ? (
+        <div className="buttons">
+          <button disabled={busy} onClick={() => act(p.name, () => Service.OpenFolder(p.name))}>Review in folder</button>
+          <button className="link warn" disabled={busy} onClick={() => setAsking(true)}>Allow these deletes…</button>
+        </div>
+      ) : (
+        <div className="confirm" role="alertdialog">
+          <p>Allow deleting {count} {where}? CloudFerry will run one sync now. Later stops will ask again.</p>
+          <div className="buttons">
+            <button className="link warn" disabled={busy}
+              onClick={() => { setAsking(false); act(p.name, () => Service.ConfirmDeletes(p.name)); }}>Yes, allow {count} to be deleted</button>
+            <button disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

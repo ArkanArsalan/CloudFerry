@@ -27,6 +27,14 @@ export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair
 }
 
 /**
+ * ConfirmDeletes allows ONE forced sync after a delete-guard stop. The daemon
+ * answers 409 unless the pair is guard-stopped; its message reaches the user as is.
+ */
+export function ConfirmDeletes(pair: string): $CancellablePromise<void> {
+    return $Call.ByID(1521635185, pair);
+}
+
+/**
  * DefaultFolder is the suggested local folder of the first-run flow: ~/CloudFerry.
  */
 export function DefaultFolder(): $CancellablePromise<string> {

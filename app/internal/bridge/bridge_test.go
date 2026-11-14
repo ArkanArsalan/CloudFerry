@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -153,5 +154,45 @@ func TestFolderBindingsReachTheDaemon(t *testing.T) {
 	want := "POST /v1/pairs/p/folders/My Docs/off true"
 	if len(got) != 2 || got[1] != want {
 		t.Fatalf("got %q, want second %q", got, want)
+	}
+}
+
+func TestConfirmDeletesCallsDaemonAndKeepsItsMessage(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if r.URL.Path == "/v1/pairs/late/confirm-deletes" {
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(`{"error":{"code":"conflict","message":"the folder is not stopped by the delete guard"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		w.Write([]byte(`{}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	s := New(sock, &rec{})
+	if err := s.ConfirmDeletes("p"); err != nil {
+		t.Fatal(err)
+	}
+	err = s.ConfirmDeletes("late")
+	if err == nil || !strings.Contains(err.Error(), "not stopped by the delete guard") {
+		t.Fatalf("409 message lost: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 || got[0] != "POST /v1/pairs/p/confirm-deletes" {
+		t.Fatalf("got %q", got)
 	}
 }
