@@ -161,6 +161,14 @@ func (r *notifyRules) onEvent(pair, kind string, data any) {
 	}
 }
 
+// onNameClash tells the user about two names rclone cannot tell apart.
+func (r *notifyRules) onNameClash(pair, dir, name, msg string) {
+	if r == nil {
+		return
+	}
+	r.send(pair, "nameclash|"+dir+"|"+name, 24*time.Hour, "CloudFerry: two files look the same in "+pair, msg, platform.UrgencyNormal)
+}
+
 // checkAuthAge warns once a day when an iCloud sign-in is older than 25
 // days (FR-22b). authOK is zero if unknown: then there is no warning.
 func (r *notifyRules) checkAuthAge(pair, providerName string, authOK time.Time, st syncer.Status) {

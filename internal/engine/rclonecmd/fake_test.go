@@ -30,9 +30,16 @@ type scenario struct {
 	ReadyFile  string
 }
 
+// pdeathsigParent is the helper process body (set on Linux only).
+var pdeathsigParent func()
+
 func TestMain(m *testing.M) {
 	if f := os.Getenv("CF_FAKE_SCENARIO"); f != "" {
 		runFake(f)
+		return
+	}
+	if os.Getenv("CF_PDEATHSIG_PARENT") != "" && pdeathsigParent != nil {
+		pdeathsigParent()
 		return
 	}
 	os.Exit(m.Run())

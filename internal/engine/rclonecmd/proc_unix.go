@@ -4,6 +4,8 @@ package rclonecmd
 
 import (
 	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,4 +35,29 @@ func pidCmdline(pid int) (cmdline string, ok bool) {
 		return "", false
 	}
 	return strings.ReplaceAll(string(b), "\x00", " "), true
+}
+
+// startChild starts cmd so that the kernel sends it SIGTERM when this process
+// dies, even by SIGKILL (Linux only; elsewhere the field is ignored by the
+// build tags below). Without it a killed daemon leaves rclone running, and the
+// restarted daemon then waits out rclone's bisync lock.
+//
+// SIGTERM, not SIGKILL: it is the same graceful stop the syncer uses on
+// cancel (D-019, D-028). rclone stops its transfers and removes its lock; a
+// bisync cut short this way is recovered by the next run through --resilient
+// --recover (D-034). SIGKILL would leave a stale lock and half-written files.
+//
+// Pdeathsig fires when the OS thread that forked the child exits, not when
+// the process does. The goroutine is therefore pinned to its thread across the
+// start; the runtime only ends a thread when a goroutine exits while pinned
+// to it, and this one is unpinned before it returns, so the thread lives as
+// long as the process.
+func startChild(cmd *exec.Cmd) error {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	setPdeathsig(cmd.SysProcAttr)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	return cmd.Start()
 }
