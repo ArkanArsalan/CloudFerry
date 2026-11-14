@@ -157,6 +157,8 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	// Only this one directory is ever removed, and only if empty.
 	defer os.Remove(trash)
 
+	// D-045 a: fewer than DeleteFloor deletes never trip the guard.
+	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
 	return r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
 }
 

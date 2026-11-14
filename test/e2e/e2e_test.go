@@ -345,24 +345,28 @@ func TestUC4Conflict(t *testing.T) {
 // UC-5
 func TestUC5DeletesAndGuard(t *testing.T) {
 	e := env(t)
-	names := []string{"f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "f6.txt", "f7.txt", "f8.txt"}
+	// 20 files: large enough that the 25 % rule applies (fewer than 5 deletes never trip, D-045).
+	var names []string
+	for i := 1; i <= 20; i++ {
+		names = append(names, fmt.Sprintf("f%d.txt", i))
+	}
 	for _, n := range names {
 		put(t, e.local, n, "content "+n)
 	}
 	e.link()
-	if len(files(t, e.cloud)) != 8 {
+	if len(files(t, e.cloud)) != 20 {
 		t.Fatalf("cloud after link: %v", files(t, e.cloud))
 	}
 
-	// One delete (12.5 %) passes.
+	// One delete (5 %) passes.
 	os.Remove(filepath.Join(e.local, "f1.txt"))
 	mustCF(t, e, "sync", "t")
 	if exists(e.cloud, "f1.txt") {
 		t.Error("f1.txt should be gone from the cloud")
 	}
 
-	// Four more (4 of 7 = 57 %) are stopped by the guard.
-	for _, n := range names[1:5] {
+	// Seven more (7 of 19 = 37 %, and 5 or more) are stopped by the guard.
+	for _, n := range names[1:8] {
 		os.Remove(filepath.Join(e.local, n))
 	}
 	out, errs, code := e.cf("sync", "t")
@@ -373,7 +377,7 @@ func TestUC5DeletesAndGuard(t *testing.T) {
 	if !strings.Contains(strings.ToLower(st), "blocked") {
 		t.Errorf("status does not show the pair blocked:\n%s", st)
 	}
-	for _, n := range names[1:5] {
+	for _, n := range names[1:8] {
 		if !strings.Contains(st, n) {
 			t.Errorf("status does not list %s:\n%s", n, st)
 		}
@@ -382,29 +386,29 @@ func TestUC5DeletesAndGuard(t *testing.T) {
 		}
 	}
 	mustCF(t, e, "sync", "--confirm-deletes", "t")
-	for _, n := range names[:5] {
+	for _, n := range names[:8] {
 		if exists(e.cloud, n) {
 			t.Errorf("%s should be gone from the cloud after --confirm-deletes", n)
 		}
 	}
 
 	// A file removed locally by a sync lands in the local trash.
-	os.Remove(filepath.Join(e.cloud, "f6.txt"))
+	os.Remove(filepath.Join(e.cloud, "f20.txt"))
 	mustCF(t, e, "sync", "t")
-	if exists(e.local, "f6.txt") {
-		t.Error("f6.txt should be gone locally")
+	if exists(e.local, "f20.txt") {
+		t.Error("f20.txt should be gone locally")
 	}
 	trash := filepath.Join(e.dataHome, "cloudferry", "trash", "t")
 	found := false
 	filepath.Walk(trash, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() && strings.Contains(info.Name(), "f6") {
-			if b, _ := os.ReadFile(p); string(b) == "content f6.txt" {
+		if err == nil && !info.IsDir() && strings.Contains(info.Name(), "f20") {
+			if b, _ := os.ReadFile(p); string(b) == "content f20.txt" {
 				found = true
 			}
 		}
 		return nil
 	})
 	if !found {
-		t.Errorf("f6.txt not found in trash %s", trash)
+		t.Errorf("f20.txt not found in trash %s", trash)
 	}
 }
