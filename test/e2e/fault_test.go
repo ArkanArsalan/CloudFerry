@@ -219,9 +219,9 @@ func (e *testEnv) waitSlowBisync(after int) {
 }
 
 // SCENARIO 1 (I1, I6, FR-3, FR-11): SIGKILL the daemon while a sync with several
-// transfers (both directions) is running. The rclone child is left running (it
-// is orphaned; under systemd the cgroup would take it down) and finishes on its
-// own; the restarted daemon must wait out the lock, then converge.
+// transfers (both directions) is running. The rclone child gets SIGTERM from the
+// kernel (Pdeathsig, FX-1), so it releases its lock; the restarted daemon must
+// converge without waiting out a lock.
 func TestFaultKillDaemonMidSync(t *testing.T) {
 	e := env(t)
 	e.useWrapper()
@@ -510,7 +510,8 @@ func assertKept(t *testing.T, e *testEnv, want map[string]string) {
 //   - if a second file with the other spelling is then created next to it
 //     locally, bisync sees one name: only one of the two is uploaded; the cloud's
 //     previous content is overwritten in the cloud, and the other local file stays
-//     local only. The sides then silently differ, but no content is lost: every
+//     local only. The daemon reports it (history entry of kind error and a
+//     notification, FX-1) without renaming anything. The sides then differ, but no content is lost: every
 //     version is still on disk on at least one side.
 func TestFaultUnicodeNormalization(t *testing.T) {
 	nfc, nfd := "caf\u00e9.txt", "cafe\u0301.txt"
@@ -534,10 +535,23 @@ func TestFaultUnicodeNormalization(t *testing.T) {
 	mustCF(t, e, "sync", "t")
 	assertKept(t, e, map[string]string{nfd: "cloud NFD edited", nfc: "local NFC", "plain.txt": "p"})
 
-	// the other spelling next to it: nothing may be lost anywhere
+	// the other spelling next to it: nothing may be lost anywhere, and the
+	// daemon (whose watcher sees the new file) must warn instead of renaming.
+	d := e.startDaemon()
 	put(t, e.local, nfc, "second spelling")
 	mustCF(t, e, "sync", "t")
 	mustCF(t, e, "sync", "t")
+	waitFor(t, 15*time.Second, "the same-name warning in the history", func() bool {
+		out, _, _ := e.cf("log", "--kind", "error")
+		return strings.Contains(out, "have names that look the same") && strings.Contains(out, "rename one")
+	})
+	d.stop()
+	if _, ok := files(t, e.local)[nfc]; !ok {
+		t.Errorf("the NFC file was renamed or removed locally: %q", keys(files(t, e.local)))
+	}
+	if _, ok := files(t, e.local)[nfd]; !ok {
+		t.Errorf("the NFD file was renamed or removed locally: %q", keys(files(t, e.local)))
+	}
 	l, c := files(t, e.local), files(t, e.cloud)
 	t.Logf("after second spelling, local: %q cloud: %q", keys(l), keys(c))
 	for _, content := range []string{"cloud NFD edited", "local NFC", "second spelling", "p"} {

@@ -191,7 +191,7 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 		return engine.Result{}, err
 	}
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err := startChild(cmd); err != nil {
 		err = fmt.Errorf("rclonecmd: starting rclone: %w", err)
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
 			err = permanent(err)

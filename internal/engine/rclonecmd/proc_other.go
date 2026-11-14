@@ -2,7 +2,10 @@
 
 package rclonecmd
 
-import "os"
+import (
+	"os"
+	"os/exec"
+)
 
 // terminate has no graceful signal here, so it kills the process.
 func terminate(p *os.Process) error { return p.Kill() }
@@ -15,3 +18,6 @@ func pidAlive(pid int) bool { return true }
 
 // pidCmdline is unavailable here.
 func pidCmdline(pid int) (string, bool) { return "", false }
+
+// startChild just starts cmd: there is no parent-death signal here.
+func startChild(cmd *exec.Cmd) error { return cmd.Start() }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -172,11 +173,33 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	if sink != nil {
 		sinkEvent = sink.handler(p.Name, func() api.Pair { return pairOf(pd) })
 	}
+	// setErrs shows rclone's last error paths plus the clashing names; with
+	// keep it reuses the last rclone paths.
+	var errMu sync.Mutex
+	var lastErrs []string
+	var clashes *nameClashes
+	setErrs := func(errs []string, keep bool) {
+		errMu.Lock()
+		defer errMu.Unlock()
+		if !keep {
+			lastErrs = errs
+		}
+		ft.SetErrors(append(slices.Clone(lastErrs), clashes.Paths()...))
+	}
+	// Names that rclone cannot tell apart (NFC vs NFD) are reported, never renamed.
+	clashes = newNameClashes(local, func(dir, name string) {
+		msg := clashMessage(dir, name)
+		log.Warn(msg, "pair", p.Name)
+		if sinkEvent != nil {
+			sinkEvent("error", msg) // an error event and a history entry
+		}
+		rules.onNameClash(p.Name, dir, name, msg)
+	}, func([]string) { setErrs(nil, true) })
 	cfg.OnResult = func(r engine.Result, err error) {
 		if err != nil {
 			return
 		}
-		ft.SetErrors(filestatus.ErrorPaths(r.Errors))
+		setErrs(filestatus.ErrorPaths(r.Errors), false)
 		for _, t := range r.Transfers {
 			if t.Op == engine.OpConflict {
 				ft.AddConflict(t.Path, t.Copy)
@@ -196,7 +219,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		// The pair lock is held (above) while the syncer calls this.
 		cfg.Repair = func(context.Context) error { return a.eng().RepairListings(pp.WorkDir) }
 	}
-	s, err := syncer.New(cfg, a.eng(), filestatus.Wrap(j, ft), w.Events())
+	s, err := syncer.New(cfg, a.eng(), filestatus.Wrap(j, ft), clashes.tee(w.Events()))
 	if err != nil {
 		j.Close()
 		return fail(err)
