@@ -36,3 +36,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.5.9: Folders screen in the app (toggles, preview, keep or trash local copy).
 - 2026-11-14 M-FT: folder toggles milestone, QA APPROVE (5 safety tests added).
 - 2026-11-14 T-0.3.4: per-file status API and files event.
+- 2026-11-14 T-0.4.2–4: Nautilus extension core (emblems, status column, live refresh).

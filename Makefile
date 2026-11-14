@@ -6,13 +6,17 @@ WAILS_VERSION := v3.1.0
 # purego: no cgo, no GTK/WebKit dev packages; the app loads GTK 4 and WebKitGTK 6.0 at run time.
 APP_TAGS := purego,production
 
-.PHONY: build test e2e race lint clean app-deps app app-dev
+nautilus-test:
+	python3 -m unittest discover integrations/nautilus/tests
+
+.PHONY: nautilus-test build test e2e race lint clean app-deps app app-dev
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry
 
 test:
 	go test ./...
+	$(MAKE) nautilus-test
 
 e2e:
 	go test -count=1 ./test/e2e/
