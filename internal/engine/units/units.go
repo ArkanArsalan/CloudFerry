@@ -141,6 +141,17 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		}
 	}
 
+	// Only (D-041): a targeted run covers just these units. A forced run
+	// (I4) is always a full cycle, whatever the caller asked. The inner
+	// engine never sees Only.
+	var only map[string]bool
+	if len(req.Only) > 0 && !req.ForceDeletes {
+		only = make(map[string]bool, len(req.Only))
+		for _, n := range req.Only {
+			only[n] = true
+		}
+	}
+	req.Only = nil
 	m := merger{}
 	run := func(u *Unit, ur engine.Request) (stop bool, err error) {
 		label := unitLabel(*u)
@@ -178,7 +189,10 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline, nil
 	}
 
-	// Root first.
+	// Root first (unless a targeted run does not touch it).
+	if only != nil && !only[""] {
+		return e.runFolders(ctx, req, &st, folders, only, run, &m)
+	}
 	rr := req
 	rr.WorkDir = unitWorkDir(req.WorkDir, RootID)
 	rr.FiltersFile = unitFiltersPath(req.FiltersFile, RootID)
@@ -186,9 +200,18 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if err != nil || stop {
 		return m.result(), err
 	}
-	// Then the folders that are on and linked, by name. sortedOn returns
-	// copies, so the outcome is written back to the state's own entry.
+	return e.runFolders(ctx, req, &st, folders, only, run, &m)
+}
+
+// runFolders runs the folder units that are on and linked, by name, skipping
+// those a targeted run (only != nil) does not name. sortedOn returns copies,
+// so the outcome is written back to the state's own entry.
+func (e *Engine) runFolders(ctx context.Context, req engine.Request, st *State, folders []Unit, only map[string]bool,
+	run func(*Unit, engine.Request) (bool, error), m *merger) (engine.Result, error) {
 	for _, f := range folders {
+		if only != nil && !only[f.Folder] {
+			continue
+		}
 		if cerr := ctx.Err(); cerr != nil {
 			return m.result(), cerr
 		}
