@@ -39,7 +39,11 @@ func CheckSyncDir(path string) error {
 	if err != nil {
 		return fmt.Errorf("read mount table: %w", err)
 	}
-	return checkAgainstMounts(resolved, mounts)
+	if err := checkAgainstMounts(resolved, mounts); err != nil {
+		return err
+	}
+	// Second, independent check; both must pass (defence in depth).
+	return checkStatfs(existingPart(resolved))
 }
 
 // resolveExisting makes path absolute, resolves symlinks in its nearest
