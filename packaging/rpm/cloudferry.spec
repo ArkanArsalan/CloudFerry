@@ -11,11 +11,12 @@
 %global debug_package %{nil}
 
 Name:           cloudferry
-Version:        0.6.0
+Version:        1.0.0
 Release:        1%{?dist}
 Summary:        Two-way cloud file sync (iCloud Drive first)
-# TODO(Bezon): no license chosen yet (PRD Q9). Set this and add %%license before publishing.
-License:        LicenseRef-TODO
+# CloudFerry is Apache-2.0. The binaries also contain vendored Go modules and the frontend
+# (see packaging/rpm/THIRD-PARTY-LICENSES.md): MIT, BSD-2-Clause, BSD-3-Clause, ISC.
+License:        Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC
 URL:            https://github.com/ArkanArsalan/CloudFerry
 Source0:        %{name}-%{version}.tar.gz
 
@@ -82,19 +83,26 @@ for f in integrations/nautilus/icons/hicolor/scalable/emblems/*.svg; do
 done
 
 %files
+%license LICENSE packaging/rpm/THIRD-PARTY-LICENSES.md
 %doc README.md
 %{_bindir}/cloudferry
 %{_userunitdir}/cloudferry.service
 
 %files app
+%license LICENSE packaging/rpm/THIRD-PARTY-LICENSES.md
 %{_bindir}/cloudferry-app
 %{_datadir}/applications/cloudferry-app.desktop
 %{_datadir}/icons/hicolor/scalable/apps/cloudferry.svg
 
 %files nautilus
+%license LICENSE
 %{_datadir}/nautilus-python/extensions/cloudferry_nautilus.py
 %{_datadir}/icons/hicolor/scalable/emblems/emblem-cloudferry-*.svg
 
 %changelog
+* Sun Nov 15 2026 CloudFerry packager <noreply@example.invalid> - 1.0.0-1
+- 1.0.0: first public release. Apache-2.0, home folders, Fedora Link default
+- COPR build through the make srpm method
+
 * Sat Nov 14 2026 CloudFerry packager <noreply@example.invalid> - 0.6.0-1
 - First RPM

@@ -9,7 +9,7 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm tarball rpm
+.PHONY: nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry
@@ -47,13 +47,24 @@ app-dev:
 	cd app/frontend && npm run dev -- --port 9245 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
 	cd app && FRONTEND_DEVSERVER_URL=http://127.0.0.1:9245 CGO_ENABLED=0 go run -tags purego .
 
-# Packaging (FR-32, docs/RELEASE.md). The version comes from the spec file.
+# Packaging (FR-32, docs/RELEASE.md). The package version comes from the spec file; the spec
+# stamps the same number into the binary (-X main.version). `make build` uses git describe (VERSION above).
 SPEC := packaging/rpm/cloudferry.spec
 PKG_VERSION := $(shell awk '/^Version:/{print $$2}' $(SPEC))
 
 # Source tarball: committed tree (git archive HEAD) + vendor/ + pre-built frontend. Needs network and npm.
 tarball:
 	packaging/make-tarball.sh $(PKG_VERSION)
+
+# Source RPM only (also used by .copr/Makefile). outdir is where the .src.rpm lands.
+outdir ?= $(CURDIR)/dist/srpm
+srpm:
+	@command -v rpmbuild >/dev/null || { echo "rpmbuild not found. Install it with: sudo dnf install rpm-build"; exit 1; }
+	$(MAKE) tarball
+	rm -rf dist/srpmbuild && mkdir -p dist/srpmbuild/SOURCES "$(outdir)"
+	cp dist/cloudferry-$(PKG_VERSION).tar.gz dist/srpmbuild/SOURCES/
+	rpmbuild -bs --define "_topdir $(CURDIR)/dist/srpmbuild" --define "_srcrpmdir $(outdir)" $(SPEC)
+	@echo "SRPM in $(outdir)"
 
 # Local RPM build in a throwaway _topdir (dist/rpmbuild). Never installs anything.
 rpm:

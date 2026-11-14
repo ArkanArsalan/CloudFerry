@@ -6,8 +6,8 @@ Packaging design (FR-32): one spec, `packaging/rpm/cloudferry.spec`, three packa
 
 - [ ] `docs/TASKS.md` milestone is approved by Arkan; `docs/CHANGELOG.md` is up to date.
 - [ ] `gofmt -l .` is empty; `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...`, `make nautilus-test`, `make e2e` pass.
-- [ ] A license is chosen (PRD Q9) and set in the spec (`License:` and `%license`). The spec still says `LicenseRef-TODO`.
-- [ ] Version bumped: `Version:` in `packaging/rpm/cloudferry.spec` (the Makefile reads it; `Release:` back to 1 for a new version) and a new `%changelog` entry.
+- [x] License: Apache-2.0 (`LICENSE`), set in the spec with the vendored licenses listed in `packaging/rpm/THIRD-PARTY-LICENSES.md`. Re-check that list if dependencies changed.
+- [ ] Version bumped: `Version:` in `packaging/rpm/cloudferry.spec` (the Makefile and the tarball name read it; `Release:` back to 1 for a new version) and a new `%changelog` entry.
 - [ ] If the app's API types changed: `cd app && wails3 generate bindings -f '-tags purego' -d frontend/bindings -clean=true -ts -i` and commit `app/frontend/bindings` (the tarball build does not regenerate them).
 - [ ] Everything is committed: `make tarball` uses `git archive HEAD`.
 - [ ] rclone: if the engine's tested rclone version moved (`repairVersions` in `internal/engine/rclonecmd/recover.go`), update the note and the `Requires: rclone >= ...` line in the spec.
@@ -25,10 +25,17 @@ rpmlint dist/rpmbuild/RPMS/*/*.rpm dist/rpmbuild/SRPMS/*.src.rpm
 - [ ] Install on a Fedora 45 VM or toolbox-free test machine, never on a machine whose synced data matters first: `cloudferry --help`, `systemctl --user enable --now cloudferry`, open the app, `cloudferry integration status` shows the system-wide copy, `cloudferry service install` says "Not needed".
 - [ ] `sudo dnf remove` leaves config, state and trash alone (see `docs/INSTALL.md`).
 
-## Publish (COPR)
+## Publish v1.0.0 (COPR and GitHub), steps for Arkan
 
-- [ ] `git tag vX.Y.Z && git push --tags`.
-- [ ] Build the SRPM from the tarball: `rpmbuild -bs --define "_topdir $PWD/dist/rpmbuild" packaging/rpm/cloudferry.spec` (after `make tarball` and copying it to `dist/rpmbuild/SOURCES/`; `make rpm` does this).
-- [ ] Upload: `copr-cli build OWNER/cloudferry dist/rpmbuild/SRPMS/cloudferry-*.src.rpm` for fedora-45 (and `fedora-rawhide`). TODO(Arkan): create the COPR project and put its name in `docs/INSTALL.md`.
-- [ ] Install from COPR on a clean machine and run the checks above.
-- [ ] Create the GitHub release with the tarball attached and the changelog entry as notes.
+CloudFerry does not run any of these. COPR builds from the GitHub repo with the "Make srpm" method: it clones the repo, runs `make -f .copr/Makefile srpm`, which builds the offline tarball (`make tarball`) and the SRPM (`rpmbuild -bs`), then builds the RPMs offline in a chroot. The `make srpm` step is untested on the dev machine (no rpm-build there); do `sudo dnf install rpm-build && make srpm` once first if you want to check it.
+
+1. Create a Fedora Account (FAS) at https://accounts.fedoraproject.org, and log in to https://copr.fedorainfracloud.org.
+2. New project, name `cloudferry`. Chroots: `fedora-45-x86_64` (and `fedora-rawhide-x86_64`). Under Settings, "Additional packages for the SRPM build": `git golang nodejs npm rpm-build tar gzip` (the srpm stage runs `go mod vendor` and `npm ci`, so it needs network, which that stage has). Leave "Enable internet access during builds" off for the RPM build; the tarball is self-contained.
+3. Make sure everything is committed and pushed to https://github.com/ArkanArsalan/CloudFerry, then tag: `git tag v1.0.0 && git push origin v1.0.0`. (`make tarball` uses `git archive HEAD`, so the tag and the built commit must match.)
+4. In the project: Packages, New package, source type "SCM". Clone URL `https://github.com/ArkanArsalan/CloudFerry.git`, committish `v1.0.0`, subdirectory empty, spec file empty, "Build SRPM with" = `make srpm`, and the srpm method path `.copr/Makefile`. Submit the build. (Optional: turn on auto-rebuild via webhook, or build by hand per tag.)
+5. After it succeeds, on a clean Fedora 45 machine: `sudo dnf copr enable <fas-user>/cloudferry`, `sudo dnf install cloudferry cloudferry-app cloudferry-nautilus`, and run the checks from "Build and check". Then replace `<fas-user>` in `README.md` and `docs/INSTALL.md` with your FAS name and commit.
+6. GitHub release with the tarball: `make tarball` (writes `dist/cloudferry-1.0.0.tar.gz`), then `gh release create v1.0.0 dist/cloudferry-1.0.0.tar.gz --title "CloudFerry 1.0.0" --notes-file docs/RELEASE-NOTES-1.0.0.md`.
+
+Real-iCloud testing is still pending at 1.0.0 (stated in the release notes); do it before announcing.
+
+For later versions: bump `Version:` and `%changelog` in the spec, commit, tag `vX.Y.Z`, rebuild in COPR with the new committish, and create the GitHub release the same way. The binary's version string comes from the spec (`-X main.version=%{version}-%{release}`); `make build` uses `git describe` of the tag.

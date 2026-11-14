@@ -12,11 +12,11 @@ Target: Fedora 45 (x86_64). The RPM is split into three packages:
 
 ## 1. From COPR
 
-TODO(Arkan): the COPR project does not exist yet. Replace `OWNER/cloudferry` below once it does.
+`<fas-user>` is the Fedora account that owns the COPR project (filled in when the project is published).
 
 ```
-sudo dnf copr enable OWNER/cloudferry
-sudo dnf install cloudferry
+sudo dnf copr enable <fas-user>/cloudferry
+sudo dnf install cloudferry cloudferry-app cloudferry-nautilus
 ```
 
 ## 2. From a local RPM
@@ -47,7 +47,17 @@ sudo dnf install rclone
 systemctl --user enable --now cloudferry.service   # start the sync daemon (and at every login)
 ```
 
-Then open **CloudFerry** from the app grid, choose **Add a folder** and **Connect iCloud**. No `rclone config` is needed: CloudFerry keeps its own encrypted rclone config. Restart Nautilus once to load the extension: `nautilus -q`.
+Then open **CloudFerry** from the app grid and connect iCloud. The setup proposes the default iCloud folder `Fedora Link` and the local folder `~/Fedora Link`; you can change both. No `rclone config` is needed: CloudFerry keeps its own encrypted rclone config.
+
+To sync a folder of your home folder (for example Documents) with `Fedora Link/Documents`, switch it on in the app (Home folders screen) or from a terminal:
+
+```
+cloudferry folders home <pair>                  # list your home folders and which ones sync
+cloudferry folders home on <pair> Documents     # preview, then confirm (or --yes)
+cloudferry folders home off <pair> Documents    # stop; local and cloud copies stay as they are
+```
+
+Folders you do not switch on never leave the laptop. Restart Nautilus once to load the extension: `nautilus -q`.
 
 The package ships the unit and the extension system-wide. Do not also run `cloudferry service install` or `cloudferry integration install`: with the package present they print "Not needed" and change nothing. If you used them earlier (from source), run `cloudferry service uninstall` and `cloudferry integration uninstall` first, so the per-user copies do not shadow or double the packaged ones.
 
@@ -74,7 +84,7 @@ What stays behind (all per user, none of it is removed by the package):
 | What | Where | Remove? |
 |---|---|---|
 | Your synced folders | the local folders you chose | Never removed. They are your files. |
-| Your cloud files | iCloud Drive, folder `CloudFerry` (or the name you chose) | Never touched. |
+| Your cloud files | iCloud Drive, folder `Fedora Link` (or the name you chose) | Never touched. |
 | Config and private rclone config (encrypted) | `~/.config/cloudferry/` | Safe to delete once you do not need the pairs. |
 | State, journal, history, rclone bisync listings | `~/.local/state/cloudferry/` | Safe to delete. A new install starts with a fresh first-link preview. |
 | Trash (files CloudFerry removed locally, kept 30 days) | `~/.local/share/cloudferry/trash/` | **Look first.** This is the only copy of files that sync removed. Restore what you want with `cloudferry trash list` and `cloudferry trash restore`, or copy them out by hand. |
