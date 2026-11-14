@@ -148,6 +148,9 @@ func (b *daemonBackend) ResolveConflict(ctx context.Context, req api.ResolveRequ
 				return fmt.Errorf("cannot record the decision: %w", herr)
 			}
 		}
+		if d.ft != nil {
+			d.ft.RemoveConflict(req.Copy)
+		}
 		return nil
 	})
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

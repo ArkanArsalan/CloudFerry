@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: folder toggles milestone complete (`docs/reports/M-FT.md`, 2026-11-14), after fast path A–C (`docs/reports/M-C.md`). WAITING for Bezon: app test on real iCloud, the two FR-39 questions, and the next priority.**
+**Current gate: folder toggles done (`docs/reports/M-FT.md`). Bezon: "yes you can continue" (2026-11-14), so the Planner started v0.4 Nautilus: first T-0.3.4 per-file status. Open for Bezon: app test on real iCloud, the two FR-39 questions, `sudo dnf install nautilus-python` for the Nautilus spike.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -104,6 +104,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.2.11 | later | One guard-blocked folder unit makes the whole pair blocked until confirmed or that folder is switched off (switch-off now unblocks without force). |
 | T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode: the app must confirm before enabling; consider a y/N in the CLI. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
 | M-FT QA | later | (1) The whole-pair sync run by `folders enable` bypasses the syncer: no journal ack, history or status for it (files are safe on disk). (2) Switch-off with remove_local does not sync first: unsynced local edits go to the trash; the app text should say so. (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). |
+| T-0.3.4 | v0.4 / later | Per-file `error` state parses `<path>: ` from rclone messages: check against a real bisync error log; better to keep the JSON log `object` field in engine.Result. |
 
 ## v0.2 Foundation
 
@@ -130,7 +131,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.3.1 | API contract: `docs/API.md`, request/response types, contract test harness | 19 | todo |
 | T-0.3.2 | IPC server on unix socket: status, pairs, sync now; single-instance guard | 19 | todo |
 | T-0.3.3 | Event stream | 19, 20 | todo |
-| T-0.3.4 | Status store: per-file state, folder roll-up, single + batch lookup | 20 | todo |
+| T-0.3.4 | Status store: per-file state, folder roll-up, single + batch lookup | 20 | done |
 | T-0.3.5 | Conflict registry: detect from results, list/resolve endpoints | 7, 19 | todo |
 | T-0.3.6 | Pause/resume, persisted | 24 | todo |
 | T-0.3.7 | CLI as IPC client: `status`, `sync`, `pause`, `resume`, `conflicts`, `trash` | 14 | todo |

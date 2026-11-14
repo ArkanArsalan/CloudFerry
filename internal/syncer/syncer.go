@@ -46,6 +46,9 @@ type Config struct {
 	// one per second); after a run: "transfer" and "conflict" engine.Transfer,
 	// "sync" RunSummary (a run that completed), "error" string (a run that did not).
 	OnEvent func(kind string, data any)
+	// OnResult is optional and called, outside any lock, with every finished
+	// run (err is the engine error, if any) before its events are emitted.
+	OnResult func(res engine.Result, err error)
 	// Repair restores rclone's listings after a NeedsRepair outcome (D-026).
 	// nil means no automatic repair: such a pair is blocked at once.
 	Repair func(ctx context.Context) error
@@ -579,6 +582,9 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	reason := r.res.Message
 	if r.err != nil {
 		reason = r.err.Error()
+	}
+	if s.cfg.OnResult != nil {
+		s.cfg.OnResult(r.res, r.err)
 	}
 	s.emitRun(r, reason)
 	switch {

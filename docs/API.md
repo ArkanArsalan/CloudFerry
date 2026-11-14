@@ -38,12 +38,13 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 }
 
 // Event (one per line on the event stream)
-{ "seq": 42, "time": "…", "pair": "test", "kind": "state" | "progress" | "transfer" | "conflict" | "error" | "notice", "data": { … } }
+{ "seq": 42, "time": "…", "pair": "test", "kind": "state" | "progress" | "transfer" | "conflict" | "error" | "notice" | "files", "data": { … } }
 //   state:    data = Pair
 //   progress: data = { "bytes": 1200, "total_bytes": 5000, "transfers": 1, "file": "notes.txt" }   (at most 1 per second per pair, not stored)
 //   transfer: data = { "op": "upload" | "download" | "delete-local" | "delete-remote" | "conflict", "path": "notes.txt" }  (stored in history)
 //   conflict: data = { "path": "notes.txt", "copy": "notes.conflict1.txt" }  (stored in history as kind "conflict": path = original, message = copy)
 //   error:    data = { "message": "…" }
+//   files:    data = { "pair": "test", "paths": ["/home/u/CloudFerry/a/b.txt", "/home/u/CloudFerry/a"], "all": false }  absolute paths whose state may have changed, with their parent folders up to the pair folder; sent within 500 ms of the change, bursts coalesced (about 2 per second at most); more than 500 paths: "all": true and no paths; not stored in history
 
 // LoginStep (answer of both login endpoints)
 { "done": false, "state": "<rclone state, give it back to login/continue>",
@@ -90,6 +91,6 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 | `GET /v1/events` | live stream (newline-delimited JSON, `Content-Type: application/x-ndjson`), starts with one `state` event per pair (its `seq` is the latest number, it is not replayed). A blank line every 15 s is a heartbeat: skip it. A client that falls more than 256 events behind is disconnected: reconnect with `since` | `?since=<seq>` replays the last 1000 events with a higher seq | stream of `Event` |
 | `GET /v1/trash` | trash items | `?pair=` | `[{"pair","run_id","run_time","path","size"}]` |
 | `POST /v1/trash/restore` | restore one item | `{"pair","run_id","path"}` | `{"restored_as": "…"}` |
-| `GET /v1/files/status` | **v0.4, not implemented yet** (answers `501 unavailable`, "not available until v0.4"); per-file state for paths (later: Nautilus) | `?path=<abs>` (repeatable, ≤ 1000) | `[{"path","state"}]` state: synced, syncing, pending, conflict, error, ignored, outside |
+| `GET /v1/files/status` | per-file state (FR-20; Nautilus emblems), from in-memory sets, no disk walk. More than 1000 paths or a relative path: `400 bad_request`. A folder shows the worst state below it | `?path=<abs>` (repeatable, ≤ 1000) | `[{"path","state"}]` in the order asked. state, highest first: `outside` (not in a pair, or in CloudFerry's own dirs), `ignored`, `off` (inside a top-level folder that is switched off; units mode; new folders count as off), `error` (named in the last run's errors), `conflict` (original or copy), `syncing` (pending and the pair is syncing), `pending` (in the journal, not acknowledged), `synced` |
 
 Not in v1 (later): changing settings through the API.

@@ -601,6 +601,15 @@ func (j *Journal) Pending() []Entry {
 	return append([]Entry(nil), j.pending...)
 }
 
+// Snapshot returns the highest durable sequence number and the pending
+// entries, read together under one lock. It copies the pending entries: call
+// it at start, not per query.
+func (j *Journal) Snapshot() (mark uint64, pending []Entry) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.durable, append([]Entry(nil), j.pending...)
+}
+
 // PendingCount returns the number of pending entries.
 func (j *Journal) PendingCount() int {
 	j.mu.Lock()

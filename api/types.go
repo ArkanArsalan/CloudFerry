@@ -75,6 +75,24 @@ type (
 	}
 )
 
+// FileState is one answer of GET /v1/files/status.
+type FileState struct {
+	Path  string `json:"path"`
+	State string `json:"state"` // synced, syncing, pending, conflict, error, off, ignored, outside
+}
+
+// FilesData is the data of a "files" event: paths whose state may have
+// changed (with their parent folders up to the pair folder), absolute. All is
+// true, and Paths empty, when there are too many to list.
+type FilesData struct {
+	Pair  string   `json:"pair"`
+	Paths []string `json:"paths"`
+	All   bool     `json:"all,omitempty"`
+}
+
+// MaxFileStatusPaths is how many paths one GET /v1/files/status may ask for.
+const MaxFileStatusPaths = 1000
+
 // SocketPath is where the daemon listens inside the runtime directory.
 func SocketPath(runtimeDir string) string { return filepath.Join(runtimeDir, "daemon.sock") }
 

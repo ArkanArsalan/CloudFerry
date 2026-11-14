@@ -291,6 +291,14 @@ func (c *Client) RestoreTrash(pair, runID, path string) (string, error) {
 	return res.RestoredAs, err
 }
 
+// FileStatus asks for the state of up to MaxFileStatusPaths absolute paths; the answer is in the same order.
+func (c *Client) FileStatus(paths []string) ([]FileState, error) {
+	q := url.Values{"path": paths}
+	var out []FileState
+	err := c.Do("GET", "/v1/files/status?"+q.Encode(), &out)
+	return out, err
+}
+
 // Events opens the event stream. since < 0 means "no replay": the stream
 // starts with the current state of every pair and then goes live; since >= 0
 // also replays the buffered events with a higher number. The channel is

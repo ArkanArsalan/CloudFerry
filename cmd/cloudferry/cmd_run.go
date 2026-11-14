@@ -13,7 +13,9 @@ import (
 
 	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
+	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/filestatus"
 	"github.com/bezon/cloudferry/internal/history"
 	"github.com/bezon/cloudferry/internal/ipc"
 	"github.com/bezon/cloudferry/internal/journal"
@@ -117,6 +119,7 @@ type pairDaemon struct {
 	sw   *stateWriter
 
 	trashRoot string // the pair's local trash (API: list and restore)
+	ft        *filestatus.Tracker
 }
 
 func (d *pairDaemon) close() {
@@ -163,24 +166,37 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
 		Linked: st.Linked, Paused: st.Paused, OnChange: sw.onChange,
 	}
-	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw}
+	ft := newTracker(p, local, pp, sink)
+	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw, ft: ft}
 	var sinkEvent func(string, any)
 	if sink != nil {
 		sinkEvent = sink.handler(p.Name, func() api.Pair { return pairOf(pd) })
 	}
-	if sinkEvent != nil || rules != nil {
-		cfg.OnEvent = func(kind string, data any) {
-			if sinkEvent != nil {
-				sinkEvent(kind, data)
-			}
-			rules.onEvent(p.Name, kind, data)
+	cfg.OnResult = func(r engine.Result, err error) {
+		if err != nil {
+			return
 		}
+		ft.SetErrors(filestatus.ErrorPaths(r.Errors))
+		for _, t := range r.Transfers {
+			if t.Op == engine.OpConflict {
+				ft.AddConflict(t.Path, t.Copy)
+			}
+		}
+	}
+	cfg.OnEvent = func(kind string, data any) {
+		if st, ok := data.(syncer.Status); ok {
+			ft.SetSyncing(st.State == syncer.StateSyncing)
+		}
+		if sinkEvent != nil {
+			sinkEvent(kind, data)
+		}
+		rules.onEvent(p.Name, kind, data)
 	}
 	if repair {
 		// The pair lock is held (above) while the syncer calls this.
 		cfg.Repair = func(context.Context) error { return a.eng().RepairListings(pp.WorkDir) }
 	}
-	s, err := syncer.New(cfg, a.eng(), j, w.Events())
+	s, err := syncer.New(cfg, a.eng(), filestatus.Wrap(j, ft), w.Events())
 	if err != nil {
 		j.Close()
 		return fail(err)
@@ -274,6 +290,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// launch starts one pair's watcher and syncer. A pair added while the daemon
 	// runs calls it from an API handler; the server goroutine keeps wg above zero until then.
 	launch := func(d *pairDaemon) {
+		go be.seedConflicts(d)
 		wg.Add(2)
 		go func() {
 			defer wg.Done()

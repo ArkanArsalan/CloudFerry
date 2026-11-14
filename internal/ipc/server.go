@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bezon/cloudferry/internal/history"
@@ -67,6 +68,12 @@ type Folders interface {
 	// FolderApply needs the token of a preview, like LinkApply.
 	FolderApply(ctx context.Context, name, folder, token string) (api.Pair, error)
 	FolderOff(ctx context.Context, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error)
+}
+
+// FileStatuser is the part of the API that answers per-file states (FR-20).
+// A Backend that does not implement it answers 501 unavailable.
+type FileStatuser interface {
+	FileStatus(paths []string) []api.FileState
 }
 
 // Serve listens on socketPath and serves the API until ctx is cancelled.
@@ -288,7 +295,27 @@ func newHandler(b Backend, started time.Time) http.Handler {
 		writeJSON(w, http.StatusOK, api.RestoreResult{RestoredAs: as})
 	})
 	mux.HandleFunc("GET /v1/files/status", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "not available until v0.4")
+		fs, ok := b.(FileStatuser)
+		if !ok {
+			writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot report file states")
+			return
+		}
+		paths := r.URL.Query()["path"]
+		if len(paths) > api.MaxFileStatusPaths {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, fmt.Sprintf("at most %d paths per request", api.MaxFileStatusPaths))
+			return
+		}
+		for _, p := range paths {
+			if !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+				writeError(w, http.StatusBadRequest, api.CodeBadRequest, fmt.Sprintf("path %q is not an absolute path", p))
+				return
+			}
+		}
+		out := fs.FileStatus(paths)
+		if out == nil {
+			out = []api.FileState{}
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { serveEvents(w, r, b) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
