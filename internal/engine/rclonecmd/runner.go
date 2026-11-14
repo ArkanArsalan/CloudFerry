@@ -245,6 +245,7 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	res.Outcome, res.Message = classify(exit, interrupted, st)
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors
+	res.ErrorPaths = st.errPaths
 	if res.Outcome == engine.DeleteGuard {
 		res.WouldDelete = st.wouldDelete
 	}

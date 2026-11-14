@@ -199,7 +199,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		if err != nil {
 			return
 		}
-		setErrs(filestatus.ErrorPaths(r.Errors), false)
+		setErrs(r.ErrorPaths, false)
 		for _, t := range r.Transfers {
 			if t.Op == engine.OpConflict {
 				ft.AddConflict(t.Path, t.Copy)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,10 +28,11 @@ var ansiRe = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
 func itoa(n int) string { return strconv.Itoa(n) }
 
 type logLine struct {
-	Level  string `json:"level"`
-	Msg    string `json:"msg"`
-	Object string `json:"object"`
-	Stats  *struct {
+	Level   string `json:"level"`
+	Msg     string `json:"msg"`
+	Object  string `json:"object"`
+	ObjType string `json:"objectType"`
+	Stats   *struct {
 		Bytes          int64 `json:"bytes"`
 		TotalBytes     int64 `json:"totalBytes"`
 		Transfers      int   `json:"transfers"`
@@ -56,6 +58,8 @@ type logState struct {
 	conflicts, skipped       []string
 	wouldDelete              []string // "File was deleted" lines; only reported for a delete-guard abort
 	errors                   []string
+	errPaths                 []string
+	seenErrPath              map[string]bool
 	lastErrs, lastPlain      []string
 	seenConflict             map[string]bool
 
@@ -67,7 +71,7 @@ type logState struct {
 }
 
 func newLogState(onProgress func(engine.Progress)) *logState {
-	return &logState{onProgress: onProgress, seenConflict: map[string]bool{}, copyOf: map[string]int{}}
+	return &logState{onProgress: onProgress, seenConflict: map[string]bool{}, seenErrPath: map[string]bool{}, copyOf: map[string]int{}}
 }
 
 // readLines feeds every line of r to st. Lines longer than maxLine are cut.
@@ -193,6 +197,7 @@ func (st *logState) add(raw string) {
 			st.errors = append(st.errors, ll.Msg)
 		}
 		st.lastErrs = pushLast(st.lastErrs, ll.Msg)
+		st.noteErrPath(ll.Object, ll.ObjType)
 	} else if level == "notice" && (strings.Contains(low, "fatal error") || strings.Contains(low, "failed to")) {
 		st.lastErrs = pushLast(st.lastErrs, ll.Msg)
 	} else if level == "" {
@@ -203,6 +208,22 @@ func (st *logState) add(raw string) {
 	if prog != nil && cb != nil {
 		cb(*prog)
 	}
+}
+
+// noteErrPath records the file of an error line. rclone reports object relative
+// to the root of the side it belongs to, which is already the pair-relative path
+// for both path1 and path2 (checked on real bisync output). Lines about a whole
+// filesystem ("Local file system at ...", objectType "*local.Fs") are not files.
+func (st *logState) noteErrPath(object, objType string) {
+	if object == "" || strings.HasSuffix(objType, "Fs") || strings.ContainsAny(object, "\n\x00\\") {
+		return
+	}
+	p := path.Clean(object)
+	if p != object || !filepath.IsLocal(p) || st.seenErrPath[p] || len(st.errPaths) >= engine.MaxErrorPaths {
+		return
+	}
+	st.seenErrPath[p] = true
+	st.errPaths = append(st.errPaths, p)
 }
 
 // keyLine reports whether a line can carry the key-unavailable signal: error,

@@ -78,6 +78,9 @@ type Request struct {
 	OnProgress func(Progress)
 }
 
+// MaxErrorPaths caps Result.ErrorPaths.
+const MaxErrorPaths = 1000
+
 // Result is the typed result of a run that started.
 type Result struct {
 	Outcome                  Outcome
@@ -88,6 +91,9 @@ type Result struct {
 	Skipped                  []string
 	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
 	Errors                   []string
+	// ErrorPaths are the pair-relative files that rclone's error lines name
+	// (the JSON log's object field), clean and de-duplicated, max MaxErrorPaths.
+	ErrorPaths []string
 	// Blocked is set with Outcome PartlyBlocked: the units that need the user
 	// (the others finished OK).
 	Blocked       []BlockedUnit

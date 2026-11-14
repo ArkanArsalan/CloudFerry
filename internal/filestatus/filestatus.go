@@ -234,18 +234,6 @@ func (t *Tracker) SetSyncing(on bool) {
 	}
 }
 
-// ErrorPaths extracts the file paths from rclone's error messages ("path: text").
-func ErrorPaths(msgs []string) []string {
-	var out []string
-	for _, m := range msgs {
-		p, _, ok := strings.Cut(m, ": ")
-		if ok && p != "" && !strings.ContainsAny(p, "\n\x00\\") && path.Clean(p) == p && filepath.IsLocal(p) {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 // SetErrors replaces the set of files named in the last run's errors.
 func (t *Tracker) SetErrors(rels []string) {
 	t.mu.Lock()

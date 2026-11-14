@@ -52,3 +52,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.6.3: Flatpak spike; no Flatpak for now.
 - 2026-11-14 M-R1: milestone QA since M-0.4, APPROVE; KeyUnavailable misclassification fixed.
 - 2026-11-14 HX-1: statfs check added to the sync-folder mount guard.
+- 2026-11-14 FS-2: per-file error state from rclone's JSON object field.

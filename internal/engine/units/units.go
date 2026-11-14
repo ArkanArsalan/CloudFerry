@@ -385,6 +385,9 @@ func (m *merger) add(folder, label string, r engine.Result) {
 		t.WouldDelete = t.WouldDelete[:50]
 	}
 	t.Errors = append(t.Errors, prefixAll(folder, r.Errors)...)
+	if room := engine.MaxErrorPaths - len(t.ErrorPaths); room > 0 {
+		t.ErrorPaths = append(t.ErrorPaths, prefixAll(folder, r.ErrorPaths[:min(room, len(r.ErrorPaths))])...)
+	}
 	t.LocalRenamed = append(t.LocalRenamed, r.LocalRenamed...)
 	for _, tr := range r.Transfers {
 		if len(t.Transfers) >= engine.MaxTransfers {

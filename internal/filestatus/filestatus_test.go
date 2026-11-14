@@ -194,3 +194,13 @@ func TestBatchOf1000IsFast(t *testing.T) {
 		t.Errorf("state = %s", res[0])
 	}
 }
+
+func TestSetErrorsMarksExactlyThoseFiles(t *testing.T) {
+	tr, root := newTracker(t, nil)
+	tr.SetErrors([]string{"d/bad.txt"})
+	for rel, w := range map[string]string{"d/bad.txt": Error, "d": Error, "d/good.txt": Synced, "Failed to copy": Synced} {
+		if got := state(t, tr, root, rel); got != w {
+			t.Errorf("%q = %s, want %s", rel, got, w)
+		}
+	}
+}

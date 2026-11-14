@@ -162,7 +162,7 @@ func TestMergeWithPrefixes(t *testing.T) {
 		case strings.HasSuffix(r.Local, "A"):
 			return engine.Result{Copied: 2, Deleted: 1, Renamed: 1, Duration: time.Second, Conflicts: []string{"d/x.txt"},
 				Transfers: []engine.Transfer{{Op: engine.OpConflict, Path: "x.txt", Copy: "x.conflict1.txt"}},
-				Errors:    []string{"boom"}, Skipped: []string{"s"}}, nil
+				Errors:    []string{"boom"}, ErrorPaths: []string{"d/e.txt"}, Skipped: []string{"s"}}, nil
 		}
 		return engine.Result{Outcome: engine.Retryable, ExitCode: 1, Message: "temporary", WouldDelete: []string{"w"}, Duration: time.Second}, nil
 	}}
@@ -174,7 +174,7 @@ func TestMergeWithPrefixes(t *testing.T) {
 		t.Fatalf("sums %+v", res)
 	}
 	if !reflect.DeepEqual(res.Conflicts, []string{"r.txt", "A/d/x.txt"}) || !reflect.DeepEqual(res.WouldDelete, []string{"B/w"}) ||
-		!reflect.DeepEqual(res.Errors, []string{"A/boom"}) || !reflect.DeepEqual(res.Skipped, []string{"A/s"}) ||
+		!reflect.DeepEqual(res.Errors, []string{"A/boom"}) || !reflect.DeepEqual(res.ErrorPaths, []string{"A/d/e.txt"}) || !reflect.DeepEqual(res.Skipped, []string{"A/s"}) ||
 		res.Transfers[0].Path != "A/x.txt" || res.Transfers[0].Copy != "A/x.conflict1.txt" {
 		t.Fatalf("prefixes %+v", res)
 	}
