@@ -37,9 +37,9 @@ func goFiles(t *testing.T) []string {
 // TestResyncAndApplyLinkPaths pins invariant I1: "--resync" is passed only in
 // rclonecmd's link arguments, and the only daemon code that calls ApplyLink is
 // the API's LinkApply (the CLI's "link" command is the other, interactive, caller).
-// Folder toggles (FR-39) add two more user-started paths: the units Manager's
-// EnableFolders and SwitchOnApply, which only the API handlers FoldersEnable
-// and FolderApply may call (checked below).
+// Folder toggles (FR-39) add more user-started paths: the units Manager's
+// EnableFolders, DisableFolders and SwitchOnApply, which only the API handlers
+// FoldersEnable, FoldersDisable and FolderApply may call (checked below).
 func TestResyncAndApplyLinkPaths(t *testing.T) {
 	for _, f := range goFiles(t) {
 		b, err := os.ReadFile(f)
@@ -67,11 +67,11 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "EnableFolders" || sel.Sel.Name == "SwitchOnApply") {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "EnableFolders" || sel.Sel.Name == "DisableFolders" || sel.Sel.Name == "SwitchOnApply") {
 					switch {
-					case strings.HasSuffix(f, "cmd/cloudferry/folders.go") && (fd.Name.Name == "FoldersEnable" || fd.Name.Name == "FolderApply"):
+					case strings.HasSuffix(f, "cmd/cloudferry/folders.go") && (fd.Name.Name == "FoldersEnable" || fd.Name.Name == "FoldersDisable" || fd.Name.Name == "FolderApply"):
 					default:
-						t.Errorf("%s: %s calls %s; only the API's FoldersEnable and FolderApply (user-started) may", f, fd.Name.Name, sel.Sel.Name)
+						t.Errorf("%s: %s calls %s; only the API's FoldersEnable, FoldersDisable and FolderApply (user-started) may", f, fd.Name.Name, sel.Sel.Name)
 					}
 				}
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "ApplyLink" {
@@ -81,6 +81,7 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "ApplyLink":
 						// the units engine's whole-mode pass-through to the inner engine
 					case strings.HasSuffix(f, "internal/engine/units/folders.go") && (fd.Name.Name == "EnableFolders" || fd.Name.Name == "SwitchOnApply"):
+					case strings.HasSuffix(f, "internal/engine/units/disable.go") && fd.Name.Name == "DisableFolders":
 						// the folder-toggle flows; their callers are pinned by the test below
 					default:
 						t.Errorf("%s: %s calls ApplyLink; only cmdLink and the API's LinkApply may", f, fd.Name.Name)

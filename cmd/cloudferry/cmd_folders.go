@@ -12,10 +12,13 @@ import (
 	"github.com/bezon/cloudferry/internal/config"
 )
 
-const foldersUsageText = `Usage: cloudferry folders <list|enable|on|off>
+const foldersUsageText = `Usage: cloudferry folders <list|enable|disable|on|off>
 
   <pair>                               list the top-level folders and whether each syncs
   enable [--yes] [--off a,b] <pair>   sync folder by folder; the folders named by --off stay off
+  disable [--yes] [--include-off a,b] <pair>
+                                       sync the whole pair again; every folder that is off must be
+                                       named by --include-off (it is compared first, both versions kept)
   on [--yes] <pair> <folder>           switch a folder on (shows what will happen first)
   off [--remove-local] <pair> <folder> stop syncing a folder; the cloud copy is not touched,
                                        --remove-local moves the local copy into the trash
@@ -25,10 +28,11 @@ the words above can be listed with the app. Every command takes --config <file>.
 `
 
 const (
-	foldersListSynopsis   = "cloudferry folders [--config file] <pair>"
-	foldersEnableSynopsis = "cloudferry folders enable [--yes] [--off a,b] [--config file] <pair>"
-	foldersOnSynopsis     = "cloudferry folders on [--yes] [--config file] <pair> <folder>"
-	foldersOffSynopsis    = "cloudferry folders off [--remove-local] [--config file] <pair> <folder>"
+	foldersListSynopsis    = "cloudferry folders [--config file] <pair>"
+	foldersEnableSynopsis  = "cloudferry folders enable [--yes] [--off a,b] [--config file] <pair>"
+	foldersDisableSynopsis = "cloudferry folders disable [--yes] [--include-off a,b] [--config file] <pair>"
+	foldersOnSynopsis      = "cloudferry folders on [--yes] [--config file] <pair> <folder>"
+	foldersOffSynopsis     = "cloudferry folders off [--remove-local] [--config file] <pair> <folder>"
 )
 
 func cmdFolders(args []string, stdout, stderr io.Writer) int {
@@ -42,6 +46,8 @@ func cmdFolders(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "enable":
 		return foldersEnable(args[1:], stdout, stderr)
+	case "disable":
+		return foldersDisable(args[1:], stdout, stderr)
 	case "on":
 		return foldersOn(args[1:], stdout, stderr)
 	case "off":
@@ -128,7 +134,7 @@ func foldersEnable(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	if !*yes {
-		fmt.Fprintf(stdout, "Pair %s will sync folder by folder. There is no way back to syncing the whole pair yet.\nIt is synced once first, then every folder is checked on both sides. Continue? [y/N] ", p.Name)
+		fmt.Fprintf(stdout, "Pair %s will sync folder by folder. You can go back with: cloudferry folders disable.\nIt is synced once first, then every folder is checked on both sides. Continue? [y/N] ", p.Name)
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			fmt.Fprintln(stdout, "Not changed. The pair still syncs as a whole.")
@@ -144,6 +150,48 @@ func foldersEnable(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "  on:  %s\n", orNone(r.Linked))
 	fmt.Fprintf(stdout, "  off: %s\n", orNone(r.Off))
 	fmt.Fprintf(stdout, "New folders are not synced until you switch them on (\"cloudferry folders on %s <folder>\").\n", p.Name)
+	return 0
+}
+
+func foldersDisable(args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("folders disable")
+	incFlag := fs.String("include-off", "", "comma-separated off or new folders that become part of the whole sync")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	rest, code, done := parseArgs(fs, "folders disable", foldersDisableSynopsis, args, 1, 1, stdout, stderr)
+	if done {
+		return code
+	}
+	var inc []string
+	for _, n := range strings.Split(*incFlag, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			inc = append(inc, n)
+		}
+	}
+	cl, p, code := foldersClient("folders disable", *cfgFlag, rest[0], stderr)
+	if cl == nil {
+		return code
+	}
+	if !*yes {
+		fmt.Fprintf(stdout, "Pair %s will sync as a whole again: every folder in it is synced.\n", p.Name)
+		if len(inc) > 0 {
+			fmt.Fprintf(stdout, "The folders that are off now (%s) are compared with the cloud first. Files that differ keep both versions (your copy is renamed); nothing is deleted.\n", strings.Join(inc, ", "))
+		}
+		fmt.Fprint(stdout, "The pair is synced once first. Continue? [y/N] ")
+		line, _ := bufio.NewReader(stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			fmt.Fprintln(stdout, "Not changed. The pair still syncs folder by folder.")
+			return 1
+		}
+	}
+	fmt.Fprintf(stdout, "Syncing pair %s once, then comparing both sides ...\n", p.Name)
+	r, err := cl.FoldersDisable(p.Name, inc)
+	if err != nil {
+		return foldersFail("folders disable", err, stderr)
+	}
+	fmt.Fprintf(stdout, "Pair %s syncs as a whole again.\n", p.Name)
+	if len(r.Included) > 0 {
+		fmt.Fprintf(stdout, "  now part of the sync: %s\n", strings.Join(r.Included, ", "))
+	}
 	return 0
 }
 

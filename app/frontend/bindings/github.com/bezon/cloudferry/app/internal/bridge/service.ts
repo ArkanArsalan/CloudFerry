@@ -70,6 +70,14 @@ export function Folders(pair: string): $CancellablePromise<api$0.FolderList> {
 }
 
 /**
+ * FoldersDisable turns a folder-mode pair back into a whole pair; the folders
+ * in includeOff (every off or new folder) become part of the whole sync.
+ */
+export function FoldersDisable(pair: string, includeOff: string[] | null): $CancellablePromise<api$0.FoldersDisableResult> {
+    return $Call.ByID(3746479462, pair, includeOff);
+}
+
+/**
  * FoldersEnable turns a whole-mode pair into folder mode; the folders in off stay off.
  */
 export function FoldersEnable(pair: string, off: string[] | null): $CancellablePromise<api$0.FoldersEnableResult> {

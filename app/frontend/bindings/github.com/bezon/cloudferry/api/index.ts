@@ -11,6 +11,7 @@ export type {
     FolderInfo,
     FolderList,
     FolderOffResult,
+    FoldersDisableResult,
     FoldersEnableResult,
     HistoryEntry,
     HistoryFilter,

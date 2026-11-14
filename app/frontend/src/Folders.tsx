@@ -45,6 +45,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
   const [onFor, setOnFor] = useState<{ name: string; preview: LinkPreview } | null>(null);
   const [offFor, setOffFor] = useState<string | null>(null);
   const [removeLocal, setRemoveLocal] = useState(false);
+  const [confirmDisable, setConfirmDisable] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -114,12 +115,22 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
       setNote(parts.join(" "));
     });
 
+  const disable = () =>
+    run("Syncing, then comparing both sides. This can take a while…", async () => {
+      const r = await Service.FoldersDisable(pair, offNames);
+      setConfirmDisable(false);
+      setNote(`Everything syncs again.${(r.included ?? []).length ? ` ${(r.included ?? []).join(", ")} ${(r.included ?? []).length === 1 ? "is" : "are"} now part of the sync.` : ""}`);
+    });
+
   const toggle = (f: FolderInfo) => {
     setNote("");
     setMsg("");
     if (f.state === "on" || f.state === "missing") { setOffFor(f.name); setRemoveLocal(false); }
     else preview(f.name);
   };
+
+  // Folders that are not synced now (off or new): they join the whole sync, so they are named to the daemon.
+  const offNames = (list?.folders ?? []).filter((f) => (f.state === "off" || f.state === "new") && f.where !== "none").map((f) => f.name);
 
   const header = (
     <div className="title">
@@ -169,8 +180,8 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
           ) : (
             <div className="confirm" role="alertdialog">
               <p>
-                CloudFerry first checks that both sides are identical, and refuses if anything differs. There is no way
-                back to "sync everything" yet. Folders left off stay where they are and are no longer synced. Continue?
+                CloudFerry first checks that both sides are identical, and refuses if anything differs. You can go
+                back to "sync everything" later. Folders left off stay where they are and are no longer synced. Continue?
               </p>
               <div className="buttons">
                 <button disabled={!!busy} onClick={enable}>Yes, choose folders</button>
@@ -240,6 +251,26 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
               </li>
             ))}
           </ul>
+          {!confirmDisable ? (
+            <div className="buttons">
+              <button disabled={!!busy} onClick={() => { setNote(""); setMsg(""); setConfirmDisable(true); }}>Sync everything again…</button>
+            </div>
+          ) : (
+            <div className="confirm" role="alertdialog">
+              <p>Sync everything in this folder again? CloudFerry syncs once first, then compares both sides.</p>
+              {offNames.length > 0 && (
+                <p>
+                  These folders are off or new now: <strong>{offNames.join(", ")}</strong>. They will be synced too. First they are
+                  compared with iCloud; a file that exists on both sides with different content keeps both versions (your copy is
+                  renamed), and a file on only one side is copied to the other. Nothing is deleted.
+                </p>
+              )}
+              <div className="buttons">
+                <button disabled={!!busy} onClick={disable}>Yes, sync everything</button>
+                <button disabled={!!busy} onClick={() => setConfirmDisable(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </section>
