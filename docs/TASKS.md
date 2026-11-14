@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: fast path A–C complete (`docs/reports/M-C.md`, 2026-11-14): the desktop app runs. WAITING for Bezon to try the app and the in-app setup on real iCloud, and to choose what comes next.**
+**Current gate: fast path A–C complete (`docs/reports/M-C.md`, 2026-11-14): the desktop app runs. Bezon's app test on real iCloud is still open. Meanwhile (Bezon: "continue please") the Planner started folder toggles (FR-39): spike T-0.2.10 first.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -115,8 +115,8 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.2.7 | Changed-paths sync per spike outcome (or re-scope with stakeholder) | 13 | todo |
 | T-0.2.8 | Fault-injection tests: kill mid-sync, torn journal, rclone failure matrix, case/unicode collisions | 3, 7, 11 | todo |
 | T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | todo |
-| T-0.2.10 | **Spike:** folder toggles as per-folder sync units vs filter file, on real rclone with local dirs. Output `docs/spikes/folder-toggles.md` | 39 | todo |
-| T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | todo |
+| T-0.2.10 | **Spike:** folder toggles as per-folder sync units vs filter file, on real rclone with local dirs. Output `docs/spikes/folder-toggles.md` | 39 | done |
+| T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | in-progress |
 | T-0.2.12 | Toggle on/off flows (first link per folder, keep/remove local copy), new-folder rules, `cloudferry folders` CLI | 39 | todo |
 | M-0.2 | Milestone report | | todo |
 

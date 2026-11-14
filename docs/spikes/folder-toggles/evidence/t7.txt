@@ -1,0 +1,54 @@
+(units have 3 entries each; the 25 % guard trips on any 1-file delete, so these runs use --max-delete 60: see Q5)
+== LOCAL move Work/work1.txt -> Docs/work1.txt, run Work unit first, then Docs
+$ [work] bisync Work Work --max-delete 60
+info | Using filters file work/s7/unit.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - work1.txt  
+info | Path1:    1 changes:    0 new,    0 modified,    1 deleted  
+info | Path2 checking for diffs  
+info | Applying changes  
+info | - Path1    Do queued copies to                - Path2  
+info | Deleted | obj=work1.txt 
+info | There was nothing to transfer  
+info | STATS bytes=0 checks=6 deletes=1 errors=0 transfers=0  
+[exit 0]
+after Work unit, cloud: work2.txt  | docs1.txt docs2.txt 
+$ [docs] bisync Docs Docs 
+info | Using filters file work/s7/unit.filt  
+info | Path1 checking for diffs  
+info | - Path1    File is new               - work1.txt  
+info | Path1:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Path2 checking for diffs  
+info | Applying changes  
+info | - Path1    Do queued copies to                - Path2  
+info | Copied (new) | obj=work1.txt 
+info | STATS bytes=7 checks=7 deletes=0 errors=0 transfers=1  
+[exit 0]
+--- trash
+== CLOUD move Work/work2.txt -> Docs/work2.txt, run Docs first, then Work
+$ [docs] bisync Docs Docs 
+info | Using filters file work/s7/unit.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | - Path2    File is new               - work2.txt  
+info | Path2:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Applying changes  
+info | - Path2    Do queued copies to                - Path1  
+info | Copied (new) | obj=work2.txt 
+info | STATS bytes=7 checks=9 deletes=0 errors=0 transfers=1  
+[exit 0]
+$ [work] bisync Work Work --max-delete 60
+info | Using filters file work/s7/unit.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | - Path2    File was deleted          - work2.txt  
+info | Path2:    1 changes:    0 new,    0 modified,    1 deleted  
+info | Applying changes  
+info | - Path2    Do queued copies to                - Path1  
+info | Moved (server-side) | obj=work2.txt 
+info | Moved into backup dir | obj=work2.txt 
+info | There was nothing to transfer  
+info | STATS bytes=0 checks=5 deletes=1 errors=0 transfers=0  
+[exit 0]
+--- trash
+./work-1794639826680504764/work2.txt

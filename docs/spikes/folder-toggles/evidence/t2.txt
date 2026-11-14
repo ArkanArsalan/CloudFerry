@@ -1,0 +1,89 @@
+== A: marker only in the pair root, unit L/Work <-> R/Work
+$ [work] check --combined
+= work1.txt
+= work2.txt
+$ [work] bisync Work Work --resync --resync-mode path2
+info | Using filters file work/s2/work.filt  
+info | Storing filters file hash to work/s2/work.filt.md5  
+info | Copying Path2 files to Path1  
+notice | Failed to find any files named .cloudferry-marker /  More info: https://rclone.org/bisync/#check-access | obj=--check-access 
+error | Access test failed: Path1 count 0, Path2 count 0 - .cloudferry-marker  
+error | Bisync critical error: check file check failed  
+error | Bisync aborted. Must run --resync to recover.  
+info | STATS bytes=0 checks=0 deletes=0 errors=1 transfers=0  
+notice | Failed to bisync: bisync aborted  
+[exit 7]
+== B: marker in Work on one side only
+$ [work] check --combined
++ .cloudferry-marker
+= work1.txt
+= work2.txt
+$ [work] bisync Work Work --resync --resync-mode path2
+info | Using filters file work/s2/work.filt  
+info | Storing filters file hash to work/s2/work.filt.md5  
+info | Copying Path2 files to Path1  
+error | Access test failed: Path1 count 1, Path2 count 0 - .cloudferry-marker  
+error | -          Access test failed: Path1 file not found in Path2 - .cloudferry-marker  
+error | Bisync critical error: check file check failed  
+error | Bisync aborted. Must run --resync to recover.  
+info | STATS bytes=0 checks=1 deletes=0 errors=1 transfers=0  
+notice | Failed to bisync: bisync aborted  
+[exit 7]
+== C: marker in Work on both sides (link, then a normal run)
+$ [work] check --combined
+= .cloudferry-marker
+= work1.txt
+= work2.txt
+$ [work] bisync Work Work --resync --resync-mode path2
+info | Using filters file work/s2/work.filt  
+info | Storing filters file hash to work/s2/work.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | There was nothing to transfer  
+info | - Path1    Resync is copying files to         - Path2  
+info | There was nothing to transfer  
+info | Resync updating listings  
+info | STATS bytes=0 checks=8 deletes=0 errors=0 transfers=0  
+[exit 0]
+$ [work] bisync Work Work 
+info | Using filters file work/s2/work.filt  
+info | Path1 checking for diffs  
+info | - Path1    File is new               - new.txt  
+info | Path1:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Path2 checking for diffs  
+info | Applying changes  
+info | - Path1    Do queued copies to                - Path2  
+info | Copied (new) | obj=new.txt 
+info | STATS bytes=2 checks=7 deletes=0 errors=0 transfers=1  
+[exit 0]
+== D: marker later deleted on one side of the unit (normal run)
+$ [work] bisync Work Work 
+info | Using filters file work/s2/work.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | - Path2    File was deleted          - .cloudferry-marker  
+info | Path2:    1 changes:    0 new,    0 modified,    1 deleted  
+error | Access test failed: Path1 count 1, Path2 count 0 - .cloudferry-marker  
+error | -          Access test failed: Path1 file not found in Path2 - .cloudferry-marker  
+error | Bisync critical error: check file check failed  
+error | Bisync aborted. Error is retryable without --resync due to --resilient mode.  
+info | STATS bytes=0 checks=7 deletes=0 errors=1 transfers=0  
+notice | Failed to bisync: bisync aborted  
+[exit 7]
+== E: does the root unit see the Work marker? (root filter)
+$ [root] check --combined
+= a.txt
+= b.txt
+= .cloudferry-marker
+$ [root] bisync local remote --resync --resync-mode path2
+info | Using filters file work/s2/root.filt  
+info | Storing filters file hash to work/s2/root.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | There was nothing to transfer  
+info | - Path1    Resync is copying files to         - Path2  
+info | There was nothing to transfer  
+info | Resync updating listings  
+info | STATS bytes=0 checks=8 deletes=0 errors=0 transfers=0  
+[exit 0]
+3

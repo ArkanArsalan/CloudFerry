@@ -1,0 +1,90 @@
+filters:
+- *.partial
+- /*/
+- /*/**
+$ [root] check --combined
+= a.txt
+= b.txt
+= .cloudferry-marker
+= r1.txt
+= r2.txt
+= r3.txt
+= r4.txt
+= r5.txt
+= r6.txt
+= r7.txt
+= r8.txt
+$ [root] bisync local remote --resync --resync-mode path2
+info | Using filters file work/s1/root.filt  
+info | Storing filters file hash to work/s1/root.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | There was nothing to transfer  
+info | - Path1    Resync is copying files to         - Path2  
+info | There was nothing to transfer  
+info | Resync updating listings  
+info | STATS bytes=0 checks=24 deletes=0 errors=0 transfers=0  
+[exit 0]
+== later: new top-level folders on both sides, Docs removed locally, subdir edits, root edits
+$ [root] bisync local remote 
+info | Using filters file work/s1/root.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - a.txt  
+info | - Path1    File is new               - d.txt  
+info | Path1:    2 changes:    1 new,    0 modified,    1 deleted  
+info | Path2 checking for diffs  
+info | - Path2    File is new               - c.txt  
+info | Path2:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Applying changes  
+info | - Path2    Do queued copies to                - Path1  
+info | Copied (new) | obj=c.txt 
+info | - Path1    Do queued copies to                - Path2  
+info | Copied (new) | obj=d.txt 
+info | Deleted | obj=a.txt 
+info | STATS bytes=22 checks=24 deletes=1 errors=0 transfers=2  
+[exit 0]
+--- tree /proc/self/cwd/s1/local
+./b.txt  [7 B] root b 
+./.cloudferry-marker  [7 B] marker 
+./c.txt  [11 B] from cloud 
+./d.txt  [11 B] from local 
+./EmptyDir/ 
+./NewLocal/ 
+./NewLocal/x.txt  [2 B] x 
+./r1.txt  [2 B] x 
+./r2.txt  [2 B] x 
+./r3.txt  [2 B] x 
+./r4.txt  [2 B] x 
+./r5.txt  [2 B] x 
+./r6.txt  [2 B] x 
+./r7.txt  [2 B] x 
+./r8.txt  [2 B] x 
+./Work/ 
+./Work/w1.txt  [5 B] edit 
+./Work/work1.txt  [7 B] Work 1 
+./Work/work2.txt  [7 B] Work 2 
+--- tree /proc/self/cwd/s1/remote
+./b.txt  [7 B] root b 
+./.cloudferry-marker  [7 B] marker 
+./c.txt  [11 B] from cloud 
+./Docs/ 
+./Docs/docs1.txt  [7 B] Docs 1 
+./Docs/docs2.txt  [7 B] Docs 2 
+./d.txt  [11 B] from local 
+./NewCloud/ 
+./NewCloud/y.txt  [2 B] x 
+./r1.txt  [2 B] x 
+./r2.txt  [2 B] x 
+./r3.txt  [2 B] x 
+./r4.txt  [2 B] x 
+./r5.txt  [2 B] x 
+./r6.txt  [2 B] x 
+./r7.txt  [2 B] x 
+./r8.txt  [2 B] x 
+./Work/ 
+./Work/work1.txt  [7 B] Work 1 
+./Work/work2.txt  [7 B] Work 2 
+--- tree /proc/self/cwd/s1/trash
+./root-1794639812514449910/ 
+./root-1794639812573493128/ 
+== stale partial file and md5 check

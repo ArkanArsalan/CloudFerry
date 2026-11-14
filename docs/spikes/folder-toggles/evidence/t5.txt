@@ -1,0 +1,57 @@
+== whole pair (1 filter, 200 files): delete 3 files of Small
+info | Using filters file work/s5/u.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - Small/s1.txt  
+info | - Path1    File was deleted          - Small/s2.txt  
+info | - Path1    File was deleted          - Small/s3.txt  
+info | Path1:    3 changes:    0 new,    0 modified,    3 deleted  
+info | Path2 checking for diffs  
+info | Found 2 matching ".cloudferry-marker" files on both paths  
+info | Applying changes  
+info | - Path1    Do queued copies to                - Path2  
+info | Deleted | obj=Small/s1.txt 
+info | Deleted | obj=Small/s2.txt 
+info | Deleted | obj=Small/s3.txt 
+info | There was nothing to transfer  
+info | STATS bytes=0 checks=408 deletes=3 errors=0 transfers=0  
+files on R/Small: 1
+== restore, per-unit (25 %): Small unit
+s4.txt 
+$ [small] bisync Small Small 
+info | Using filters file work/s5/u.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - s1.txt  
+info | - Path1    File was deleted          - s2.txt  
+info | - Path1    File was deleted          - s3.txt  
+info | Path1:    3 changes:    0 new,    0 modified,    3 deleted  
+info | Path2 checking for diffs  
+error | too many deletes (>25%, 3 of 5) on Path1 "/proc/self/cwd/s5/local/Small/". Run with --force if desired. | obj=Safety abort 
+notice | Bisync aborted. Please try again.  
+info | STATS bytes=0 checks=7 deletes=0 errors=1 transfers=0  
+notice | Failed to bisync: too many deletes  
+[exit 1]
+files on R/Small: 4
+== 1 of 4 in the unit (1/5 entries with marker = 20 %)
+$ [small] bisync Small Small 
+info | Using filters file work/s5/u.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - s1.txt  
+info | Path1:    1 changes:    0 new,    0 modified,    1 deleted  
+info | Path2 checking for diffs  
+info | Applying changes  
+info | - Path1    Do queued copies to                - Path2  
+info | Deleted | obj=s1.txt 
+info | There was nothing to transfer  
+info | STATS bytes=0 checks=10 deletes=1 errors=0 transfers=0  
+[exit 0]
+== unit folder deleted entirely on one side
+$ [small] bisync Small Small 
+info | Using filters file work/s5/u.filt  
+error | error reading source root directory: directory not found | obj=Local file system at /proc/self/cwd/s5/local/Small 
+error | error during march: directory not found | obj=march 
+error | There were errors while building listings. Aborting as it is too dangerous to continue.  
+error | Bisync critical error: directory not found  
+error | Bisync aborted. Error is retryable without --resync due to --resilient mode.  
+info | STATS bytes=0 checks=4 deletes=0 errors=2 transfers=0  
+notice | Failed to bisync with 2 errors: last error was: bisync aborted  
+[exit 7]

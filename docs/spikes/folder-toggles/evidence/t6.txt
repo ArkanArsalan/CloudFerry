@@ -1,0 +1,92 @@
+== detection: new cloud folder Cloud1, new local folder Loc1 (also dot-folder, folder with space)
+cloud:
+Cloud1/
+Docs/
+Work/
+local:
+.hid/
+Docs/
+Loc1/
+My Folder/
+Work/
+== Loc1 only local: link as a unit
+$ [loc1] check --combined
+= .cloudferry-marker
++ l.txt
+$ [loc1] bisync Loc1 Loc1 --resync --resync-mode path2
+info | Using filters file work/s6/unit.filt  
+info | Storing filters file hash to work/s6/unit.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | There was nothing to transfer  
+info | - Path1    Resync is copying files to         - Path2  
+info | Copied (new) | obj=l.txt 
+info | Resync updating listings  
+info | STATS bytes=2 checks=4 deletes=0 errors=0 transfers=1  
+[exit 0]
+./Loc1/ 
+./Loc1/.cloudferry-marker  [7 B] marker 
+./Loc1/l.txt  [2 B] x 
+./Loc1/ 
+./Loc1/.cloudferry-marker  [7 B] marker 
+./Loc1/l.txt  [2 B] x 
+== Cloud1 only in cloud: link as a unit
+$ [cloud1] check --combined
+= .cloudferry-marker
+- c.txt
+$ [cloud1] bisync Cloud1 Cloud1 --resync --resync-mode path2
+info | Using filters file work/s6/unit.filt  
+info | Storing filters file hash to work/s6/unit.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | Copied (new) | obj=c.txt 
+info | - Path1    Resync is copying files to         - Path2  
+info | Resync updating listings  
+info | STATS bytes=2 checks=5 deletes=0 errors=0 transfers=1  
+[exit 0]
+./Cloud1/ 
+./Cloud1/.cloudferry-marker  [7 B] marker 
+./Cloud1/c.txt  [2 B] x 
+./Cloud1/ 
+./Cloud1/.cloudferry-marker  [7 B] marker 
+./Cloud1/c.txt  [2 B] x 
+== same new folder on both sides with a differing file and unique files (Both)
+$ [both] check --combined
+= .cloudferry-marker
++ lonly.txt
+- ronly.txt
++ same.local-copy.txt
+- same.txt
+$ [both] bisync Both Both --resync --resync-mode path2
+info | Using filters file work/s6/unit.filt  
+info | Storing filters file hash to work/s6/unit.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | Copied (new) | obj=ronly.txt 
+info | Copied (new) | obj=same.txt 
+info | - Path1    Resync is copying files to         - Path2  
+info | Copied (new) | obj=lonly.txt 
+info | Copied (new) | obj=same.local-copy.txt 
+info | Resync updating listings  
+info | STATS bytes=31 checks=6 deletes=0 errors=0 transfers=4  
+[exit 0]
+./Both/ 
+./Both/.cloudferry-marker  [7 B] marker 
+./Both/lonly.txt  [2 B] x 
+./Both/ronly.txt  [2 B] x 
+./Both/same.local-copy.txt  [10 B] L version 
+./Both/same.txt  [17 B] R version longer 
+./Both/ 
+./Both/.cloudferry-marker  [7 B] marker 
+./Both/lonly.txt  [2 B] x 
+./Both/ronly.txt  [2 B] x 
+./Both/same.local-copy.txt  [10 B] L version 
+./Both/same.txt  [17 B] R version longer 
+== root unit meanwhile ignores all of them
+$ [root] bisync local remote 
+info | Using filters file work/s6/root.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | No changes found  
+info | STATS bytes=0 checks=6 deletes=0 errors=0 transfers=0  
+[exit 0]

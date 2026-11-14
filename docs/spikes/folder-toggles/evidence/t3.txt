@@ -1,0 +1,148 @@
+linked
+== switched off; edits while off: L deletes w1, adds wl; R adds wr, edits w2; root file edited
+$ [root] bisync local remote 
+info | Using filters file work/s3/root.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | - Path2    File changed: size (smaller), time (newer) - b.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Applying changes  
+info | - Path2    Do queued copies to                - Path1  
+info | Moved (server-side) | obj=b.txt 
+info | Copied (new) | obj=b.txt 
+info | STATS bytes=3 checks=8 deletes=0 errors=0 transfers=1  
+[exit 0]
+./b.txt  [3 B] r2 
+./Work/ 
+./Work/.cloudferry-marker  [7 B] marker 
+./Work/wl.txt  [6 B] local 
+./Work/work2.txt  [7 B] Work 2 
+./b.txt  [3 B] r2 
+./Work/ 
+./Work/.cloudferry-marker  [7 B] marker 
+./Work/work1.txt  [7 B] Work 1 
+./Work/work2.txt  [7 B] R edit 
+./Work/wr.txt  [6 B] cloud 
+./root-1794639813601096841/b.txt  [7 B] root b 
+--- trash
+./root-1794639813601096841/b.txt
+== off, then user deletes the whole local Work folder (to free space); root unit stays quiet
+$ [root] bisync local remote 
+info | Using filters file work/s3/root.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | No changes found  
+info | STATS bytes=0 checks=6 deletes=0 errors=0 transfers=0  
+[exit 0]
+cloud Work still has: work1.txt work2.txt wr.txt 
+== ON with STALE listings, local Work missing
+$ [work] bisync Work Work 
+info | Using filters file work/s3/work.filt  
+error | error reading source root directory: directory not found | obj=Local file system at /proc/self/cwd/s3/local/Work 
+error | error during march: directory not found | obj=march 
+error | There were errors while building listings. Aborting as it is too dangerous to continue.  
+error | Bisync critical error: directory not found  
+error | Bisync aborted. Error is retryable without --resync due to --resilient mode.  
+info | STATS bytes=0 checks=4 deletes=0 errors=2 transfers=0  
+notice | Failed to bisync with 2 errors: last error was: bisync aborted  
+[exit 7]
+== ON with STALE listings, local Work recreated EMPTY (marker only), default guard 25 %
+$ [work] bisync Work Work 
+info | Using filters file work/s3/work.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - work1.txt  
+info | - Path1    File was deleted          - work2.txt  
+info | Path1:    2 changes:    0 new,    0 modified,    2 deleted  
+info | Path2 checking for diffs  
+info | - Path2    File changed: time (newer) - work2.txt  
+info | - Path2    File is new               - wr.txt  
+info | Path2:    2 changes:    1 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older)  
+error | too many deletes (>25%, 2 of 3) on Path1 "/proc/self/cwd/s3/local/Work/". Run with --force if desired. | obj=Safety abort 
+notice | Bisync aborted. Please try again.  
+info | STATS bytes=0 checks=5 deletes=0 errors=1 transfers=0  
+notice | Failed to bisync: too many deletes  
+[exit 1]
+cloud Work still has: work1.txt work2.txt wr.txt 
+== ON with STALE listings, local Work restored from an old backup (some files differ), guard raised to 90
+$ [work] bisync Work Work --max-delete 90
+info | Using filters file work/s3/work.filt  
+info | Path1 checking for diffs  
+info | - Path1    File was deleted          - work1.txt  
+info | - Path1    File changed: size (smaller) - work2.txt  
+info | - Path1    File is new               - wl.txt  
+info | Path1:    3 changes:    1 new,    1 modified,    1 deleted  
+info | (Modified:    0 larger,    1 smaller)  
+info | Path2 checking for diffs  
+info | - Path2    File changed: time (newer) - work2.txt  
+info | - Path2    File is new               - wr.txt  
+info | Path2:    2 changes:    1 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older)  
+info | Applying changes  
+notice | - WARNING  New or changed in both paths       - work2.txt  
+info | Winner cannot be determined as at least one modtime is missing. Path1: 0001-01-01 00:00:00 +0000 UTC, Path2: 2026-11-14 07:03:33.598809383 +0000 UTC | obj=work2.txt 
+info | A winner could not be determined. | obj=work2.txt 
+notice | - Path1    Renaming Path1 copy                - /proc/self/cwd/s3/local/Work/work2.conflict1.txt  
+info | Moved (server-side) to: work2.conflict1.txt | obj=work2.txt 
+notice | - Path2    Renaming Path2 copy                - /proc/self/cwd/s3/remote/Work/work2.conflict2.txt  
+info | Moved (server-side) to: work2.conflict2.txt | obj=work2.txt 
+info | - Path2    Do queued copies to                - Path1  
+info | Copied (new) | obj=work2.conflict2.txt 
+info | Copied (new) | obj=wr.txt 
+info | - Path1    Do queued copies to                - Path2  
+info | Copied (new) | obj=work2.conflict1.txt 
+info | Copied (new) | obj=wl.txt 
+info | Deleted | obj=work1.txt 
+info | STATS bytes=38 checks=8 deletes=1 errors=0 transfers=6  
+[exit 0]
+./Work/ 
+./Work/.cloudferry-marker  [7 B] marker 
+./Work/wl.txt  [6 B] local 
+./Work/work2.conflict1.txt  [6 B] L old 
+./Work/work2.conflict2.txt  [7 B] R edit 
+./Work/wr.txt  [6 B] cloud 
+./Work/ 
+./Work/.cloudferry-marker  [7 B] marker 
+./Work/wl.txt  [6 B] local 
+./Work/work2.conflict1.txt  [6 B] L old 
+./Work/work2.conflict2.txt  [7 B] R edit 
+./Work/wr.txt  [6 B] cloud 
+== same situation but FRESH link (listings moved aside): nothing deleted, differing file handled by D-025 rename
+(renamed differing local file, as D-025/D-030 does)
+$ [work] check --combined
+= .cloudferry-marker
++ wl.txt
+- work1.txt
++ work2.local-copy.txt
+- work2.txt
+- wr.txt
+$ [work] bisync Work Work --resync --resync-mode path2
+info | Using filters file work/s33/work.filt  
+info | Storing filters file hash to work/s33/work.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | Copied (new) | obj=work1.txt 
+info | Copied (new) | obj=work2.txt 
+info | Copied (new) | obj=wr.txt 
+info | - Path1    Resync is copying files to         - Path2  
+info | Copied (new) | obj=wl.txt 
+info | Copied (new) | obj=work2.local-copy.txt 
+info | Resync updating listings  
+info | STATS bytes=33 checks=7 deletes=0 errors=0 transfers=5  
+[exit 0]
+./Work/ 
+./Work/.cloudferry-marker  [7 B] marker 
+./Work/wl.txt  [6 B] local 
+./Work/work1.txt  [7 B] Work 1 
+./Work/work2.local-copy.txt  [7 B] L edit 
+./Work/work2.txt  [7 B] R edit 
+./Work/wr.txt  [6 B] cloud 
+./Work/ 
+./Work/.cloudferry-marker  [7 B] marker 
+./Work/wl.txt  [6 B] local 
+./Work/work1.txt  [7 B] Work 1 
+./Work/work2.local-copy.txt  [7 B] L edit 
+./Work/work2.txt  [7 B] R edit 
+./Work/wr.txt  [6 B] cloud 
+--- trash

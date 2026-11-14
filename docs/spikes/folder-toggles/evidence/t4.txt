@@ -1,0 +1,36 @@
+== whole-pair link and one clean sync
+info | Using filters file work/s4/whole.filt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | No changes found  
+info | STATS bytes=0 checks=416 deletes=0 errors=0 transfers=0  
+whole-pair link+sync: .096370402 s
+whole-pair no-op sync: .038843199 s
+== link units right after the clean sync
+$ [root] check --combined
+= .cloudferry-marker
+= r1.txt
+= r2.txt
+$ [root] bisync local remote --resync --resync-mode path2
+info | Using filters file work/s4/root.filt  
+info | Storing filters file hash to work/s4/root.filt.md5  
+info | Copying Path2 files to Path1  
+info | - Path2    Resync is copying files to         - Path1  
+info | There was nothing to transfer  
+info | - Path1    Resync is copying files to         - Path2  
+info | There was nothing to transfer  
+info | Resync updating listings  
+info | STATS bytes=0 checks=8 deletes=0 errors=0 transfers=0  
+[exit 0]
+[exit 0]
+[exit 0]
+[exit 0]
+[exit 0]
+[exit 0]
+link 6 units: .526903918 s
+copy/delete lines in all unit links:
+0
+SIDES UNCHANGED (names, sizes, mtimes)
+trash files: 0
+== one normal no-op run of all 6 units
+6 no-op units: .272445865 s
