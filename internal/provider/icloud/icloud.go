@@ -1,6 +1,6 @@
 package icloud
 
-import "github.com/bezon/cloudferry/internal/provider/rclone"
+import "github.com/ArkanArsalan/CloudFerry/internal/provider/rclone"
 
 // Provider is iCloud Drive: the generic rclone provider plus iCloud specifics.
 type Provider struct{ *rclone.Provider }

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 // Engine implements engine.Engine over an inner engine.

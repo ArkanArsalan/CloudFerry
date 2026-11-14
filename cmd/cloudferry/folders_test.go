@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/api"
+	"github.com/ArkanArsalan/CloudFerry/api"
 )
 
 // TestFoldersThroughAPIAndCLI walks the folder toggles end to end against a

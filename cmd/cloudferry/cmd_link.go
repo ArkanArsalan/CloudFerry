@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 // stdin is where "Link now?" reads the answer (replaced in tests).

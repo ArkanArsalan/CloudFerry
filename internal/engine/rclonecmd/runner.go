@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 // DefaultStopTimeout is how long rclone gets after SIGTERM before it is

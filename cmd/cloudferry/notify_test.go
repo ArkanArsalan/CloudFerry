@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/platform"
-	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 type fakeNotifier struct {

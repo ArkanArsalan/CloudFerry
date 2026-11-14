@@ -4,7 +4,7 @@ Packaging design (FR-32): one spec, `packaging/rpm/cloudferry.spec`, three packa
 
 ## Before tagging
 
-- [ ] `docs/TASKS.md` milestone is approved by Bezon; `docs/CHANGELOG.md` is up to date.
+- [ ] `docs/TASKS.md` milestone is approved by Arkan; `docs/CHANGELOG.md` is up to date.
 - [ ] `gofmt -l .` is empty; `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...`, `make nautilus-test`, `make e2e` pass.
 - [ ] A license is chosen (PRD Q9) and set in the spec (`License:` and `%license`). The spec still says `LicenseRef-TODO`.
 - [ ] Version bumped: `Version:` in `packaging/rpm/cloudferry.spec` (the Makefile reads it; `Release:` back to 1 for a new version) and a new `%changelog` entry.
@@ -29,6 +29,6 @@ rpmlint dist/rpmbuild/RPMS/*/*.rpm dist/rpmbuild/SRPMS/*.src.rpm
 
 - [ ] `git tag vX.Y.Z && git push --tags`.
 - [ ] Build the SRPM from the tarball: `rpmbuild -bs --define "_topdir $PWD/dist/rpmbuild" packaging/rpm/cloudferry.spec` (after `make tarball` and copying it to `dist/rpmbuild/SOURCES/`; `make rpm` does this).
-- [ ] Upload: `copr-cli build OWNER/cloudferry dist/rpmbuild/SRPMS/cloudferry-*.src.rpm` for fedora-45 (and `fedora-rawhide`). TODO(Bezon): create the COPR project and put its name in `docs/INSTALL.md`.
+- [ ] Upload: `copr-cli build OWNER/cloudferry dist/rpmbuild/SRPMS/cloudferry-*.src.rpm` for fedora-45 (and `fedora-rawhide`). TODO(Arkan): create the COPR project and put its name in `docs/INSTALL.md`.
 - [ ] Install from COPR on a clean machine and run the checks above.
 - [ ] Create the GitHub release with the tarball attached and the changelog entry as notes.

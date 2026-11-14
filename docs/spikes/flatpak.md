@@ -57,7 +57,7 @@ get write access to `~/.local/share` for that).
 ## 5. Recommendation
 **No Flatpak for now.** The daemon, the systemd unit and the Nautilus extension must be on the host anyway, so an
 app-only Flatpak adds a second install path and two update channels (app and daemon must match the API version), with
-no gain on Fedora. If Bezon wants one later: app-only with the draft manifest `packaging/flatpak/io.github.arkanarsalan.cloudferry.yml`
+no gain on Fedora. If Arkan wants one later: app-only with the draft manifest `packaging/flatpak/io.github.arkanarsalan.cloudferry.yml`
 plus an API version check in the app. Risks: (1) app/daemon version skew; (2) purego/WebKit loading in the sandbox
 untested; (3) the `xdg-run` and maybe `home:ro` permissions draw reviewer attention; (4) Flathub needs offline vendored
 sources and a license (PRD Q9 open); (5) the tray needs the AppIndicator extension on GNOME.

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 // pairState is <state>/pairs/<pair>.json (D-031): written by link, by the

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 // memStore is an in-memory platform.Secrets: tests never touch the real

@@ -4,4 +4,4 @@
 
 **Checks.** `make app`, app gofmt / vet / tests (incl. 2 new arg tests), `make nautilus-test` (10): clean (Planner run).
 
-**UNVERIFIED (Bezon on screen).** The hand-off to an already running app, the event reaching a hidden window, scroll and highlight in the webview.
+**UNVERIFIED (Arkan on screen).** The hand-off to an already running app, the event reaching a hidden window, scroll and highlight in the webview.

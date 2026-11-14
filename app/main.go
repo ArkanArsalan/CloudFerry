@@ -12,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/bezon/cloudferry/app/internal/bridge"
+	"github.com/ArkanArsalan/CloudFerry/app/internal/bridge"
 )
 
 //go:embed all:frontend/dist

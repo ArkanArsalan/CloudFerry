@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/watcher"
+	"github.com/ArkanArsalan/CloudFerry/internal/watcher"
 )
 
 const (

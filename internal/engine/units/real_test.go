@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 // TestRealRcloneUnits runs the real rclone against two temp directories only

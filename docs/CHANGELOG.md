@@ -57,3 +57,8 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.2.4: multi-pair supervision (panic isolation, max 2 concurrent syncs).
 - 2026-11-14 M-R2: v0.2 complete + hardening round, QA APPROVE.
 - 2026-11-14 CO-2: small carry-over fixes; start-up scan for look-alike names.
+- 2026-11-15 Housekeeping (D-042): TASKS.md rewritten as one list in version order; stakeholder renamed Bezon → Arkan in all docs; unused qa-tester and code-reviewer agents deleted.
+- 2026-11-15 Plan simplified (D-043): remaining work is one milestone, v1.0 public release, in 3 tasks (V1-1 test fixes, V1-2 answers, V1-3 COPR + release); old carry-over notes archived.
+- 2026-11-15 D-044: Arkan answered 3 questions (keep safe sync, auto repair yes, conflict tie ok); module path renamed to github.com/ArkanArsalan/CloudFerry.
+- 2026-11-15 D-045: delete guard floor 5, Apache-2.0, COPR name cloudferry; new folder model under discussion.
+- 2026-11-15 D-046: v1.0 folder model (Fedora Link default, home folders, one-sided new folders auto-on); download on click moved to v2.0.

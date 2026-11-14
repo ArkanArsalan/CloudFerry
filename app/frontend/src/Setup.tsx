@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialogs } from "@wailsio/runtime";
-import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
-import type { LinkPreview, LoginStep } from "../bindings/github.com/bezon/cloudferry/api/models.js";
+import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
+import type { LinkPreview, LoginStep } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 type Step = "folder" | "connect" | "preview" | "done";
 

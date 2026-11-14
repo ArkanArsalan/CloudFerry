@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 // SAFETY: every test runs with HOME and all XDG dirs inside t.TempDir() and a

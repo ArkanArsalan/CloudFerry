@@ -23,7 +23,7 @@ import * as $models from "./models.js";
  * AddPair adds a folder (first-run step 1); it starts unlinked.
  */
 export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair> {
-    return $Call.ByID(4022799828, r);
+    return $Call.ByID(4014397677, r);
 }
 
 /**
@@ -31,42 +31,42 @@ export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair
  * answers 409 unless the pair is guard-stopped; its message reaches the user as is.
  */
 export function ConfirmDeletes(pair: string): $CancellablePromise<void> {
-    return $Call.ByID(1521635185, pair);
+    return $Call.ByID(996054762, pair);
 }
 
 /**
  * DefaultFolder is the suggested local folder of the first-run flow: ~/CloudFerry.
  */
 export function DefaultFolder(): $CancellablePromise<string> {
-    return $Call.ByID(1759752130);
+    return $Call.ByID(685980291);
 }
 
 /**
  * FolderApply switches a folder on, with the token of the preview the user saw.
  */
 export function FolderApply(pair: string, folder: string, token: string): $CancellablePromise<api$0.Pair> {
-    return $Call.ByID(3113561823, pair, folder, token);
+    return $Call.ByID(343317082, pair, folder, token);
 }
 
 /**
  * FolderOff switches a folder off; the cloud is never touched.
  */
 export function FolderOff(pair: string, folder: string, removeLocal: boolean): $CancellablePromise<api$0.FolderOffResult> {
-    return $Call.ByID(28375310, pair, folder, removeLocal);
+    return $Call.ByID(3650746383, pair, folder, removeLocal);
 }
 
 /**
  * FolderPreview shows what switching a folder on would do.
  */
 export function FolderPreview(pair: string, folder: string): $CancellablePromise<api$0.LinkPreview> {
-    return $Call.ByID(1702494275, pair, folder);
+    return $Call.ByID(3330106190, pair, folder);
 }
 
 /**
  * Folders lists the pair's top-level folders and its mode (whole or units).
  */
 export function Folders(pair: string): $CancellablePromise<api$0.FolderList> {
-    return $Call.ByID(3888430766, pair);
+    return $Call.ByID(1788654163, pair);
 }
 
 /**
@@ -74,63 +74,63 @@ export function Folders(pair: string): $CancellablePromise<api$0.FolderList> {
  * in includeOff (every off or new folder) become part of the whole sync.
  */
 export function FoldersDisable(pair: string, includeOff: string[] | null): $CancellablePromise<api$0.FoldersDisableResult> {
-    return $Call.ByID(3746479462, pair, includeOff);
+    return $Call.ByID(3073491381, pair, includeOff);
 }
 
 /**
  * FoldersEnable turns a whole-mode pair into folder mode; the folders in off stay off.
  */
 export function FoldersEnable(pair: string, off: string[] | null): $CancellablePromise<api$0.FoldersEnableResult> {
-    return $Call.ByID(286678509, pair, off);
+    return $Call.ByID(2887844284, pair, off);
 }
 
 /**
  * GetConfig returns the effective configuration (read-only).
  */
 export function GetConfig(): $CancellablePromise<api$0.Config> {
-    return $Call.ByID(3488048089);
+    return $Call.ByID(1649478976);
 }
 
 /**
  * GetConflicts lists the conflict copies that still exist (all pairs if pair is "").
  */
 export function GetConflicts(pair: string): $CancellablePromise<api$0.Conflict[] | null> {
-    return $Call.ByID(2056678022, pair);
+    return $Call.ByID(2368300525, pair);
 }
 
 /**
  * GetStatus returns the daemon and all pairs.
  */
 export function GetStatus(): $CancellablePromise<api$0.Status> {
-    return $Call.ByID(324811869);
+    return $Call.ByID(1239670760);
 }
 
 /**
  * History returns one page of past activity, newest first.
  */
 export function History(f: api$0.HistoryFilter): $CancellablePromise<$models.HistoryResult> {
-    return $Call.ByID(3964702907, f);
+    return $Call.ByID(3039815066, f);
 }
 
 /**
  * LinkApply links the pair, with the token of the preview the user saw.
  */
 export function LinkApply(pair: string, token: string): $CancellablePromise<api$0.Pair> {
-    return $Call.ByID(3825597315, pair, token);
+    return $Call.ByID(2879951946, pair, token);
 }
 
 /**
  * LinkPreview shows what the first link would do.
  */
 export function LinkPreview(pair: string): $CancellablePromise<api$0.LinkPreview> {
-    return $Call.ByID(4003113711, pair);
+    return $Call.ByID(1059257438, pair);
 }
 
 /**
  * LoginContinue answers the question of the previous sign-in step.
  */
 export function LoginContinue(pair: string, r: api$0.LoginContinueRequest): $CancellablePromise<api$0.LoginStep> {
-    return $Call.ByID(2366425575, pair, r);
+    return $Call.ByID(2304041078, pair, r);
 }
 
 /**
@@ -138,14 +138,14 @@ export function LoginContinue(pair: string, r: api$0.LoginContinueRequest): $Can
  * daemon (the 0600 socket) and is kept nowhere in the app.
  */
 export function LoginStart(pair: string, r: api$0.LoginStartRequest): $CancellablePromise<api$0.LoginStep> {
-    return $Call.ByID(2432961630, pair, r);
+    return $Call.ByID(2669307861, pair, r);
 }
 
 /**
  * OpenConfigFile opens the config file in the default editor.
  */
 export function OpenConfigFile(): $CancellablePromise<void> {
-    return $Call.ByID(3280362377);
+    return $Call.ByID(2999422826);
 }
 
 /**
@@ -153,61 +153,61 @@ export function OpenConfigFile(): $CancellablePromise<void> {
  * from the daemon and must be an existing directory.
  */
 export function OpenFolder(pair: string): $CancellablePromise<void> {
-    return $Call.ByID(1903152365, pair);
+    return $Call.ByID(961779930, pair);
 }
 
 /**
  * OpenInCloud opens the pair's web page of the cloud (https only).
  */
 export function OpenInCloud(pair: string): $CancellablePromise<void> {
-    return $Call.ByID(161078347, pair);
+    return $Call.ByID(3449777862, pair);
 }
 
 /**
  * Pause pauses a pair.
  */
 export function Pause(pair: string): $CancellablePromise<api$0.Pair> {
-    return $Call.ByID(1784223913, pair);
+    return $Call.ByID(1309528284, pair);
 }
 
 /**
  * PauseAll pauses every pair that is not paused yet.
  */
 export function PauseAll(): $CancellablePromise<void> {
-    return $Call.ByID(1094321904);
+    return $Call.ByID(3193030087);
 }
 
 /**
  * ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
  */
 export function ResolveConflict(r: api$0.ResolveRequest): $CancellablePromise<void> {
-    return $Call.ByID(257013349, r);
+    return $Call.ByID(879380968, r);
 }
 
 /**
  * Resume resumes a pair.
  */
 export function Resume(pair: string): $CancellablePromise<api$0.Pair> {
-    return $Call.ByID(79908846, pair);
+    return $Call.ByID(3595956773, pair);
 }
 
 /**
  * ResumeAll resumes every paused pair.
  */
 export function ResumeAll(): $CancellablePromise<void> {
-    return $Call.ByID(3525177725);
+    return $Call.ByID(1148646660);
 }
 
 /**
  * SyncAll asks for a sync of every pair.
  */
 export function SyncAll(): $CancellablePromise<void> {
-    return $Call.ByID(4052697797);
+    return $Call.ByID(98241144);
 }
 
 /**
  * SyncNow asks for a sync of one pair.
  */
 export function SyncNow(pair: string): $CancellablePromise<void> {
-    return $Call.ByID(1667856998, pair);
+    return $Call.ByID(1915144659, pair);
 }

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/history"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/history"
 )
 
 // A real in-process daemon (private rclone and temp dirs): a local edit that

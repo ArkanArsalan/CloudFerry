@@ -24,10 +24,10 @@ Then: the app test (`docs/reports/M-C.md`), folder toggles (`M-FT.md`, now also 
 
 ## Known issues
 - Not yet seen on screen: app panels, Nautilus emblems and menu, the single-instance hand-off.
-- Real iCloud not yet tested by Bezon (login/2FA, error texts, listing cost per folder unit).
+- Real iCloud not yet tested by Arkan (login/2FA, error texts, listing cost per folder unit).
 - While one folder is blocked, the pending count stays up for all folders until the next fully OK sync.
 
-## Questions for Bezon
+## Questions for Arkan
 1. New folders in folder mode: keep "ask first", or auto-switch-on one-sided new folders?
 2. Small folders and the delete guard: keep strict, or add a minimum number of deletes?
 3. Fast single-file upload (D-041): accept a tiny overwrite risk for speed? Default no.

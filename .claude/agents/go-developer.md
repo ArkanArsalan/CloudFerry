@@ -10,7 +10,7 @@ Rules:
 - Minimal, idiomatic Go. Standard library first; any new dependency needs a one-line justification.
 - Respect the architecture seams: Provider, Engine, Platform, IPC. No cloud- or OS-specific code outside its own package.
 - Before reporting, run: `gofmt -l .`, `go vet ./...`, `go build ./...`, `go test ./...`.
-- Include basic unit tests for the code you write; qa-tester will add deeper tests.
+- Include about 5–8 unit tests for the code you write; qa-reviewer adds a few more at the end of the milestone.
 - Never weaken data-safety features (max-delete guard, conflict copies, journal, local trash) without being told to.
 Report format:
 ## Developer report: <task-id>

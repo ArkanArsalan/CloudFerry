@@ -1,6 +1,6 @@
 ---
 name: qa-reviewer
-description: Tests and reviews a CloudFerry task in one pass after go-developer finishes. Replaces the separate qa-tester and code-reviewer steps. Use after each development task, before committing.
+description: Tests and reviews a whole CloudFerry milestone in one pass, after its last task. Use once per milestone, before the milestone report.
 tools: Read, Write, Edit, Bash, Glob, Grep
 model: sonnet
 ---

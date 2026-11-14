@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
+import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import { Conflict, formatBytes, formatTime } from "./model";
 
 type Keep = "original" | "copy" | "both";

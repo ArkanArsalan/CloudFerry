@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
-	"github.com/bezon/cloudferry/internal/ipc"
-	"github.com/bezon/cloudferry/internal/provider"
-	"github.com/bezon/cloudferry/internal/watcher"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/ipc"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider"
+	"github.com/ArkanArsalan/CloudFerry/internal/watcher"
 )
 
 // SAFETY: these tests use temp directories only: a fake rclone script or the

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 // The folder-toggle flows of FR-39 (D-040). Every method here is started by

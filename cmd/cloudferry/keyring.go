@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
-	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 const keyringSynopsis = "cloudferry keyring status [--config file]"

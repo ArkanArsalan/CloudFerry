@@ -58,7 +58,7 @@ Small unit: "too many deletes (>25%, 3 of 5)", pair unit blocked, 0 deleted. Del
 (1) a per-unit guard is never weaker than the whole-pair guard (it catches "delete one whole folder", which a whole-pair
 percentage lets through when the folder is under 25 % of the pair), (2) it is noisy for small units: units with fewer than
 4 entries trip on a single deleted file (1 of 3 = 33 %; 1 of 5 = 20 % passes), and
-a user tidying a 3-file folder gets a "confirm deletes" prompt. D-027 forbids a floor; this is Bezon's call (see risks).
+a user tidying a 3-file folder gets a "confirm deletes" prompt. D-027 forbids a floor; this is Arkan's call (see risks).
 A folder removed entirely on one side: listing error, abort, nothing deleted (any guard percent).
 
 **Q6 New folders (evidence/t6.txt).** `rclone lsf --dirs-only <root>` prints `Name/` per top-level directory for both the
@@ -99,7 +99,7 @@ The delete leg also counts against that unit's guard (Q5).
 
 ## Risks
 
-1. Small-unit delete guard noise (Q5): decision for Bezon (D-027 forbids a floor). Alternative that keeps strictness: keep the
+1. Small-unit delete guard noise (Q5): decision for Arkan (D-027 forbids a floor). Alternative that keeps strictness: keep the
    per-unit percent, but let the "confirm deletes" prompt be cheap for units with few entries.
 2. Switch-on with stale state replays old deletes into the cloud, and cloud-side deletes are not in our trash (Q3/Q7).
    Mitigation: always fresh link.

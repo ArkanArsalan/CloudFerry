@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 func init() { systemUnitPaths, systemNautilusPaths = nil, nil } // ignore a real install on the test machine

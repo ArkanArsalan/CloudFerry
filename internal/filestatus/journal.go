@@ -1,6 +1,6 @@
 package filestatus
 
-import "github.com/bezon/cloudferry/internal/journal"
+import "github.com/ArkanArsalan/CloudFerry/internal/journal"
 
 // Journal is a *journal.Journal that keeps a Tracker up to date. It is what
 // the syncer gets as its journal.

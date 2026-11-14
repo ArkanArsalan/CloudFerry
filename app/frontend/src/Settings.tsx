@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
-import type { Config } from "../bindings/github.com/bezon/cloudferry/api/models.js";
+import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
+import type { Config } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

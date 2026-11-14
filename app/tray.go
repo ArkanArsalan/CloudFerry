@@ -7,8 +7,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/app/internal/bridge"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/app/internal/bridge"
 )
 
 // tray is the system tray icon (StatusNotifierItem over D-Bus, so GNOME needs

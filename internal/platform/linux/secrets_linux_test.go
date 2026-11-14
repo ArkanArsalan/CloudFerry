@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 // The secret goes on stdin, never in argv; "not found", "unavailable" and a

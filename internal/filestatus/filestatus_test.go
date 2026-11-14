@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/ArkanArsalan/CloudFerry/internal/journal"
 )
 
 func newTracker(t *testing.T, mod func(*Config)) (*Tracker, string) {

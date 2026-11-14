@@ -28,7 +28,7 @@ cd ~/CloudFerry-build && git pull && make build && export PATH="$PATH:$HOME/go/b
 - One folder blocked by the delete guard blocks the pair until confirmed or switched off.
 - The extra time per folder on real iCloud is not measured yet.
 
-## Questions for Bezon
+## Questions for Arkan
 1. New folders: keep "ask before switching on", or let CloudFerry switch on by itself a new folder that exists on only one side?
 2. Small folders and the delete guard: keep strict (2 of 5 deleted asks for confirmation) or add a minimum number of deletes?
 

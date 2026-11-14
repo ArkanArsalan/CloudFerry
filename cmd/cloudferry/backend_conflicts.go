@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"io/fs"
 	"os"
 	"path"
@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/history"
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/history"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 // opResolved is the history op of a resolved conflict (kind "conflict").

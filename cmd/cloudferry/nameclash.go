@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/bezon/cloudferry/internal/watcher"
+	"github.com/ArkanArsalan/CloudFerry/internal/watcher"
 )
 
 // Apple clients write names decomposed (NFD), Linux tools usually composed

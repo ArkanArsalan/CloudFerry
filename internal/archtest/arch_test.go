@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-const mod = "github.com/bezon/cloudferry/"
+const mod = "github.com/ArkanArsalan/CloudFerry/"
 
 type pkg struct {
 	ImportPath string

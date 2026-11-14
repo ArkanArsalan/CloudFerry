@@ -1,9 +1,9 @@
-module github.com/bezon/cloudferry/app
+module github.com/ArkanArsalan/CloudFerry/app
 
 go 1.27
 
 require (
-	github.com/bezon/cloudferry v0.0.0
+	github.com/ArkanArsalan/CloudFerry v0.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
 )
 
@@ -16,4 +16,4 @@ require (
 	golang.org/x/term v0.46.0 // indirect
 )
 
-replace github.com/bezon/cloudferry => ../
+replace github.com/ArkanArsalan/CloudFerry => ../

@@ -5,8 +5,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 const authSynopsis = "cloudferry auth status [--config file] [pair]"

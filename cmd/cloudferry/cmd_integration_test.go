@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	nautilusext "github.com/bezon/cloudferry/integrations/nautilus"
-	"github.com/bezon/cloudferry/internal/platform"
+	nautilusext "github.com/ArkanArsalan/CloudFerry/integrations/nautilus"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 type fakeFM struct{ got platform.FileManagerExt }

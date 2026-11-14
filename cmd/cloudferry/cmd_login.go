@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 )
 
 const loginSynopsis = "cloudferry login [--config file] <pair>"

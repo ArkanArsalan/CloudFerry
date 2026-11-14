@@ -15,11 +15,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
-	"github.com/bezon/cloudferry/internal/engine/units"
-	"github.com/bezon/cloudferry/internal/provider"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 )
 
 // setup is the loaded configuration plus the platform glue.

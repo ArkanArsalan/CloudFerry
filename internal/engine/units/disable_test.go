@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 // syncUnits is the folder-mode sync the API runs first.

@@ -1,5 +1,5 @@
 // Plain helpers: wording and the shapes of the event data (docs/API.md).
-import type { Conflict, Pair } from "../bindings/github.com/bezon/cloudferry/api/models.js";
+import type { Conflict, Pair } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 export type { Conflict, Pair };
 

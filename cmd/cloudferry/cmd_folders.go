@@ -8,8 +8,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
 )
 
 const foldersUsageText = `Usage: cloudferry folders <list|enable|disable|on|off>

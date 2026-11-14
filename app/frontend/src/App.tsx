@@ -4,7 +4,7 @@ import Folders from "./Folders";
 import Conflicts from "./Conflicts";
 import Settings from "./Settings";
 import Setup from "./Setup";
-import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
+import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import {
   ACTIVITY_LIMIT, Activity, Conflict, DaemonEvent, OVERALL_TEXT, Pair, Progress,
   DELETE_LIST_LIMIT, activityFromEvent, activityFromHistory, deleteCountText, formatBytes, guardFolders,

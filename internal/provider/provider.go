@@ -3,8 +3,8 @@ package provider
 import (
 	"sort"
 
-	"github.com/bezon/cloudferry/internal/provider/icloud"
-	"github.com/bezon/cloudferry/internal/provider/rclone"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider/icloud"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider/rclone"
 )
 
 // Provider describes a cloud backend: how to address it and what to tell the

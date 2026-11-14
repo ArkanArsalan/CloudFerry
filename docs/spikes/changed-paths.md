@@ -55,7 +55,7 @@ remote and absent from the listing. Otherwise do a full bisync. Results:
 - new on both sides, remote file deleted meanwhile: UNSAFE, falls back to full bisync.
 - Limit 1, a window: a remote edit between the stat and the copyto is lost (tested). It is a few hundred ms wide, but
   not zero. A full bisync has the same race against its own listing; the difference is that it detects it at the end
-  or keeps both. Bezon's call whether that residual is acceptable for FR-13.
+  or keeps both. Arkan's call whether that residual is acceptable for FR-13.
 - Limit 2, it reads rclone's private listing format (`# bisync listing v1`), so it needs the D-026 style version gate
   and a fallback to full bisync when the format or file is missing, older than the last successful run, or a run ended
   in error (`.lst-err`). An own record of "remote state at last sync" would avoid this but costs more code.
@@ -99,7 +99,7 @@ so the poll interval, not the event path, pays. It also needs the folder-toggle 
 1. Do not use bisync flags to narrow a run. Nothing in 1.75.2 does it safely.
 2. FR-13 (a)+(b) is reachable only by A' (guarded copyto, full bisync left to the normal poll). It satisfies (b)
    with evidence and never silently overwrites, apart from the narrow stat-to-copy window (Limit 1) and rclone's
-   private listing format (Limit 2). If Bezon does not accept those, re-scope under FR-13 (c): "safety wins", and FR-13
+   private listing format (Limit 2). If Arkan does not accept those, re-scope under FR-13 (c): "safety wins", and FR-13
    becomes "debounced single full bisync" plus B's per-unit runs.
 3. Whichever is chosen, the event path never copies by itself unless the guard says SAFE; every other case falls
    back to a full bisync. A test for the "remote changed" case (Q3 #3) must be pinned, like the golden invocation.

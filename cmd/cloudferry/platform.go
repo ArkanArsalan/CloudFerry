@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/platform"
-	"github.com/bezon/cloudferry/internal/provider"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 )
 
 // platformEnv builds the config environment from the current platform and the

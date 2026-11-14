@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezon/cloudferry/api"
-	"github.com/bezon/cloudferry/internal/syncer"
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 const statusSynopsis = "cloudferry status [--config file] [pair]"

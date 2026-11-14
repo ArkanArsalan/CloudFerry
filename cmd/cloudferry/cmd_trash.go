@@ -11,7 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 const trashUsageText = `Usage: cloudferry trash <list|restore|empty>

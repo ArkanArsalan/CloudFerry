@@ -1,6 +1,6 @@
 # Milestone report: fast path to the desktop app (steps A, B, C)
 
-- **Date:** 2026-11-14. **Status:** all steps done; short QA passes after B and C both APPROVE. **Waiting for:** Bezon to try the app and the in-app setup on real iCloud.
+- **Date:** 2026-11-14. **Status:** all steps done; short QA passes after B and C both APPROVE. **Waiting for:** Arkan to try the app and the in-app setup on real iCloud.
 
 ## What works now
 

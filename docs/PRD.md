@@ -6,8 +6,8 @@
 |---|---|
 | Status | **Approved by stakeholder 2026-11-11** |
 | Version | 1.0 (2026-11-11) |
-| Stakeholder | Bezon |
-| Binary / module | `cloudferry` / `github.com/bezon/cloudferry` |
+| Stakeholder | Arkan |
+| Binary / module | `cloudferry` / `github.com/ArkanArsalan/CloudFerry` |
 | Scope now | Fedora (GNOME, Nautilus) + iCloud Drive |
 
 ## 0. Environment check (2026-11-11)
@@ -32,7 +32,7 @@ Nothing blocks v0.1–v0.3. The Nautilus extension API on this machine was inspe
 ## 1. Problem, goals, non-goals
 
 ### Problem
-Bezon uses an iPhone with iCloud Drive and a Fedora laptop. Apple ships no iCloud client for Linux. `rclone mount` makes iCloud files visible on Fedora, but local adds, updates and deletes are not reliably synced back. He wants true two-way sync that works in the background.
+Arkan uses an iPhone with iCloud Drive and a Fedora laptop. Apple ships no iCloud client for Linux. `rclone mount` makes iCloud files visible on Fedora, but local adds, updates and deletes are not reliably synced back. Arkan wants true two-way sync that works in the background.
 
 ### Goals
 - G1. A normal local folder (e.g. `~/iCloud`) stays in two-way sync with iCloud Drive with no manual steps.
@@ -43,7 +43,7 @@ Bezon uses an iPhone with iCloud Drive and a Fedora laptop. Apple ships no iClou
 
 ### Non-goals (now)
 - Other clouds and other OSes (seams only).
-- On-demand / placeholder files. Every synced file is fully downloaded.
+- On-demand / placeholder files (download on click). Every synced file is fully downloaded. Planned for v2.0 (D-046).
 - iCloud Photos, shared-folder permissions, version history browsing.
 - Accounts with Advanced Data Protection (unsupported by rclone's backend).
 - Real-time push from iCloud. Remote changes arrive by polling.
@@ -83,8 +83,8 @@ Status: **Now** = Fedora + iCloud scope. **Future** = seam only, not built. "Ms"
 | FR-10 | **Safe first link and re-link.** | Now / v0.1 | (a) `cloudferry link` shows a dry-run summary (files to upload, to download, differing on both sides) and requires confirmation. (b) First link deletes nothing on either side; a file differing on both sides keeps both versions. (c) The daemon never performs a first link or a re-link (resync) on its own; if the engine demands one, the pair goes **blocked** and the user is told. |
 | FR-11 | **Reliability.** | Now / v0.1 | (a) Failed syncs retry with exponential backoff (30 s → 30 min cap) and reset on success. (b) A sync interrupted by crash, reboot or kill recovers on the next run without user action and without data loss. (c) Stale engine lock files from a dead process are cleared safely. (d) Network-down is distinguished from other failures and shown as "offline". |
 | FR-12 | **Ignore rules.** | Now / v0.1 | (a) Built-in ignores for editor/OS temp files (`.~lock.*`, `*.swp`, `.goutputstream-*`, `*.part`, `.DS_Store`, …). (b) Per-pair extra patterns in config. (c) The watcher and the engine use the same rule set. (d) Changing rules on a linked pair is detected and handled by a guided re-link, never silently. |
-| FR-38 | **Dedicated cloud folder.** CloudFerry syncs with one folder it creates in iCloud Drive, not the whole drive. | Now / v0.1 | (a) A pair's remote path defaults to `CloudFerry` in the drive root (name configurable). (b) `cloudferry link` creates the folder if it does not exist and says so. (c) Nothing outside that folder is ever listed, changed or deleted. (d) An empty remote path (whole drive) is rejected unless `allow_drive_root = true` is set. |
-| FR-39 | **Folder toggles (selective sync).** The user chooses which top-level folders inside the dedicated folder sync to this computer. | Now / v0.2 (engine + CLI), v0.3 (API), v0.5 (app toggles) | Preceded by spike T-0.2.10. (a) The daemon lists the folders with on/off state. (b) Switching a folder off stops syncing it, deletes nothing in the cloud, and leaves the local copy unless the user chooses to remove it (then it goes to trash). (c) Switching a folder on runs the safe first-link flow for that folder only: nothing deleted, differing files keep both versions. (d) Toggling one folder does not re-link or disturb the others. (e) A new top-level folder created locally is switched on automatically; a new one in the cloud follows the pair's `new_folders` setting (default on). (f) Files directly in the root always sync. |
+| FR-38 | **Dedicated cloud folder.** CloudFerry syncs with one folder it creates in iCloud Drive, not the whole drive. | Now / v0.1 | (a) A pair's remote path defaults to `Fedora Link` in the drive root (asked at setup, changeable; was `CloudFerry` until D-046). (b) `cloudferry link` creates the folder if it does not exist and says so. (c) Nothing outside that folder is ever listed, changed or deleted. (d) An empty remote path (whole drive) is rejected unless `allow_drive_root = true` is set. |
+| FR-39 | **Folder toggles (selective sync).** The user chooses which top-level folders inside the dedicated folder sync to this computer. | Now / v0.2 (engine + CLI), v0.3 (API), v0.5 (app toggles) | Preceded by spike T-0.2.10. (a) The daemon lists the folders with on/off state. (b) Switching a folder off stops syncing it, deletes nothing in the cloud, and leaves the local copy unless the user chooses to remove it (then it goes to trash). (c) Switching a folder on runs the safe first-link flow for that folder only: nothing deleted, differing files keep both versions. (d) Toggling one folder does not re-link or disturb the others. (e) A new top-level folder created locally is switched on automatically; a new one in the cloud follows the pair's `new_folders` setting (default on). (f) Files directly in the root always sync. (g) **Home folders (D-046, v1.0):** a top-level folder of the home folder (e.g. `~/Documents`) can be switched on; it syncs two-way, in place, with `<dedicated folder>/<name>`. (h) From v1.0 a new folder present on one side only is switched on automatically (D-046). |
 | FR-13 | **Changed-paths sync.** When only a few known local paths changed, avoid a full two-sided scan. | Now / v0.2 | Preceded by a spike (see R4): rclone's bisync does not accept `--files-from` from the caller. (a) A single small local edit is uploaded without listing the whole remote. (b) The result is indistinguishable from a full sync: the next full sync finds nothing to do and reports no conflict. (c) If the spike finds no safe way, this FR is re-scoped with the stakeholder; safety wins over speed. |
 
 ### 3.2 Interfaces and architecture seams
@@ -131,7 +131,7 @@ These hold in every milestone. The code reviewer checks each change against them
 - **I1.** The daemon never runs a first link or re-link (bisync `--resync`) by itself.
 - **I2.** An auth, network or listing failure is never interpreted as "the other side is empty".
 - **I3.** Every file a sync deletes or overwrites locally goes to the local trash first.
-- **I4.** The delete guard is bypassed only by an explicit user action for that one sync.
+- **I4.** The delete guard is bypassed only by an explicit user action for that one sync. (Fewer than 5 deletes never trip the guard: D-045, D-046 (d).)
 - **I5.** At most one sync per pair at a time, across processes (lock), including CLI-triggered syncs.
 - **I6.** A journal entry is cleared only by a successful sync that started after it was written.
 - **I7.** CloudFerry deletes nothing outside the sync folders and its own state/trash dirs.
@@ -350,7 +350,8 @@ Items are grouped under one "CloudFerry" submenu and appear only inside sync pai
 | v0.3 | Daemon API | Unix-socket IPC, per-file status, live progress + history store, CLI on the API, notifications, auth-expiry detection, credential storage, pause/resume | 19–24, 37 |
 | v0.4 | Nautilus | Status indicators, right-click actions | 25, 26 |
 | v0.5 | Desktop app | Tray, activity feed, conflict resolver, settings, webview login | 27–31 |
-| v0.6 | Packaging | RPM/COPR, Flatpak | 32 |
+| v0.6 | Packaging | RPM spec, tarball, install docs (Flatpak: not for now) | 32 |
+| v1.0 | Public release (last milestone, D-043) | Fixes from real-iCloud tests, stakeholder answers applied, license, COPR build, GitHub release | all, 32 |
 | Future | | Embedded librclone, more clouds, macOS, Windows | 33–36 |
 
 Two changes from the brief, both for safety, both small: the guided first link (FR-10) and the raw local trash (FR-9a) are in v0.1 rather than later, because v0.1 is the first version tested against the real iCloud account.
@@ -368,7 +369,7 @@ Recommended answer first in each. Q1–Q5 affect v0.1.
 - **Q3. Delete guard threshold.** *Recommended:* stop when a sync would delete more than 25 % of files (rclone's default is 50 %). Alternative: also an absolute cap (e.g. 100 files).
 - **Q4. Conflict copies sync to iCloud too.** The losing version is renamed `name.conflict1.ext` and exists on both sides, so you also see it on the iPhone. *Recommended:* accept; it is rclone's native behaviour and keeps both sides identical. Alternative: keep losers only in the local trash (more custom logic).
 - **Q5. Trash.** Local retention 30 days? Should files deleted *from iCloud* by a laptop-side delete also be kept in a remote trash folder, or is iCloud's own "Recently Deleted" enough? *Recommended:* 30 days local, rely on iCloud for remote.
-- **Q6. Module path.** You specified `github.com/bezon/cloudferry`, but the repo is `github.com/ArkanArsalan/CloudFerry`. `go install` only works if they match. *Recommended:* keep your path for now (it only matters for `go install` by others); change before v0.6 if the repo stays where it is.
+- **Q6. Module path.** You specified `github.com/ArkanArsalan/CloudFerry`, but the repo is `github.com/ArkanArsalan/CloudFerry`. `go install` only works if they match. *Recommended:* keep your path for now (it only matters for `go install` by others); change before v0.6 if the repo stays where it is.
 - **Q7. Tray on GNOME.** GNOME shows no tray icons without the AppIndicator extension (`gnome-shell-extension-appindicator`). Install it for v0.5, or should the app be a normal window with notifications only?
 - **Q8. Nautilus extension language.** *Recommended:* Python via `nautilus-python` (one small file, needs `sudo dnf install nautilus-python`). Alternative: C (no Python dependency, more build and packaging work).
 - **Q9. Git and GitHub.** One commit per task locally is in your brief. When should I push to GitHub: after every task, or only after you approve a milestone? Which license (MIT recommended, matching rclone)?

@@ -12,7 +12,7 @@ Target: Fedora 45 (x86_64). The RPM is split into three packages:
 
 ## 1. From COPR
 
-TODO(Bezon): the COPR project does not exist yet. Replace `OWNER/cloudferry` below once it does.
+TODO(Arkan): the COPR project does not exist yet. Replace `OWNER/cloudferry` below once it does.
 
 ```
 sudo dnf copr enable OWNER/cloudferry

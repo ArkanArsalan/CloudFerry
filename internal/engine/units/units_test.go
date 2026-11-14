@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bezon/cloudferry/internal/engine"
-	"github.com/bezon/cloudferry/internal/trash"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
 // fake is the inner engine: it records requests and answers from a script.

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bezon/cloudferry/internal/config"
-	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
-	"github.com/bezon/cloudferry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 // testStore is an in-memory credential store; the real Secret Service is
