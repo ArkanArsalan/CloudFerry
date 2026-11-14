@@ -1,0 +1,39 @@
+# DRAFT, UNVERIFIED (flatpak-builder was not installed when this was written; see docs/spikes/flatpak.md).
+# App-only Flatpak: the desktop app talks to the host daemon (RPM package "cloudferry").
+app-id: io.github.arkanarsalan.cloudferry
+runtime: org.gnome.Platform
+runtime-version: '50'   # TODO: pick the newest GNOME runtime that ships WebKitGTK 6.0 (check `flatpak remote-info flathub org.gnome.Platform//<v>`)
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
+command: cloudferry-app
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=ipc
+  # Host daemon socket: $XDG_RUNTIME_DIR/cloudferry/daemon.sock
+  - --filesystem=xdg-run/cloudferry
+  # Tray (StatusNotifierItem)
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.kde.StatusNotifierItem-*
+  # Folders and https links go through xdg-open -> OpenURI portal: no extra permission.
+  # Notifications are sent by the daemon (host), so the app needs none.
+modules:
+  - name: cloudferry-app
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/golang/bin
+      env:
+        CGO_ENABLED: '0'
+        GOFLAGS: -mod=vendor
+        GOTOOLCHAIN: local
+    build-commands:
+      - cd app && go build -tags purego,production -trimpath -ldflags "-s -w" -o /app/bin/cloudferry-app .
+      - install -Dpm 0644 packaging/desktop/cloudferry-app.desktop /app/share/applications/io.github.arkanarsalan.cloudferry.desktop
+      - sed -i 's/^Icon=cloudferry/Icon=io.github.arkanarsalan.cloudferry/' /app/share/applications/io.github.arkanarsalan.cloudferry.desktop
+      - install -Dpm 0644 app/build/appicon.svg /app/share/icons/hicolor/scalable/apps/io.github.arkanarsalan.cloudferry.svg
+    sources:
+      - type: archive
+        path: ../../dist/cloudferry-0.6.0.tar.gz   # from `make tarball` (vendored, prebuilt frontend)
+        strip-components: 1
