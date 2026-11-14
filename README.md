@@ -4,7 +4,27 @@ Carries your files between your cloud and your desktop, both ways.
 
 ## Status
 
-Early development. Not usable yet.
+Version 1.0.0 (see [docs/RELEASE-NOTES-1.0.0.md](docs/RELEASE-NOTES-1.0.0.md)). Licensed under Apache-2.0. Test on a throwaway folder first.
+
+## Install
+
+Fedora 45 from COPR (`<fas-user>` is the owner of the COPR project):
+
+```
+sudo dnf copr enable <fas-user>/cloudferry
+sudo dnf install cloudferry cloudferry-app cloudferry-nautilus
+systemctl --user enable --now cloudferry.service
+```
+
+From the release tarball (it carries `vendor/` and the built frontend, so no network is needed; needs Go 1.27, rclone):
+
+```
+tar xf cloudferry-1.0.0.tar.gz && cd cloudferry-1.0.0
+GOFLAGS=-mod=vendor make build                         # bin/cloudferry
+(cd app && GOFLAGS=-mod=vendor CGO_ENABLED=0 go build -tags purego,production -trimpath -o ../bin/cloudferry-app .)
+```
+
+From source (git checkout): see Build and Desktop app below. Details, upgrade and uninstall: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Quickstart (v0.1, Linux)
 
