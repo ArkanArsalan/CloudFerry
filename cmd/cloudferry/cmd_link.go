@@ -83,7 +83,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "WARNING: %s is on a %s filesystem (kept in memory): its contents vanish on reboot, and CloudFerry would then see an empty folder.\n", local, t)
 	}
 	fmt.Fprintf(stdout, "Checking what differs between %s and %s ...\n", local, dest(p))
-	pv, err := a.runner.PreviewLink(ctx, lreq)
+	pv, err := a.eng().PreviewLink(ctx, lreq)
 	if err != nil {
 		if errors.Is(err, engine.ErrAlreadyLinked) {
 			fmt.Fprintf(stderr, "cloudferry link: this pair already has sync state in %s, so it was linked before. v0.1 cannot link a pair a second time.\n", pp.WorkDir)
@@ -103,7 +103,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	res, err := a.runner.ApplyLink(ctx, lreq, pv)
+	res, err := a.eng().ApplyLink(ctx, lreq, pv)
 	if err != nil || res.Outcome != engine.OK {
 		if err != nil {
 			fmt.Fprintf(stderr, "cloudferry link: the link failed: %v\n", err)

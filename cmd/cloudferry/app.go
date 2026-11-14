@@ -18,6 +18,7 @@ import (
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
 	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
+	"github.com/bezon/cloudferry/internal/engine/units"
 	"github.com/bezon/cloudferry/internal/provider"
 )
 
@@ -313,6 +314,10 @@ func authHelp(p config.Pair) string {
 	}
 	return ""
 }
+
+// eng is the engine every pair is synced through: the rclone runner wrapped
+// by the sync-units engine, which passes whole-pair mode through unchanged.
+func (a *app) eng() engine.Engine { return units.New(a.runner) }
 
 func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }
 

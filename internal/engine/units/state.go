@@ -1,0 +1,199 @@
+package units
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/bezon/cloudferry/internal/engine"
+)
+
+// Pair modes.
+const (
+	ModeWhole = "whole"
+	ModeUnits = "units"
+)
+
+// RootID is the id (and work dir name) of the root unit. Folder ids always
+// start with "f-", so no folder can collide with it.
+const RootID = "root"
+
+// Unit is one sync unit of a pair in units mode.
+type Unit struct {
+	Folder      string `json:"folder"` // top-level folder name; "" for the root unit
+	ID          string `json:"id"`     // FolderID(Folder), or RootID
+	On          bool   `json:"on"`
+	Linked      bool   `json:"linked"`
+	LastOutcome string `json:"last_outcome,omitempty"` // engine.Outcome name of the last run
+}
+
+// State is the contents of <WorkDir>/units/state.json.
+type State struct {
+	Mode  string `json:"mode"`
+	Root  Unit   `json:"root"`
+	Units []Unit `json:"units"` // folder units
+}
+
+// Store reads and writes the state file of one pair. Dir is the pair's engine
+// work dir (Request.WorkDir).
+type Store struct{ Dir string }
+
+func (s Store) path() string { return filepath.Join(s.Dir, "units", "state.json") }
+
+// Load returns the state. A missing file is whole mode.
+func (s Store) Load() (State, error) {
+	b, err := os.ReadFile(s.path())
+	if errors.Is(err, fs.ErrNotExist) {
+		return State{Mode: ModeWhole}, nil
+	}
+	if err != nil {
+		return State{}, err
+	}
+	var st State
+	if err := json.Unmarshal(b, &st); err != nil {
+		return State{}, fmt.Errorf("units: cannot read %s: %w", s.path(), err)
+	}
+	if err := st.validate(); err != nil {
+		return State{}, fmt.Errorf("units: %s: %w", s.path(), err)
+	}
+	return st, nil
+}
+
+// Save writes the state atomically (0600).
+func (s Store) Save(st State) error {
+	if st.Mode == "" {
+		st.Mode = ModeWhole
+	}
+	if st.Mode == ModeUnits {
+		st.Root.ID = RootID
+	}
+	if err := st.validate(); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(s.path())
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return writeFileAtomic(s.path(), append(b, '\n'))
+}
+
+func writeFileAtomic(path string, content []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".units-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(content); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func (st State) validate() error {
+	switch st.Mode {
+	case ModeWhole:
+		return nil
+	case ModeUnits:
+	default:
+		return fmt.Errorf("unknown mode %q", st.Mode)
+	}
+	if st.Root.ID != RootID {
+		return fmt.Errorf("root unit has id %q, want %q", st.Root.ID, RootID)
+	}
+	seen := map[string]bool{}
+	for _, u := range st.Units {
+		if err := checkFolder(u.Folder); err != nil {
+			return err
+		}
+		if u.ID != FolderID(u.Folder) {
+			return fmt.Errorf("folder %q has id %q, want %q", u.Folder, u.ID, FolderID(u.Folder))
+		}
+		if seen[u.Folder] {
+			return fmt.Errorf("folder %q is listed twice", u.Folder)
+		}
+		seen[u.Folder] = true
+	}
+	return nil
+}
+
+// checkFolder accepts a single path component.
+func checkFolder(name string) error {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+		return fmt.Errorf("invalid folder name %q", name)
+	}
+	return nil
+}
+
+// FolderID is a safe, collision-free file name for a folder name: lowercase
+// ASCII letters, digits and "-" are kept, every other byte (including upper
+// case, so names that differ only in case stay distinct on case-insensitive
+// disks) becomes "_" plus two hex digits. Very long ids are cut and ended
+// with a hash of the full name.
+func FolderID(name string) string {
+	const hexd = "0123456789abcdef"
+	var b strings.Builder
+	b.WriteString("f-")
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('_')
+			b.WriteByte(hexd[c>>4])
+			b.WriteByte(hexd[c&15])
+		}
+	}
+	id := b.String()
+	if len(id) > 80 {
+		sum := sha256.Sum256([]byte(name))
+		id = id[:48] + "-" + hex.EncodeToString(sum[:12])
+	}
+	return id
+}
+
+// parseOutcome is the inverse of engine.Outcome.String; ok is false for "".
+func parseOutcome(s string) (engine.Outcome, bool) {
+	for o := engine.OK; o <= engine.Fatal; o++ {
+		if o.String() == s {
+			return o, true
+		}
+	}
+	return 0, false
+}
+
+func (u Unit) lastOutcome() (engine.Outcome, bool) { return parseOutcome(u.LastOutcome) }
+
+// sortedOn returns the folder units that are on and linked, by name.
+func (st State) sortedOn() []Unit {
+	var out []Unit
+	for _, u := range st.Units {
+		if u.On && u.Linked {
+			out = append(out, u)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Folder < out[j].Folder })
+	return out
+}

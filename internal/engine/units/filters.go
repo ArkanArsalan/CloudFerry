@@ -1,0 +1,59 @@
+package units
+
+import (
+	"fmt"
+	"strings"
+)
+
+// rootExcludes are the fixed lines that keep the root unit out of every
+// top-level folder. They never change (D-040 (1)): changing them would force
+// a resync of every pair.
+const rootExcludes = "- /*/\n- /*/**\n"
+
+// rootFilters is the root unit's filters file: the pair's lines, then the
+// fixed lines.
+func rootFilters(pair []byte) []byte {
+	b := append([]byte(nil), pair...)
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		b = append(b, '\n')
+	}
+	return append(b, rootExcludes...)
+}
+
+// folderFilters translates the pair's filters file for the unit of one
+// top-level folder. Lines that are not root-anchored (no leading "/" after the
+// rule sign), comments and blank lines are copied. A root-anchored line whose
+// first component is exactly the folder loses that component ("/Work/build"
+// becomes "/build"); one whose first component is a different literal name
+// applies to the root only and is dropped. A line it cannot translate with
+// certainty is an error: a glob in the first component followed by more path,
+// or a line that names the folder itself.
+func folderFilters(pair []byte, folder string) ([]byte, error) {
+	var out strings.Builder
+	for _, line := range strings.SplitAfter(string(pair), "\n") {
+		if line == "" {
+			continue
+		}
+		text := strings.TrimRight(line, "\r\n")
+		if len(text) < 3 || (text[0] != '+' && text[0] != '-') || text[1] != ' ' || text[2] != '/' {
+			out.WriteString(strings.TrimRight(line, "\r\n") + "\n")
+			continue
+		}
+		sign, pat := text[:2], text[2:] // pat starts with "/"
+		first, rest, more := strings.Cut(pat[1:], "/")
+		switch {
+		case strings.ContainsAny(first, `*?[]{}\`):
+			if more {
+				return nil, fmt.Errorf("units: cannot apply the ignore rule %q to folder %q: it names folders with a pattern; rewrite it without a leading \"/\" or name the folder", text, folder)
+			}
+			// Only matches entries directly in the pair root: root only.
+		case first != folder:
+			// Another folder, or a root file: root only.
+		case !more || rest == "":
+			return nil, fmt.Errorf("units: the ignore rule %q ignores the folder %q itself, so it cannot be synced as a folder", text, folder)
+		default:
+			out.WriteString(sign + "/" + rest + "\n")
+		}
+	}
+	return []byte(out.String()), nil
+}

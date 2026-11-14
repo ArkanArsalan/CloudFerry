@@ -178,9 +178,9 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	}
 	if repair {
 		// The pair lock is held (above) while the syncer calls this.
-		cfg.Repair = func(context.Context) error { return a.runner.RepairListings(pp.WorkDir) }
+		cfg.Repair = func(context.Context) error { return a.eng().RepairListings(pp.WorkDir) }
 	}
-	s, err := syncer.New(cfg, a.runner, j, w.Events())
+	s, err := syncer.New(cfg, a.eng(), j, w.Events())
 	if err != nil {
 		j.Close()
 		return fail(err)

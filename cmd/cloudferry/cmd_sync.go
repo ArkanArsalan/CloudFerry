@@ -190,17 +190,17 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 	req.ForceDeletes = confirm // one user-confirmed run (I4); never set otherwise
 	m := j.Mark()              // only entries written before the run may be acknowledged
 	fmt.Fprintf(stdout, "Syncing %q (%s <-> %s) ...\n", p.Name, local, dest(p))
-	res, err := a.runner.Sync(ctx, req)
+	res, err := a.eng().Sync(ctx, req)
 	if err == nil && res.Outcome == engine.NeedsRepair {
 		// D-026: one repair and one more run, only for a covered rclone version.
 		if ok, ver := a.repairSupported(ctx); !ok {
 			fmt.Fprintf(stdout, "rclone needs repair after an interrupted sync, but automatic repair is off for rclone version %q.\n", ver)
-		} else if rerr := a.runner.RepairListings(pp.WorkDir); rerr != nil {
+		} else if rerr := a.eng().RepairListings(pp.WorkDir); rerr != nil {
 			fmt.Fprintf(stdout, "rclone needs repair after an interrupted sync, but the repair failed: %v\n", rerr)
 		} else {
 			fmt.Fprintln(stdout, "repaired rclone state after an interrupted run; syncing once more ...")
 			req.ForceDeletes = false // the retry never carries the force flag (D-034)
-			res, err = a.runner.Sync(ctx, req)
+			res, err = a.eng().Sync(ctx, req)
 		}
 	}
 	if err == nil && res.Outcome == engine.OK {

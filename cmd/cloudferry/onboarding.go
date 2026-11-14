@@ -329,7 +329,7 @@ func (b *daemonBackend) LinkPreview(ctx context.Context, name string) (api.LinkP
 	var pv engine.Preview
 	var perr error
 	if err := d.s.RunIdle(ctx, func() error {
-		pv, perr = b.onb.a.runner.PreviewLink(ctx, lreq)
+		pv, perr = b.onb.a.eng().PreviewLink(ctx, lreq)
 		return nil
 	}); err != nil {
 		return api.LinkPreview{}, fmt.Errorf("%w: waited too long for a running sync: %v", api.ErrUnavailable, err)
@@ -384,7 +384,7 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (api.
 			return nil
 		}
 		// The daemon's context, not the request's: a window that closes must not stop a link half-way.
-		res, aerr = b.onb.a.runner.ApplyLink(b.onb.ctx, lreq, engine.Preview{Token: token})
+		res, aerr = b.onb.a.eng().ApplyLink(b.onb.ctx, lreq, engine.Preview{Token: token})
 		if aerr != nil || res.Outcome != engine.OK {
 			return nil
 		}

@@ -31,3 +31,4 @@ One line per completed task, newest last.
 - 2026-11-14 C3b: in-app onboarding: daemon starts without config; add a folder, connect iCloud (Apple ID, password, 2FA) and first link with preview through the API; Sign in again; pairs added and linked without a restart.
 - 2026-11-14 M-C: quick QA over step C: APPROVE. Fast path to the desktop app complete; report docs/reports/M-C.md.
 - 2026-11-14 T-0.2.10: folder-toggles spike done; design accepted (D-040).
+- 2026-11-14 T-0.2.11: sync units engine (whole mode unchanged; units mode runs folders one by one).

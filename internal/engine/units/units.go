@@ -1,0 +1,372 @@
+package units
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/trash"
+)
+
+// Engine implements engine.Engine over an inner engine.
+type Engine struct{ inner engine.Engine }
+
+var _ engine.Engine = (*Engine)(nil)
+
+// New wraps inner.
+func New(inner engine.Engine) *Engine { return &Engine{inner: inner} }
+
+func (e *Engine) RepairSupported(ctx context.Context) bool    { return e.inner.RepairSupported(ctx) }
+func (e *Engine) Version(ctx context.Context) (string, error) { return e.inner.Version(ctx) }
+func (e *Engine) ConfigFile(ctx context.Context) (string, error) {
+	return e.inner.ConfigFile(ctx)
+}
+
+// errUnitsLink is returned for a link in units mode (T-0.2.12 adds it).
+var errUnitsLink = errors.New("this pair syncs folder by folder; link folders one at a time")
+
+func (e *Engine) PreviewLink(ctx context.Context, req engine.LinkRequest) (engine.Preview, error) {
+	if st, err := (Store{req.WorkDir}).Load(); err != nil {
+		return engine.Preview{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
+	} else if st.Mode == ModeUnits {
+		return engine.Preview{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, errUnitsLink)
+	}
+	return e.inner.PreviewLink(ctx, req)
+}
+
+func (e *Engine) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine.Preview) (engine.Result, error) {
+	if st, err := (Store{req.WorkDir}).Load(); err != nil {
+		return engine.Result{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
+	} else if st.Mode == ModeUnits {
+		return engine.Result{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, errUnitsLink)
+	}
+	return e.inner.ApplyLink(ctx, req, p)
+}
+
+// RepairListings repairs the units whose last outcome was NeedsRepair. In
+// whole mode it is a pass-through.
+func (e *Engine) RepairListings(pairWorkDir string) error {
+	st, err := (Store{pairWorkDir}).Load()
+	if err != nil {
+		return err
+	}
+	if st.Mode != ModeUnits {
+		return e.inner.RepairListings(pairWorkDir)
+	}
+	all := append([]Unit{st.Root}, st.sortedOn()...)
+	for _, u := range all {
+		if o, ok := u.lastOutcome(); ok && o == engine.NeedsRepair {
+			if err := e.inner.RepairListings(unitWorkDir(pairWorkDir, u.ID)); err != nil {
+				return fmt.Errorf("%s: %w", unitLabel(u), err)
+			}
+		}
+	}
+	return nil
+}
+
+func unitWorkDir(pairWorkDir, id string) string { return filepath.Join(pairWorkDir, "units", id) }
+
+func unitLabel(u Unit) string {
+	if u.Folder == "" {
+		return "the files in the top folder"
+	}
+	return "folder " + u.Folder
+}
+
+// joinDest appends folder to a Dest: "remote:path", "remote:" or an absolute path.
+func joinDest(dest, folder string) string {
+	if filepath.IsAbs(dest) {
+		return filepath.Join(dest, folder)
+	}
+	if strings.HasSuffix(dest, ":") {
+		return dest + folder
+	}
+	return strings.TrimRight(dest, "/") + "/" + folder
+}
+
+// unitFiltersPath is the unit's filters file, in a directory next to the pair's.
+func unitFiltersPath(pairFilters, id string) string {
+	base := strings.TrimSuffix(filepath.Base(pairFilters), filepath.Ext(pairFilters))
+	return filepath.Join(filepath.Dir(pairFilters), base+".units", id+".txt")
+}
+
+func writeIfChanged(p string, content []byte) error {
+	if old, err := os.ReadFile(p); err == nil && string(old) == string(content) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	return writeFileAtomic(p, content)
+}
+
+// Sync runs one sync. Whole mode passes req through untouched.
+func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, error) {
+	store := Store{req.WorkDir}
+	st, err := store.Load()
+	if err != nil {
+		return engine.Result{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
+	}
+	if st.Mode != ModeUnits {
+		return e.inner.Sync(ctx, req)
+	}
+	pairFilters, err := os.ReadFile(req.FiltersFile)
+	if err != nil {
+		return engine.Result{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
+	}
+	if req.Dest == "" || !filepath.IsAbs(req.Local) || req.WorkDir == "" || req.TrashRoot == "" {
+		return engine.Result{}, fmt.Errorf("%w: units: Local, Dest, WorkDir and TrashRoot are required", engine.ErrCannotRun)
+	}
+	// Prepare every filters file before any unit runs, so a rule that cannot
+	// be translated stops the whole run before anything moves.
+	files := map[string][]byte{unitFiltersPath(req.FiltersFile, RootID): rootFilters(pairFilters)}
+	folders := st.sortedOn()
+	for _, u := range folders {
+		b, err := folderFilters(pairFilters, u.Folder)
+		if err != nil {
+			return engine.Result{}, fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
+		}
+		files[unitFiltersPath(req.FiltersFile, u.ID)] = b
+	}
+	for p, b := range files {
+		if err := writeIfChanged(p, b); err != nil {
+			return engine.Result{}, err
+		}
+	}
+
+	m := merger{}
+	run := func(u *Unit, ur engine.Request) (stop bool, err error) {
+		label := unitLabel(*u)
+		last, hadLast := u.lastOutcome()
+		// I4: the force flag goes only to a unit the guard blocked last time.
+		ur.ForceDeletes = req.ForceDeletes && hadLast && last == engine.DeleteGuard
+		var res engine.Result
+		if u.Folder != "" {
+			if fi, serr := os.Stat(ur.Local); serr != nil || !fi.IsDir() {
+				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1,
+					Message: fmt.Sprintf("folder %s is missing on this computer; switch it off or restore it", u.Folder)}
+				m.add(u.Folder, label, res)
+				u.LastOutcome = res.Outcome.String()
+				return false, store.Save(st)
+			}
+		}
+		res, err = e.inner.Sync(ctx, ur)
+		if u.Folder != "" {
+			if terr := adoptTrash(req.TrashRoot, ur.TrashRoot, u.Folder, &res); terr != nil {
+				res.Errors = append(res.Errors, terr.Error())
+			}
+		}
+		if err != nil {
+			m.add(u.Folder, label, res)
+			return true, fmt.Errorf("%s: %w", label, err)
+		}
+		if res.Outcome == engine.AccessCheckFailed && u.Folder != "" {
+			res.Message = fmt.Sprintf("folder %s is missing on this computer or in the cloud (its marker file was not found); switch it off or restore it", u.Folder)
+		}
+		m.add(u.Folder, label, res)
+		u.LastOutcome = res.Outcome.String()
+		if serr := store.Save(st); serr != nil {
+			return true, serr
+		}
+		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline, nil
+	}
+
+	// Root first.
+	rr := req
+	rr.WorkDir = unitWorkDir(req.WorkDir, RootID)
+	rr.FiltersFile = unitFiltersPath(req.FiltersFile, RootID)
+	stop, err := run(&st.Root, rr)
+	if err != nil || stop {
+		return m.result(), err
+	}
+	// Then the folders that are on and linked, by name. sortedOn returns
+	// copies, so the outcome is written back to the state's own entry.
+	for _, f := range folders {
+		if cerr := ctx.Err(); cerr != nil {
+			return m.result(), cerr
+		}
+		ur := req
+		ur.Local = filepath.Join(req.Local, f.Folder)
+		ur.Dest = joinDest(req.Dest, f.Folder)
+		ur.WorkDir = unitWorkDir(req.WorkDir, f.ID)
+		ur.FiltersFile = unitFiltersPath(req.FiltersFile, f.ID)
+		ur.TrashRoot = filepath.Join(req.TrashRoot, ".units-"+f.ID)
+		idx := indexOf(st.Units, f.Folder)
+		stop, err := run(&st.Units[idx], ur)
+		if err != nil || stop {
+			return m.result(), err
+		}
+	}
+	return m.result(), nil
+}
+
+func indexOf(us []Unit, folder string) int {
+	for i := range us {
+		if us[i].Folder == folder {
+			return i
+		}
+	}
+	return -1
+}
+
+// adoptTrash moves what a folder unit trashed into the pair's trash, so
+// paths stay relative to the pair root. The unit's staging root holds run
+// directories whose files are relative to the folder; each becomes a new run
+// of the pair trash with the folder as its first path component:
+//
+//	<stage>/<run>/a.txt  ->  <pairTrash>/<new run>/<folder>/a.txt
+//
+// internal/trash then lists "Work/a.txt" and restores it into <local>/Work/.
+// Staging lives inside the pair trash root (same file system, so a rename);
+// internal/trash ignores it because its name is not a run id. A run that
+// cannot be moved stays in the staging dir, and the error says where.
+func adoptTrash(pairTrash, stage, folder string, res *engine.Result) error {
+	ents, err := os.ReadDir(stage)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tr := trash.Trash{Root: pairTrash}
+	var errs []string
+	for _, ent := range ents {
+		if !ent.IsDir() {
+			continue
+		}
+		src := filepath.Join(stage, ent.Name())
+		if os.Remove(src) == nil { // empty run dir: nothing was trashed
+			continue
+		}
+		id, err := tr.NewRun()
+		if err == nil {
+			dst := filepath.Join(pairTrash, id)
+			if err = os.Rename(src, filepath.Join(dst, folder)); err == nil {
+				res.TrashDir = dst
+				continue
+			}
+			os.Remove(dst)
+		}
+		errs = append(errs, fmt.Sprintf("trashed files of folder %s are kept in %s: %v", folder, src, err))
+	}
+	os.Remove(stage) // only if empty
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// merger collects unit results into one engine.Result.
+type merger struct {
+	res     engine.Result
+	worst   engine.Outcome
+	have    bool
+	failed  []string
+	stopped bool
+}
+
+// severity orders the outcomes by how much the user is needed (D-040).
+func severity(o engine.Outcome) int {
+	switch o {
+	case engine.Fatal:
+		return 9
+	case engine.NeedsRelink:
+		return 8
+	case engine.NotLinked:
+		return 7
+	case engine.NeedsRepair:
+		return 6
+	case engine.AccessCheckFailed:
+		return 5
+	case engine.DeleteGuard:
+		return 4
+	case engine.Retryable:
+		return 3
+	case engine.LockHeld:
+		return 2
+	}
+	return 0 // OK
+}
+
+func prefixAll(folder string, in []string) []string {
+	if folder == "" {
+		return in
+	}
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = path.Join(folder, s)
+		if s == "" {
+			out[i] = folder
+		}
+	}
+	return out
+}
+
+// add merges one unit's result. folder is "" for the root unit.
+func (m *merger) add(folder, label string, r engine.Result) {
+	t := &m.res
+	t.Copied += r.Copied
+	t.Deleted += r.Deleted
+	t.Renamed += r.Renamed
+	t.Duration += r.Duration
+	t.Conflicts = append(t.Conflicts, prefixAll(folder, r.Conflicts)...)
+	t.Skipped = append(t.Skipped, prefixAll(folder, r.Skipped)...)
+	t.WouldDelete = append(t.WouldDelete, prefixAll(folder, r.WouldDelete)...)
+	if len(t.WouldDelete) > 50 {
+		t.WouldDelete = t.WouldDelete[:50]
+	}
+	t.Errors = append(t.Errors, prefixAll(folder, r.Errors)...)
+	t.LocalRenamed = append(t.LocalRenamed, r.LocalRenamed...)
+	for _, tr := range r.Transfers {
+		if len(t.Transfers) >= engine.MaxTransfers {
+			break
+		}
+		if folder != "" {
+			tr.Path = path.Join(folder, tr.Path)
+			if tr.Copy != "" {
+				tr.Copy = path.Join(folder, tr.Copy)
+			}
+		}
+		t.Transfers = append(t.Transfers, tr)
+	}
+	if r.TrashDir != "" {
+		t.TrashDir = r.TrashDir
+	}
+	if r.Outcome == engine.AuthRequired || r.Outcome == engine.Offline {
+		// The cloud is out of reach for every unit: this is the outcome.
+		m.stopped = true
+		t.Outcome, t.ExitCode, t.Message = r.Outcome, r.ExitCode, r.Message
+		m.have = true
+		return
+	}
+	if r.Outcome != engine.OK {
+		why := r.Message
+		if why == "" {
+			why = r.Outcome.String()
+		}
+		m.failed = append(m.failed, label+": "+why)
+	}
+	if !m.have || severity(r.Outcome) > severity(m.worst) {
+		m.worst = r.Outcome
+		t.ExitCode = r.ExitCode
+	}
+	m.have = true
+}
+
+func (m *merger) result() engine.Result {
+	t := m.res
+	if m.stopped {
+		return t
+	}
+	t.Outcome = m.worst
+	if len(m.failed) > 0 {
+		t.Message = strings.Join(m.failed, "; ")
+	}
+	return t
+}

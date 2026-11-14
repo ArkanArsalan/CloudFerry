@@ -68,6 +68,8 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 					switch {
 					case strings.HasSuffix(f, "cmd/cloudferry/cmd_link.go") && fd.Name.Name == "cmdLink":
 					case strings.HasSuffix(f, "cmd/cloudferry/onboarding.go") && fd.Name.Name == "LinkApply":
+					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "ApplyLink":
+						// the units engine's whole-mode pass-through to the inner engine
 					default:
 						t.Errorf("%s: %s calls ApplyLink; only cmdLink and the API's LinkApply may", f, fd.Name.Name)
 					}
