@@ -97,3 +97,43 @@ func TestNewNautilusDataHome(t *testing.T) {
 		t.Errorf("DataHome = %s", n.DataHome)
 	}
 }
+
+// A symlinked target must never let install or uninstall touch the link's destination file.
+func TestNautilusSymlinkedTargets(t *testing.T) {
+	n, _ := newTestNautilus(t)
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(n.scriptPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 1. link to a foreign (unmarked) file: install refuses, file intact.
+	foreign := filepath.Join(outside, "mine.py")
+	os.WriteFile(foreign, []byte("print('mine')\n"), 0o644)
+	if err := os.Symlink(foreign, n.scriptPath()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Install(testExt); err == nil {
+		t.Fatal("install replaced a link to a foreign file")
+	}
+	if b, _ := os.ReadFile(foreign); string(b) != "print('mine')\n" {
+		t.Fatalf("foreign file changed: %q", b)
+	}
+	// 2. link to a marked file: install and uninstall act on the link, not the destination.
+	os.Remove(n.scriptPath())
+	marked := filepath.Join(outside, "dev.py")
+	os.WriteFile(marked, []byte("# Managed by CloudFerry. dev\n"), 0o644)
+	os.Symlink(marked, n.scriptPath())
+	if _, err := n.Install(testExt); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(marked); string(b) != "# Managed by CloudFerry. dev\n" {
+		t.Fatalf("install wrote through the link: %q", b)
+	}
+	os.Remove(n.scriptPath())
+	os.Symlink(marked, n.scriptPath())
+	if _, _, err := n.Uninstall(testExt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marked); err != nil {
+		t.Fatalf("uninstall removed the link destination: %v", err)
+	}
+}
