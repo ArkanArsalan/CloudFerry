@@ -182,8 +182,8 @@ Prerequisite: `sudo dnf install webkit2gtk4.1-devel nodejs npm`.
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency or bundled, so users never install it by hand (D-035) | 32, 40 | in-progress |
+| T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency or bundled, so users never install it by hand (D-035) | 32, 40 | done (RPM not built yet: rpm-build missing) |
 | T-0.6.2 | COPR project and build | 32 | todo |
 | T-0.6.3 | Flatpak feasibility + manifest for the desktop app | 32 | todo |
-| T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | in-progress |
+| T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | done |
 | M-0.6 | Milestone report | | todo |

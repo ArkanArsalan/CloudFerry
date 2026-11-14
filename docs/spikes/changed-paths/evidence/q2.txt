@@ -1,0 +1,103 @@
+##### A1: local edit, copyto to remote (mtime kept by rclone), then full bisync
+link done
+files: local=201 remote=201 trash=0
+-- baseline no-op
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | No changes found  
+[exit 0] 0.051 s
+copyto: 0.038 s
+-- bisync after copyto
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | - Path1    File changed: size (smaller), time (newer) - d03/f5.txt  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Path2 checking for diffs  
+info | - Path2    File changed: size (smaller), time (newer) - d03/f5.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Applying changes  
+info | Checking potential conflicts...  
+notice | 0 differences found | obj=Local file system at /proc/self/cwd/s4/remote 
+[exit 0] 0.059 s
+-- bisync again (FR-13 b)
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | No changes found  
+[exit 0] 0.056 s
+files: local=201 remote=201 trash=0
+same content
+
+##### A2: copyto of a NEW file, then bisync
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | - Path1    File is new               - d04/new.txt  
+info | Path1:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Path2 checking for diffs  
+info | - Path2    File is new               - d04/new.txt  
+info | Path2:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Applying changes  
+info | Checking potential conflicts...  
+notice | 0 differences found | obj=Local file system at /proc/self/cwd/s4/remote 
+notice | 1 matching files | obj=Local file system at /proc/self/cwd/s4/remote 
+info | Finished checking the potential conflicts. %!s(<nil>)  
+[exit 0] 0.060 s
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | Path2 checking for diffs  
+info | No changes found  
+[exit 0] 0.057 s
+
+##### A3: concurrent remote edit of the same file (older mtime than the local edit), then copyto
+-- remote content now: LOCAL edit
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | - Path1    File changed: size (smaller), time (newer) - d05/f1.txt  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Path2 checking for diffs  
+info | - Path2    File changed: size (smaller), time (newer) - d05/f1.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Applying changes  
+info | Checking potential conflicts...  
+notice | 0 differences found | obj=Local file system at /proc/self/cwd/s4/remote 
+[exit 0] 0.057 s
+-- anywhere a copy of the REMOTE edit?
+NO: remote edit lost, no conflict copy
+
+##### A3b: same, but with plain bisync (no copyto) for reference
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | - Path1    File changed: size (smaller), time (newer) - d06/f1.txt  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Path2 checking for diffs  
+info | - Path2    File changed: size (smaller), time (older) - d06/f1.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    0 newer,    1 older,    0 larger,    1 smaller)  
+info | Applying changes  
+notice | - WARNING  New or changed in both paths       - d06/f1.txt  
+info | Path1 is newer. Path1: 2026-11-14 15:23:49.226759573 +0700 WIB, Path2: 2020-01-01 00:00:00 +0700 WIB, Difference: 60231h23m49.226759573s | obj=d06/f1.txt
+[exit 0] 0.056 s
+remote/d06/f1.conflict1.txt
+local/d06/f1.conflict1.txt
+
+##### A4: copyto --immutable / --ignore-existing as a guard (existing remote file)
+[exit 0]
+info | Using filters file /tmp/cf-cp-spike/out/filters.txt  
+info | Path1 checking for diffs  
+info | - Path1    File changed: size (smaller), time (newer) - d07/f1.txt  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Path2 checking for diffs  
+info | - Path2    File changed: size (smaller), time (newer) - d07/f1.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Applying changes  
+info | Checking potential conflicts...  
+notice | 0 differences found | obj=Local file system at /proc/self/cwd/s4/remote 
+[exit 0] 0.056 s

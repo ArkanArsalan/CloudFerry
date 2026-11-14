@@ -1,0 +1,17 @@
+# Installed by the cloudferry package. Enable with: systemctl --user enable --now cloudferry.service
+[Unit]
+Description=CloudFerry two-way cloud sync
+Documentation=https://github.com/ArkanArsalan/CloudFerry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/cloudferry run
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=45
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

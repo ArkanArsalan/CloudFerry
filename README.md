@@ -34,6 +34,7 @@ Full walkthrough: [docs/TESTING-v0.1.md](docs/TESTING-v0.1.md). End-to-end tests
 
 - Product requirements: [docs/PRD.md](docs/PRD.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Install (RPM, source), upgrade, uninstall: [docs/INSTALL.md](docs/INSTALL.md); release checklist: [docs/RELEASE.md](docs/RELEASE.md)
 
 ## Build
 

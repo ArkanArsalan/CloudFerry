@@ -44,6 +44,11 @@ func cmdIntegration(args []string, stdout, stderr io.Writer) int {
 		ext := embeddedExt()
 		switch name {
 		case "install":
+			if p := firstExisting(systemNautilusPaths); p != "" {
+				fmt.Fprintf(stdout, "Not needed: the CloudFerry package already provides the Nautilus extension (%s).\n", p)
+				fmt.Fprintln(stdout, "Run \"nautilus -q\" and open Nautilus again if it does not show the emblems yet.")
+				return 0
+			}
 			steps, err := fm.Install(ext)
 			if err != nil {
 				fmt.Fprintf(stderr, "cloudferry integration install: %v\n", err)
@@ -82,6 +87,12 @@ func cmdIntegration(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stdout, "nautilus-python: present")
 			} else {
 				fmt.Fprintln(stdout, "nautilus-python: not found (sudo dnf install nautilus-python)")
+			}
+			if p := firstExisting(systemNautilusPaths); p != "" {
+				fmt.Fprintf(stdout, "System-wide copy: %s (provided by the package)\n", p)
+				if st.State != "not installed" {
+					fmt.Fprintln(stdout, "A per-user copy is installed as well, so Nautilus may load the extension twice (duplicate emblems). Remove it with \"cloudferry integration uninstall\".")
+				}
 			}
 			for _, p := range st.Foreign {
 				fmt.Fprintf(stdout, "Not ours, never touched: %s\n", p)

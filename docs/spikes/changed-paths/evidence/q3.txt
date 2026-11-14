@@ -1,0 +1,53 @@
+linked
+#### 1 remote untouched
+SAFE (remote unchanged)
+copyto 0.032 s
+info | - Path1    File changed: size (smaller), time (newer) - d01/f1.txt  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | - Path2    File changed: size (smaller), time (newer) - d01/f1.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | Applying changes  
+info | Checking potential conflicts...  
+notice | 0 differences found | obj=Local file system at /proc/self/cwd/s5/remote 
+[exit 0] 0.050 s
+info | No changes found  
+[exit 0] 0.042 s
+#### 2 new local file, nothing remote
+SAFE (absent on remote)
+info | - Path1    File is new               - d02/new.txt  
+info | Path1:    1 changes:    1 new,    0 modified,    0 deleted  
+info | - Path2    File is new               - d02/new.txt  
+info | Path2:    1 changes:    1 new,    0 modified,    0 deleted  
+info | Applying changes  
+info | Checking potential conflicts...  
+notice | 0 differences found | obj=Local file system at /proc/self/cwd/s5/remote 
+notice | 1 matching files | obj=Local file system at /proc/self/cwd/s5/remote 
+info | Finished checking the potential conflicts. %!s(<nil>)  
+[exit 0] 0.050 s
+info | No changes found  
+[exit 0] 0.045 s
+#### 3 remote edited too (older mtime): guard must refuse
+UNSAFE: remote changed since last sync
+-> full bisync
+info | - Path1    File changed: size (smaller), time (newer) - d03/f1.txt  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    1 newer,    0 older,    0 larger,    1 smaller)  
+info | - Path2    File changed: size (smaller), time (older) - d03/f1.txt  
+info | Path2:    1 changes:    0 new,    1 modified,    0 deleted  
+info | (Modified:    0 newer,    1 older,    0 larger,    1 smaller)  
+info | Applying changes  
+notice | - WARNING  New or changed in both paths       - d03/f1.txt  
+info | Path1 is newer. Path1: 2026-11-14 15:24:22.697927982 +0700 WIB, Path2: 2020-01-01 00:00:00 +0700 WIB, Difference: 60231h24m22.697927982s | obj=d03/f1.txt
+[exit 0] 0.051 s
+f1.conflict1.txt
+remote/d03/f1.conflict1.txt
+local/d03/f1.conflict1.txt
+#### 4 same name created new on BOTH sides
+UNSAFE: exists on remote but not in last listing (new on both sides)
+#### 5 remote file deleted by someone else, local edited
+UNSAFE: remote file gone
+#### 6 TOCTOU: remote edited between guard and copyto (inherent window)
+SAFE (remote unchanged)
+remote edit lost (window = time between lsjson and copyto)
