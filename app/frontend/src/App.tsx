@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
+import Folders from "./Folders";
 import Conflicts from "./Conflicts";
 import Settings from "./Settings";
 import Setup from "./Setup";
@@ -20,6 +21,7 @@ export default function App() {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [view, setView] = useState<"status" | "conflicts" | "settings">("status");
+  const [foldersOf, setFoldersOf] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [now, setNow] = useState(Date.now());
   const loaded = useRef(false);
@@ -161,10 +163,14 @@ export default function App() {
         <p className="muted">No folders are set up yet. <button className="link" onClick={() => setSetup({ pair: "", mode: "first" })}>Add a folder</button></p>
       )}
 
-      {view === "status" && up === true && pairs.map((p) => (
+      {view === "status" && up === true && foldersOf && pairs.some((p) => p.name === foldersOf) && (
+        <Folders key={foldersOf} pair={foldersOf} onClose={() => setFoldersOf(null)} />
+      )}
+
+      {view === "status" && up === true && !foldersOf && pairs.map((p) => (
         <PairCard key={p.name} pair={p} progress={progress[p.name]} busy={!!busy[p.name]} now={now} act={act}
           conflicts={conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => setView("conflicts")}
-          openSetup={(mode) => setSetup({ pair: p.name, mode })} />
+          openSetup={(mode) => setSetup({ pair: p.name, mode })} openFolders={() => setFoldersOf(p.name)} />
       ))}
 
       {view === "status" && <section>
@@ -190,9 +196,10 @@ export default function App() {
 function PairCard(props: {
   pair: Pair; progress?: Progress; busy: boolean; now: number;
   conflicts: number; showConflicts: () => void; openSetup: (mode: "first" | "signin") => void;
+  openFolders: () => void;
   act: (pair: string, f: () => Promise<unknown>) => void;
 }) {
-  const { pair: p, progress, busy, now, act, conflicts, showConflicts, openSetup } = props;
+  const { pair: p, progress, busy, now, act, conflicts, showConflicts, openSetup, openFolders } = props;
   const pct = percent(progress);
   const detail = pairDetail(p);
   return (
@@ -224,6 +231,7 @@ function PairCard(props: {
           <button disabled={busy} onClick={() => act(p.name, () => Service.Pause(p.name))}>Pause</button>
         )}
         <button onClick={() => act(p.name, () => Service.OpenFolder(p.name))}>Open folder</button>
+        {p.linked && <button onClick={openFolders}>Folders…</button>}
         {p.web_url && <button onClick={() => act(p.name, () => Service.OpenInCloud(p.name))}>Open in iCloud</button>}
         {p.state === "auth-required" && <button className="link warn" onClick={() => openSetup("signin")}>Sign in again</button>}
         {!p.linked && <button className="link warn" onClick={() => openSetup("first")}>Finish setup</button>}

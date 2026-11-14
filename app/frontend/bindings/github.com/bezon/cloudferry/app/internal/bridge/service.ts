@@ -34,6 +34,41 @@ export function DefaultFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * FolderApply switches a folder on, with the token of the preview the user saw.
+ */
+export function FolderApply(pair: string, folder: string, token: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(3113561823, pair, folder, token);
+}
+
+/**
+ * FolderOff switches a folder off; the cloud is never touched.
+ */
+export function FolderOff(pair: string, folder: string, removeLocal: boolean): $CancellablePromise<api$0.FolderOffResult> {
+    return $Call.ByID(28375310, pair, folder, removeLocal);
+}
+
+/**
+ * FolderPreview shows what switching a folder on would do.
+ */
+export function FolderPreview(pair: string, folder: string): $CancellablePromise<api$0.LinkPreview> {
+    return $Call.ByID(1702494275, pair, folder);
+}
+
+/**
+ * Folders lists the pair's top-level folders and its mode (whole or units).
+ */
+export function Folders(pair: string): $CancellablePromise<api$0.FolderList> {
+    return $Call.ByID(3888430766, pair);
+}
+
+/**
+ * FoldersEnable turns a whole-mode pair into folder mode; the folders in off stay off.
+ */
+export function FoldersEnable(pair: string, off: string[] | null): $CancellablePromise<api$0.FoldersEnableResult> {
+    return $Call.ByID(286678509, pair, off);
+}
+
+/**
  * GetConfig returns the effective configuration (read-only).
  */
 export function GetConfig(): $CancellablePromise<api$0.Config> {

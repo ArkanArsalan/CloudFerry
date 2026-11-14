@@ -33,3 +33,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.2.10: folder-toggles spike done; design accepted (D-040).
 - 2026-11-14 T-0.2.11: sync units engine (whole mode unchanged; units mode runs folders one by one).
 - 2026-11-14 T-0.2.12 + T-0.3.13: folder toggles API and `cloudferry folders` (enable, on, off).
+- 2026-11-14 T-0.5.9: Folders screen in the app (toggles, preview, keep or trash local copy).

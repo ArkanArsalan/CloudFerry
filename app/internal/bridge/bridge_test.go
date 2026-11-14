@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -112,4 +113,45 @@ func TestRunForwardsEventsAndReconnectsWithSince(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestFolderBindingsReachTheDaemon(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		var b api.FolderOffRequest
+		json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path+" "+strconv.FormatBool(b.RemoveLocal))
+		mu.Unlock()
+		if r.URL.Path == "/v1/pairs/p/folders" {
+			w.Write([]byte(`{"mode":"units"}`))
+			return
+		}
+		w.Write([]byte(`{}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	s := New(sock, &rec{})
+	l, err := s.Folders("p")
+	if err != nil || l.Mode != "units" || l.Folders == nil {
+		t.Fatalf("folders: %+v %v", l, err)
+	}
+	if _, err := s.FolderOff("p", "My Docs", true); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := "POST /v1/pairs/p/folders/My Docs/off true"
+	if len(got) != 2 || got[1] != want {
+		t.Fatalf("got %q, want second %q", got, want)
+	}
 }

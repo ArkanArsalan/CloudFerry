@@ -170,7 +170,7 @@ Prerequisite: `sudo dnf install webkit2gtk4.1-devel nodejs npm`.
 | T-0.5.4 | Activity feed | 28 | todo |
 | T-0.5.5 | Conflict resolver | 29 | todo |
 | T-0.5.6 | Settings, pairs, pause/resume | 30 | todo |
-| T-0.5.9 | Folder toggles screen: list, switch on (preview) / off (keep or remove local copy) | 30, 39 | in-progress |
+| T-0.5.9 | Folder toggles screen: list, switch on (preview) / off (keep or remove local copy) | 30, 39 | done |
 | T-0.5.7 | Login helper: webview sign-in → CloudFerry's own rclone config; first-launch "Connect iCloud" onboarding (D-035) | 31, 40 | todo |
 | T-0.5.8 | Expiry notification with one-click re-login | 22, 31 | todo |
 | M-0.5 | Milestone report | | todo |

@@ -158,6 +158,35 @@ func (s *Service) LinkApply(pair, token string) (api.Pair, error) {
 	return s.client.LinkApply(pair, token)
 }
 
+// Folders lists the pair's top-level folders and its mode (whole or units).
+func (s *Service) Folders(pair string) (api.FolderList, error) {
+	l, err := s.client.Folders(pair)
+	if l.Folders == nil {
+		l.Folders = []api.FolderInfo{}
+	}
+	return l, err
+}
+
+// FoldersEnable turns a whole-mode pair into folder mode; the folders in off stay off.
+func (s *Service) FoldersEnable(pair string, off []string) (api.FoldersEnableResult, error) {
+	return s.client.FoldersEnable(pair, off)
+}
+
+// FolderPreview shows what switching a folder on would do.
+func (s *Service) FolderPreview(pair, folder string) (api.LinkPreview, error) {
+	return s.client.FolderPreview(pair, folder)
+}
+
+// FolderApply switches a folder on, with the token of the preview the user saw.
+func (s *Service) FolderApply(pair, folder, token string) (api.Pair, error) {
+	return s.client.FolderApply(pair, folder, token)
+}
+
+// FolderOff switches a folder off; the cloud is never touched.
+func (s *Service) FolderOff(pair, folder string, removeLocal bool) (api.FolderOffResult, error) {
+	return s.client.FolderOff(pair, folder, removeLocal)
+}
+
 // OpenFolder opens the pair's local folder in the file manager. The path comes
 // from the daemon and must be an existing directory.
 func (s *Service) OpenFolder(pair string) error {

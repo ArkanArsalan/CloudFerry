@@ -74,6 +74,86 @@ export interface DaemonInfo {
 }
 
 /**
+ * FolderInfo is one top-level folder of a pair (FR-39).
+ */
+export interface FolderInfo {
+    "name": string;
+    "id": string;
+
+    /**
+     * "local", "cloud", "both" or "none" (only remembered)
+     */
+    "where": string;
+
+    /**
+     * "on", "off", "new" (not decided yet, not synced) or "missing" (on, but absent on one side)
+     */
+    "state": string;
+
+    /**
+     * why, for "new" and "missing"
+     */
+    "reason": string;
+
+    /**
+     * result of the folder's last sync, "" if none
+     */
+    "outcome": string;
+}
+
+/**
+ * FolderList is the answer of GET /v1/pairs/{name}/folders.
+ */
+export interface FolderList {
+    /**
+     * "whole" or "units"
+     */
+    "mode": string;
+    "folders": FolderInfo[] | null;
+}
+
+/**
+ * FolderOffResult says what switching a folder off did.
+ */
+export interface FolderOffResult {
+    /**
+     * the local folder was moved into the pair's trash
+     */
+    "removed_local": boolean;
+
+    /**
+     * that trash run's id
+     */
+    "trash_run": string;
+
+    /**
+     * the pair was blocked by the delete guard because of this folder and is normal again
+     */
+    "unblocked": boolean;
+    "warning": string;
+}
+
+/**
+ * FoldersEnableResult says what enabling folder mode did.
+ */
+export interface FoldersEnableResult {
+    /**
+     * folders that are on now
+     */
+    "linked": string[] | null;
+
+    /**
+     * folders left off
+     */
+    "off": string[] | null;
+
+    /**
+     * where the old whole-pair sync state was kept ("" if none)
+     */
+    "whole_kept": string;
+}
+
+/**
  * HistoryEntry is one history row (docs/API.md).
  */
 export interface HistoryEntry {
