@@ -10,7 +10,7 @@ import (
 )
 
 // newTracker builds the per-file state of one pair (FR-20). sink may be nil.
-func newTracker(p config.Pair, local string, pp pairPaths, sink *eventSink) *filestatus.Tracker {
+func newTracker(p config.Pair, local string, pp pairPaths, sink *eventSink, homes *homeMounts) *filestatus.Tracker {
 	roots := []string{local}
 	if p.Local != local {
 		roots = append(roots, p.Local)
@@ -20,6 +20,7 @@ func newTracker(p config.Pair, local string, pp pairPaths, sink *eventSink) *fil
 		Exclude: []string{pp.WorkDir, pp.Trash, filepath.Dir(pp.Journal), filepath.Dir(pp.Filters), filepath.Dir(pp.State)},
 		Ignore:  p.IgnorePatterns(),
 		Units:   func() *filestatus.UnitsView { return unitsView(pp.WorkDir) },
+		Mounts:  homes.Get,
 	}
 	if sink != nil {
 		cfg.Emit = func(paths []string, all bool) {

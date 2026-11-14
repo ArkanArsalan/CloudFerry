@@ -235,7 +235,7 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		}
 		res, err = e.inner.Sync(ctx, ur)
 		if u.Folder != "" {
-			if terr := adoptTrash(req.TrashRoot, ur.TrashRoot, u.Folder, &res); terr != nil {
+			if terr := adoptTrash(req.TrashRoot, ur.TrashRoot, u.Folder, u.Home, &res); terr != nil {
 				res.Errors = append(res.Errors, terr.Error())
 			}
 		}
@@ -320,7 +320,11 @@ func indexOf(us []Unit, folder string) int {
 // Staging lives inside the pair trash root (same file system, so a rename);
 // internal/trash ignores it because its name is not a run id. A run that
 // cannot be moved stays in the staging dir, and the error says where.
-func adoptTrash(pairTrash, stage, folder string, res *engine.Result) error {
+//
+// A home folder unit (home != "") marks each new run (MarkHomeRun) so that a
+// restore puts the file back into the home folder, not under the pair's
+// local folder (D-046).
+func adoptTrash(pairTrash, stage, folder, home string, res *engine.Result) error {
 	ents, err := os.ReadDir(stage)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -341,11 +345,17 @@ func adoptTrash(pairTrash, stage, folder string, res *engine.Result) error {
 		id, err := tr.NewRun()
 		if err == nil {
 			dst := filepath.Join(pairTrash, id)
-			if err = os.Rename(src, filepath.Join(dst, folder)); err == nil {
-				res.TrashDir = dst
-				continue
+			if home != "" {
+				err = MarkHomeRun(pairTrash, id, folder, home)
+			}
+			if err == nil {
+				if err = os.Rename(src, filepath.Join(dst, folder)); err == nil {
+					res.TrashDir = dst
+					continue
+				}
 			}
 			os.Remove(dst)
+			_ = os.Remove(filepath.Join(pairTrash, homeRunsDir, id))
 		}
 		errs = append(errs, fmt.Sprintf("trashed files of folder %s are kept in %s: %v", folder, src, err))
 	}

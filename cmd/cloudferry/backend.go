@@ -24,14 +24,15 @@ import (
 
 // daemonBackend serves the API from the running pairs.
 type daemonBackend struct {
-	mu    sync.RWMutex // guards ds and cfg: the daemon adds pairs while it runs
-	ds    []*pairDaemon
-	onb   *onboarder // nil: the setup endpoints answer "unavailable"
-	hub   *ipc.Hub
-	hist  *history.DB                                         // nil when the history store could not be opened
-	check func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
-	cfg   *config.Config                                      // the loaded config (GET /v1/config)
-	path  string                                              // its file
+	mu        sync.RWMutex // guards ds and cfg: the daemon adds pairs while it runs
+	ds        []*pairDaemon
+	onb       *onboarder // nil: the setup endpoints answer "unavailable"
+	hub       *ipc.Hub
+	hist      *history.DB                                         // nil when the history store could not be opened
+	check     func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
+	homeCheck func(workDir, name string) (string, error)          // the home folder path check (app.checkHome)
+	cfg       *config.Config                                      // the loaded config (GET /v1/config)
+	path      string                                              // its file
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }
@@ -243,13 +244,13 @@ func (b *daemonBackend) Conflicts(pair string) ([]api.Conflict, error) {
 					continue
 				}
 				seen[e.Message] = true
-				cfi, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Message)))
+				cfi, err := os.Lstat(d.absOf(e.Message))
 				if err != nil {
 					continue
 				}
 				c := api.Conflict{Pair: d.pair.Name, Path: e.Path, Copy: e.Message, Time: e.Time, CopySize: cfi.Size(), CopyMTime: timePtr(cfi.ModTime())}
 				if e.Path != "" && filepath.IsLocal(filepath.FromSlash(e.Path)) {
-					if ofi, err := os.Lstat(filepath.Join(d.pair.Local, filepath.FromSlash(e.Path))); err == nil {
+					if ofi, err := os.Lstat(d.absOf(e.Path)); err == nil {
 						c.OriginalSize, c.OriginalMTime = ofi.Size(), timePtr(ofi.ModTime())
 					}
 				}
@@ -304,7 +305,11 @@ func (b *daemonBackend) RestoreTrash(pair, runID, path string) (string, error) {
 	}
 	for _, it := range items {
 		if it.RunID == runID && it.Path == path {
-			return tr.Restore(it, local)
+			root, err := restoreRoot(d.trashRoot, d.workDir, local, it, b.homeCheck) // a home folder's file goes back there
+			if err != nil {
+				return "", fmt.Errorf("%w: %v", api.ErrConflict, err)
+			}
+			return tr.Restore(it, root)
 		}
 	}
 	return "", fmt.Errorf("%w: there is no file %q in run %s of pair %s", api.ErrNotFound, path, runID, pair)

@@ -123,6 +123,9 @@ type pairDaemon struct {
 	trashRoot string // the pair's local trash (API: list and restore)
 	ft        *filestatus.Tracker
 	clashes   *nameClashes // start-up scan for NFC/NFD name clashes
+	workDir   string       // the pair's state directory (folder switches)
+	homes     *homeMounts  // switched-on home folders (D-046)
+	hw        *homeWatch   // watchers of the home folders
 }
 
 func (d *pairDaemon) close() {
@@ -172,8 +175,9 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 			log.Error("internal error: a panic was recovered; the other folders keep running", "pair", p.Name, "where", where, "panic", fmt.Sprint(v), "stack", string(stack))
 		},
 	}
-	ft := newTracker(p, local, pp, sink)
-	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw, ft: ft}
+	homes := newHomeMounts(pp.WorkDir)
+	ft := newTracker(p, local, pp, sink, homes)
+	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw, ft: ft, workDir: pp.WorkDir, homes: homes}
 	var sinkEvent func(string, any)
 	if sink != nil {
 		sinkEvent = sink.handler(p.Name, func() api.Pair { return pairOf(pd) })
@@ -225,7 +229,17 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		cfg.Repair = func(context.Context) error { return a.eng().RepairListings(pp.WorkDir) }
 	}
 	pd.clashes = clashes
-	s, err := syncer.New(cfg, a.eng(), filestatus.Wrap(j, ft), clashes.tee(w.Events()))
+	clashes.mounts = homes.Get
+	// Home folders are watched like the pair folder; their events are journalled as "<name>/...".
+	hw := newHomeWatch(homes, p.IgnorePatterns(), log, p.Name)
+	hw.scan = func(ctx context.Context, name, dir string) {
+		_ = runRecovered(func() error {
+			clashes.ScanHome(ctx, name, dir, p.IgnorePatterns(), scanMaxDirs, scanMaxTime)
+			return nil
+		}, log, p.Name, "name-clash scan")
+	}
+	pd.hw = hw
+	s, err := syncer.New(cfg, a.eng(), filestatus.Wrap(j, ft), clashes.tee(hw.wrap(w.Events())))
 	if err != nil {
 		j.Close()
 		return fail(err)
@@ -312,7 +326,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	var wg sync.WaitGroup
-	be := &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair, cfg: s.cfg, path: s.cfgPath}
+	be := &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair, homeCheck: a.checkHome, cfg: s.cfg, path: s.cfgPath}
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool
@@ -321,6 +335,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// runs calls it from an API handler; the server goroutine keeps wg above zero until then.
 	launch := func(d *pairDaemon) {
 		go be.seedConflicts(d)
+		d.hw.begin(ctx)
 		wg.Add(3)
 		go func() {
 			defer wg.Done()

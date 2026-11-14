@@ -14,7 +14,9 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 	"github.com/ArkanArsalan/CloudFerry/internal/history"
+	"github.com/ArkanArsalan/CloudFerry/internal/homemap"
 	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
@@ -121,19 +123,28 @@ func (b *daemonBackend) ResolveConflict(ctx context.Context, req api.ResolveRequ
 		if problems != nil {
 			return fmt.Errorf("%w: pair %q is refused: %s", api.ErrConflict, req.Pair, strings.Join(problems, "; "))
 		}
-		orig, err := regularFile(local, req.Path)
+		// A conflict inside a home folder (D-046) lives there, not under the pair's local folder.
+		base, home, err := b.conflictBase(d, local, req.Path)
 		if err != nil {
 			return err
 		}
-		cp, err := regularFile(local, req.Copy)
+		orig, err := regularFile(base.root, base.rel)
+		if err != nil {
+			return err
+		}
+		cbase, _, err := b.conflictBase(d, local, req.Copy)
+		if err != nil {
+			return err
+		}
+		cp, err := regularFile(cbase.root, cbase.rel)
 		if err != nil {
 			return err
 		}
 		switch req.Keep {
 		case api.KeepOriginal:
-			err = discard(d.trashRoot, req.Copy, cp)
+			err = discard(d.trashRoot, req.Copy, cp, home)
 		case api.KeepCopy:
-			err = discard(d.trashRoot, req.Path, orig)
+			err = discard(d.trashRoot, req.Path, orig, home)
 			if err == nil {
 				if err = os.Rename(cp, orig); err != nil {
 					err = fmt.Errorf("the original was moved to the trash but the copy could not take its name: %w", err)
@@ -160,12 +171,45 @@ func (b *daemonBackend) ResolveConflict(ctx context.Context, req api.ResolveRequ
 	return err
 }
 
-// discard moves one file into a new run directory of the trash.
-func discard(trashRoot, rel, src string) error {
+// conflictFile is a pair-relative path split into the folder it lives in and
+// the path inside that folder.
+type conflictFile struct{ root, rel string }
+
+// conflictBase finds where the pair-relative path rel lives: in a switched-on
+// home folder (after the home folder passes its path checks again; home is
+// then its resolved path) or in the pair's local folder (home is "").
+func (b *daemonBackend) conflictBase(d *pairDaemon, local, rel string) (f conflictFile, home string, err error) {
+	name, rest, _ := strings.Cut(rel, "/")
+	home, ok := d.homes.Get()[name]
+	if !ok {
+		return conflictFile{local, rel}, "", nil
+	}
+	if rest == "" {
+		return f, "", badRequest("%q is a folder, not a file", rel)
+	}
+	if b.homeCheck == nil {
+		return f, "", fmt.Errorf("%w: home folders cannot be checked here", api.ErrUnavailable)
+	}
+	if real, err := b.homeCheck(d.workDir, name); err != nil || real != home {
+		return f, "", fmt.Errorf("%w: home folder %s is not safe to use now (%v)", api.ErrConflict, name, err)
+	}
+	return conflictFile{home, rest}, home, nil
+}
+
+// discard moves one file into a new run directory of the trash. home is the
+// resolved path of the home folder the file belongs to, or "": the run is
+// marked so that restoring it goes back there.
+func discard(trashRoot, rel, src, home string) error {
 	t := trash.Trash{Root: trashRoot}
 	id, err := t.NewRun()
 	if err != nil {
 		return err
+	}
+	if home != "" {
+		if err := units.MarkHomeRun(trashRoot, id, homemap.Top(rel), home); err != nil {
+			os.Remove(filepath.Join(trashRoot, id))
+			return err
+		}
 	}
 	return t.Move(id, rel, src)
 }

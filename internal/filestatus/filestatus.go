@@ -5,6 +5,7 @@
 package filestatus
 
 import (
+	"github.com/ArkanArsalan/CloudFerry/internal/homemap"
 	"os"
 	"path"
 	"path/filepath"
@@ -44,6 +45,9 @@ type Config struct {
 	Ignore  []string // path.Match patterns for one path element (the watcher's rules)
 	// Units returns the units view, or nil in whole mode. Called once per batch.
 	Units func() *UnitsView
+	// Mounts returns the pair's switched-on home folders (D-046), seen as
+	// "<name>/..." paths. May be nil. Must be cheap: it is called per path.
+	Mounts func() homemap.Mounts
 	// Emit receives the absolute paths whose state may have changed, or all=true
 	// when there are too many to list. Called outside any lock.
 	Emit  func(paths []string, all bool)
@@ -148,7 +152,17 @@ func (t *Tracker) armLocked() {
 	}
 }
 
+func (t *Tracker) mounts() homemap.Mounts {
+	if t.cfg.Mounts == nil {
+		return nil
+	}
+	return t.cfg.Mounts()
+}
+
 func (t *Tracker) abs(rel string) string {
+	if p, ok := t.mounts().Abs(rel); ok {
+		return p
+	}
 	if rel == "" {
 		return t.cfg.Roots[0]
 	}
@@ -194,6 +208,14 @@ func (t *Tracker) Note(seq uint64, paths ...string) {
 		t.pending.add(p)
 		t.markLocked(p)
 	}
+}
+
+// Refresh tells listeners that the state of every path may have changed (for
+// example after a home folder was switched on or off).
+func (t *Tracker) Refresh() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.markAllLocked()
 }
 
 // Acked clears the pending paths whose newest entry is at or below mark.
@@ -300,13 +322,21 @@ func (t *Tracker) Rel(abs string) (rel string, ok bool) {
 			return "", false
 		}
 	}
+	m := t.mounts()
+	if rel, ok := m.Rel(abs); ok {
+		return rel, true
+	}
 	for _, r := range t.cfg.Roots {
 		if within(r, abs) {
 			rel, _ = filepath.Rel(r, abs)
 			if rel == "." {
 				return "", true
 			}
-			return filepath.ToSlash(rel), true
+			rel = filepath.ToSlash(rel)
+			if m.Has(homemap.Top(rel)) {
+				return "", false // that name is the home folder, not a folder of the pair's local folder
+			}
+			return rel, true
 		}
 	}
 	return "", false

@@ -54,7 +54,9 @@ func foldersErr(err error) error {
 // daemon's context, so a window that closes does not stop a link half-way.
 func (b *daemonBackend) idle(ctx context.Context, d *pairDaemon, f func(c context.Context) error) error {
 	var ferr error
-	if err := d.s.RunIdle(ctx, func() error { ferr = f(b.onb.ctx); return nil }); err != nil {
+	err := d.s.RunIdle(ctx, func() error { ferr = f(b.onb.ctx); return nil })
+	d.homesChanged() // home folders may have been switched on or off: watch and show them accordingly
+	if err != nil {
 		return fmt.Errorf("%w: waited too long for a running sync: %v", api.ErrUnavailable, err)
 	}
 	return foldersErr(ferr)

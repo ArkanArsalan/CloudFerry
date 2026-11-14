@@ -422,7 +422,7 @@ func (m *Manager) EnableFolders(ctx context.Context, pr engine.LinkRequest, off 
 			return out, fmt.Errorf("%w. The pair still syncs as a whole", linkFailed(label(j), res, err))
 		}
 		if j.folder != "" {
-			_ = adoptTrash(pr.TrashRoot, j.req.TrashRoot, j.folder, &res)
+			_ = adoptTrash(pr.TrashRoot, j.req.TrashRoot, j.folder, "", &res)
 		}
 	}
 	ns := State{Mode: ModeUnits, Root: Unit{ID: RootID, On: true, Linked: true}}
@@ -552,7 +552,7 @@ func (m *Manager) applyUnit(ctx context.Context, pr, req engine.LinkRequest, fol
 	if err != nil || res.Outcome != engine.OK {
 		return res, linkFailed(label, res, err)
 	}
-	_ = adoptTrash(pr.TrashRoot, req.TrashRoot, folder, &res)
+	_ = adoptTrash(pr.TrashRoot, req.TrashRoot, folder, home, &res)
 	store := Store{pr.WorkDir}
 	st, err := store.Load()
 	if err != nil {

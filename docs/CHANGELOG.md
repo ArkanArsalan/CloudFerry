@@ -65,3 +65,5 @@ One line per completed task, newest last.
 - 2026-11-15 V1-2b: delete-guard floor, fewer than 5 deletes never trip (computed --max-delete from the unit's listing, no force); e2e UC5 updated.
 - 2026-11-15 V1-2a: Fedora Link defaults, home folders (~/Documents <-> Fedora Link/Documents, path checks before every run), one-sided new folders switch on automatically, /home-folders API + 'cloudferry folders home' CLI.
 - 2026-11-15 V1-2c: app Setup defaults to Fedora Link; Home folders section with switch on (preview) / off.
+- 2026-11-15 V1-2d: home folders get instant sync (watcher per home folder), file status/emblems, conflicts, look-alike scan, trash restore back into the home folder.
+- 2026-11-15 V1-3 (prep): spec 1.0.0 with SPDX license, THIRD-PARTY-LICENSES, .copr/Makefile + make srpm, README/INSTALL/RELEASE docs, release notes. Publishing waits for Arkan.

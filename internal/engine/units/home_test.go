@@ -199,3 +199,26 @@ func TestNewOneSidedFoldersSwitchOnAutomatically(t *testing.T) {
 		t.Fatal("a folder on both sides, or a home folder, was linked by itself")
 	}
 }
+
+// A home unit's trashed files are adopted with a marker, so a restore knows
+// they belong to the home folder (D-046); a normal folder's are not marked.
+func TestAdoptTrashMarksHomeRuns(t *testing.T) {
+	pairTrash, home := t.TempDir(), filepath.Join(t.TempDir(), "Documents")
+	for _, h := range []string{home, ""} {
+		stage := filepath.Join(pairTrash, ".units-x")
+		os.MkdirAll(filepath.Join(stage, "20260101T000000Z-1"), 0o755)
+		os.WriteFile(filepath.Join(stage, "20260101T000000Z-1", "a.txt"), []byte("x"), 0o600)
+		var res engine.Result
+		if err := adoptTrash(pairTrash, stage, "Documents", h, &res); err != nil {
+			t.Fatal(err)
+		}
+		id := filepath.Base(res.TrashDir)
+		folder, got, ok := HomeRun(pairTrash, id)
+		if h != "" && (!ok || folder != "Documents" || got != home) {
+			t.Errorf("home run not marked: %q %q %v", folder, got, ok)
+		}
+		if h == "" && ok {
+			t.Errorf("a normal folder's run was marked")
+		}
+	}
+}

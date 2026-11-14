@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/homemap"
 	"github.com/ArkanArsalan/CloudFerry/internal/watcher"
 )
 
@@ -63,6 +64,7 @@ func nonASCII(s string) bool {
 // of ordinary names costs nothing.
 type nameClashes struct {
 	root   string
+	mounts func() homemap.Mounts  // switched-on home folders (D-046); may be nil
 	warn   func(dir, name string) // a new clash was found; dir is relative, "." for the root
 	onSet  func(paths []string)   // the set of clashing paths (relative) changed
 	mu     sync.Mutex
@@ -95,7 +97,18 @@ func (n *nameClashes) Check(rel string) {
 	if !had && !nonASCII(path.Base(rel)) {
 		return
 	}
-	n.apply(dir, findNameClashes(filepath.Join(n.root, filepath.FromSlash(dir))))
+	n.apply(dir, findNameClashes(n.dirPath(dir)))
+}
+
+// dirPath is the absolute path of the pair-relative folder dir: inside a home
+// folder if dir starts with one, else inside the pair's local folder.
+func (n *nameClashes) dirPath(dir string) string {
+	if n.mounts != nil {
+		if p, ok := n.mounts().Abs(dir); ok {
+			return p
+		}
+	}
+	return filepath.Join(n.root, filepath.FromSlash(dir))
 }
 
 // apply records the clash groups found in the relative folder dir and reports
@@ -141,23 +154,38 @@ const (
 // watcher's rules: ignored names are skipped, symlinks are not followed and
 // folders on another file system are not entered. Call it in the background.
 func (n *nameClashes) Scan(ctx context.Context, ignore []string, maxDirs int, maxTime time.Duration) {
-	rootFi, err := os.Lstat(n.root)
+	n.scanTree(ctx, n.root, ".", ignore, maxDirs, maxTime)
+}
+
+// ScanHome is Scan for the home folder `name` at base (D-046); its folders are
+// reported as "<name>/...".
+func (n *nameClashes) ScanHome(ctx context.Context, name, base string, ignore []string, maxDirs int, maxTime time.Duration) {
+	n.scanTree(ctx, base, name, ignore, maxDirs, maxTime)
+}
+
+// scanTree scans the tree at base, whose pair-relative path is prefix.
+func (n *nameClashes) scanTree(ctx context.Context, base, prefix string, ignore []string, maxDirs int, maxTime time.Duration) {
+	rootFi, err := os.Lstat(base)
 	if err != nil {
 		return
+	}
+	var skip homemap.Mounts // in the pair folder, names that are home folders instead
+	if prefix == "." && n.mounts != nil {
+		skip = n.mounts()
 	}
 	deadline := time.Now().Add(maxTime)
 	queue := []string{"."}
 	for seen := 0; len(queue) > 0 && seen < maxDirs && ctx.Err() == nil && time.Now().Before(deadline); seen++ {
 		dir := queue[0]
 		queue = queue[1:]
-		ents, err := os.ReadDir(filepath.Join(n.root, filepath.FromSlash(dir)))
+		ents, err := os.ReadDir(filepath.Join(base, filepath.FromSlash(dir)))
 		if err != nil {
 			continue
 		}
-		n.apply(dir, clashGroups(ents))
+		n.apply(path.Join(prefix, dir), clashGroups(ents))
 		for _, e := range ents {
 			child := path.Join(dir, e.Name())
-			if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() || watcher.Ignored(ignore, child) {
+			if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() || watcher.Ignored(ignore, child) || (dir == "." && skip != nil && skip.Has(e.Name())) {
 				continue
 			}
 			if fi, err := e.Info(); err == nil && !watcher.SameDevice(rootFi, fi) {

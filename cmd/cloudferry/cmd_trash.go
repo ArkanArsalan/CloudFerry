@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
@@ -147,7 +148,12 @@ func trashRestore(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, it := range items {
 		if it.RunID == rest[1] && it.Path == rest[2] {
-			as, err := tr.Restore(it, local)
+			root, err := restoreRoot(s.paths(p.Name).Trash, s.paths(p.Name).WorkDir, local, it, a.checkHome)
+			if err != nil {
+				fmt.Fprintf(stderr, "cloudferry trash restore: %v\n", err)
+				return 1
+			}
+			as, err := tr.Restore(it, root)
 			if err != nil {
 				fmt.Fprintf(stderr, "cloudferry trash restore: %v\n", err)
 				return 1
@@ -211,6 +217,7 @@ func trashEmpty(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	n, err := tr.Empty()
+	units.PruneHomeRuns(s.paths(p.Name).Trash)
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry trash empty: %v (removed %d files)\n", err, n)
 		return 1
@@ -228,6 +235,7 @@ func purgeTrashes(ctx context.Context, a *app, pairs func() []*pairDaemon, log *
 			if err != nil {
 				log.Warn("cannot purge the trash", "pair", d.pair.Name, "error", err.Error())
 			}
+			units.PruneHomeRuns(a.paths(d.pair.Name).Trash)
 			if n > 0 {
 				log.Info("trash purged: files older than the retention time were removed", "pair", d.pair.Name, "files", n)
 			}
