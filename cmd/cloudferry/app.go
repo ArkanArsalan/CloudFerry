@@ -79,10 +79,10 @@ Create it with something like this:
 
   [[pair]]
   name        = "icloud"
-  local       = "~/CloudFerry"
+  local       = "~/Fedora Link"
   provider    = "icloud"
   remote      = "icloud"
-  remote_path = "CloudFerry"
+  remote_path = "Fedora Link"
 
 (The rclone remote "icloud:" must already exist: see "rclone config".)
 packaging/config.example.toml in the CloudFerry sources lists every option.
@@ -283,7 +283,18 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
 		return "", []string{fmt.Sprintf("the local path %s is not a folder", real)}
 	}
-	for _, e := range config.CheckLocal(real, a.env, a.resolved(), p.Name) {
+	problems = a.localProblems(real, p.Name)
+	if len(problems) > 0 {
+		return "", problems
+	}
+	return real, nil
+}
+
+// localProblems are the safety problems of a resolved local folder: the
+// config rules (overlap with CloudFerry's dirs and with every pair except
+// self), the rclone config file inside it and a mount point inside it.
+func (a *app) localProblems(real, self string) (problems []string) {
+	for _, e := range config.CheckLocal(real, a.env, a.resolved(), self) {
 		problems = append(problems, e.Error())
 	}
 	if rel, err := filepath.Rel(real, a.rcloneConfig); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -297,10 +308,75 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 			problems = append(problems, fmt.Sprintf("a mount point lies inside the local folder (%s): if it went away, its files would look deleted", strings.Join(mounts, ", ")))
 		}
 	}
-	if len(problems) > 0 {
-		return "", problems
+	return problems
+}
+
+// checkHome is the path check of a home folder (D-046), run at switch-on and
+// before every run of its unit: ~/<name> must be a plain, visible, direct
+// child of the home folder (no symlink), pass the pair's local-folder checks
+// (no mount point or mount inside, no overlap with CloudFerry's dirs or any
+// pair's local folder) and not overlap another home folder unit. It returns
+// the resolved path.
+func (a *app) checkHome(pairWorkDir, name string) (string, error) {
+	if name == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\\x00") {
+		return "", fmt.Errorf("%q is not a visible folder directly in your home folder", name)
+	}
+	home := a.env.Dirs.Home
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve your home folder: %v", err)
+	}
+	p := filepath.Join(home, name)
+	fi, err := os.Lstat(p)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("cannot use %s: %v", p, err)
+	case fi.Mode()&os.ModeSymlink != 0:
+		return "", fmt.Errorf("%s is a symbolic link: only plain folders can be switched on", p)
+	case !fi.IsDir():
+		return "", fmt.Errorf("%s is not a folder", p)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve %s: %v", p, err)
+	}
+	if filepath.Dir(real) != realHome || filepath.Base(real) != name {
+		return "", fmt.Errorf("%s is not a direct child of your home folder %s", real, realHome)
+	}
+	if probs := a.localProblems(real, ""); len(probs) > 0 {
+		return "", fmt.Errorf("%s is refused: %s", real, strings.Join(probs, "; "))
+	}
+	self := ""
+	for _, pr := range a.cfg.Pairs {
+		pp := a.paths(pr.Name)
+		if pp.WorkDir == pairWorkDir {
+			self = pr.Name
+		}
+	}
+	for _, pr := range a.cfg.Pairs {
+		st, err := units.Store{Dir: a.paths(pr.Name).WorkDir}.Load()
+		if err != nil {
+			continue
+		}
+		for _, u := range st.Units {
+			if u.Home == "" || !u.On || (pr.Name == self && u.Folder == name) {
+				continue
+			}
+			if pathsOverlap(real, u.Home) {
+				return "", fmt.Errorf("%s overlaps the home folder %s that pair %q already syncs", real, u.Home, pr.Name)
+			}
+		}
 	}
 	return real, nil
+}
+
+// pathsOverlap reports whether a and b are equal or one is inside the other.
+func pathsOverlap(a, b string) bool {
+	in := func(p, base string) bool {
+		rel, err := filepath.Rel(base, p)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	return in(a, b) || in(b, a)
 }
 
 // refuse prints why a pair cannot be used.
@@ -328,7 +404,9 @@ func authHelp(p config.Pair) string {
 // by the sync-units engine, which passes whole-pair mode through unchanged.
 func (a *app) eng() engine.Engine {
 	a.semOnce.Do(func() { a.syncSem = make(chan struct{}, maxConcurrentSyncs) })
-	return gatedEngine{units.New(a.runner), a.syncSem}
+	u := units.New(a.runner)
+	u.HomeCheck, u.Lister = a.checkHome, a.runner
+	return gatedEngine{u, a.syncSem}
 }
 
 func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }

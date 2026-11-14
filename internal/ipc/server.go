@@ -71,6 +71,14 @@ type Folders interface {
 	FolderOff(ctx context.Context, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error)
 }
 
+// HomeFolders is the part of the API for home folders (D-046).
+type HomeFolders interface {
+	HomeFolders(ctx context.Context, name string) (api.HomeFolderList, error)
+	HomeFolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error)
+	HomeFolderApply(ctx context.Context, name, folder, token string) (api.Pair, error)
+	HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error)
+}
+
 // FileStatuser is the part of the API that answers per-file states (FR-20).
 // A Backend that does not implement it answers 501 unavailable.
 type FileStatuser interface {
@@ -203,6 +211,7 @@ func newHandler(b Backend, started time.Time) http.Handler {
 	})
 	onboarding(mux, b)
 	folders(mux, b)
+	homeFolders(mux, b)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		f := api.HistoryFilter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
@@ -503,6 +512,61 @@ func folders(mux *http.ServeMux, b Backend) {
 			return
 		}
 		res, err := fb.FolderOff(r.Context(), r.PathValue("name"), r.PathValue("folder"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+}
+
+// homeFolders registers the home-folder endpoints (docs/API.md).
+func homeFolders(mux *http.ServeMux, b Backend) {
+	hb, ok := b.(HomeFolders)
+	handle := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !ok {
+				writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot switch home folders")
+				return
+			}
+			f(w, r)
+		})
+	}
+	handle("GET /v1/pairs/{name}/home-folders", func(w http.ResponseWriter, r *http.Request) {
+		l, err := hb.HomeFolders(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if l.Folders == nil {
+			l.Folders = []api.HomeFolderInfo{}
+		}
+		writeJSON(w, http.StatusOK, l)
+	})
+	handle("POST /v1/pairs/{name}/home-folders/{folder}/preview", func(w http.ResponseWriter, r *http.Request) {
+		pv, err := hb.HomeFolderPreview(r.Context(), r.PathValue("name"), r.PathValue("folder"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pv)
+	})
+	handle("POST /v1/pairs/{name}/home-folders/{folder}/apply", func(w http.ResponseWriter, r *http.Request) {
+		var req api.LinkApplyRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.Token == "" {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"token"} of a home folder preview`)
+			return
+		}
+		p, err := hb.HomeFolderApply(r.Context(), r.PathValue("name"), r.PathValue("folder"), req.Token)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	handle("POST /v1/pairs/{name}/home-folders/{folder}/off", func(w http.ResponseWriter, r *http.Request) {
+		res, err := hb.HomeFolderOff(r.Context(), r.PathValue("name"), r.PathValue("folder"))
 		if err != nil {
 			writeErr(w, err)
 			return

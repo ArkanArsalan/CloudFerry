@@ -66,7 +66,7 @@ func TestDaemonWithoutConfigAddsAPair(t *testing.T) {
 		t.Fatalf("status %+v err %v", st, err)
 	}
 	local := filepath.Join(e.root, "NewFolder") // does not exist yet; its parent does
-	p, err := cl.AddPair(api.AddPairRequest{Name: "icloud", Local: local, RemotePath: "CloudFerry"})
+	p, err := cl.AddPair(api.AddPairRequest{Name: "icloud", Local: local, RemotePath: "Fedora Link"})
 	if err != nil || p.Name != "icloud" || p.Linked || p.State != "unlinked" {
 		t.Fatalf("AddPair: %+v %v", p, err)
 	}
@@ -81,7 +81,7 @@ func TestDaemonWithoutConfigAddsAPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(e.cfg, env)
-	if err != nil || len(cfg.Pairs) != 1 || cfg.Pairs[0].Name != "icloud" || !cfg.Daemon.OwnConfig || cfg.Pairs[0].RemotePath != "CloudFerry" {
+	if err != nil || len(cfg.Pairs) != 1 || cfg.Pairs[0].Name != "icloud" || !cfg.Daemon.OwnConfig || cfg.Pairs[0].RemotePath != "Fedora Link" {
 		t.Fatalf("config.Load: %+v %v", cfg, err)
 	}
 	st, err = cl.Status()

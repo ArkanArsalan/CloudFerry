@@ -46,7 +46,7 @@ func TestDefaults(t *testing.T) {
 	}
 	want := Pair{
 		Name: "icloud", Local: "/home/u/CloudFerry", Provider: "icloud", Remote: "icloud",
-		RemotePath: "CloudFerry", Debounce: 5 * time.Second, MaxWait: 60 * time.Second,
+		RemotePath: "Fedora Link", Debounce: 5 * time.Second, MaxWait: 60 * time.Second,
 		PollInterval: 2 * time.Minute, MaxDeletePercent: 25, TrashRetention: 30 * 24 * time.Hour,
 	}
 	if len(cfg.Pairs) != 1 || !reflect.DeepEqual(cfg.Pairs[0], want) {
@@ -211,14 +211,14 @@ name = "two"
 local = "~/Two"
 provider = "icloud"
 remote = "icloud"
-`, want: "remote_path: icloud:CloudFerry overlaps"},
+`, want: "remote_path: icloud:Fedora Link overlaps"},
 		{name: "remote overlap nested", toml: okPair + `
 [[pair]]
 name = "two"
 local = "~/Two"
 provider = "icloud"
 remote = "icloud"
-remote_path = "CloudFerry/sub"
+remote_path = "Fedora Link/sub"
 `, want: "remote_path"},
 		{name: "remote overlap with drive root", toml: okPair + `
 [[pair]]

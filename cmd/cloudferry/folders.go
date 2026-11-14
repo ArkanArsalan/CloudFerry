@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
@@ -37,7 +38,7 @@ func (b *daemonBackend) foldersTarget(name string) (*pairDaemon, engine.LinkRequ
 	a := b.onb.a
 	pp := a.paths(name)
 	pr := engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
-	return d, pr, &units.Manager{Inner: a.runner, Lister: a.runner}, pp, nil
+	return d, pr, &units.Manager{Inner: a.runner, Lister: a.runner, HomeDir: a.env.Dirs.Home, HomeCheck: a.checkHome}, pp, nil
 }
 
 // foldersErr maps a manager error to an API error: a refusal is a conflict.
@@ -71,7 +72,7 @@ func (b *daemonBackend) Folders(ctx context.Context, name string) (api.FolderLis
 	}
 	out := api.FolderList{Mode: mode, Folders: []api.FolderInfo{}}
 	for _, f := range fs {
-		out.Folders = append(out.Folders, api.FolderInfo{Name: f.Name, ID: f.ID, Where: f.Where, State: f.State, Reason: f.Reason, Outcome: f.Outcome})
+		out.Folders = append(out.Folders, api.FolderInfo{Name: f.Name, ID: f.ID, Where: f.Where, State: f.State, Reason: f.Reason, Outcome: f.Outcome, Home: f.Home})
 	}
 	return out, nil
 }
@@ -208,4 +209,75 @@ func (b *daemonBackend) FolderOff(ctx context.Context, name, folder string, req 
 		return api.FolderOffResult{}, err
 	}
 	return api.FolderOffResult{RemovedLocal: res.RemovedLocal, TrashRun: res.TrashRun, Unblocked: unblocked, Warning: res.Warning}, nil
+}
+
+// HomeFolders lists the folders of the user's home folder that can be synced
+// (D-046), with their on/off state.
+func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeFolderList, error) {
+	_, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.HomeFolderList{}, err
+	}
+	mode, hf, err := m.ListHome(pr)
+	if err != nil {
+		return api.HomeFolderList{}, foldersErr(err)
+	}
+	out := api.HomeFolderList{Mode: mode, Folders: []api.HomeFolderInfo{}}
+	for _, f := range hf {
+		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome})
+	}
+	return out, nil
+}
+
+// HomeFolderPreview shows what switching a home folder on would do.
+func (b *daemonBackend) HomeFolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error) {
+	d, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.LinkPreview{}, err
+	}
+	var pv engine.Preview
+	err = b.idle(ctx, d, func(c context.Context) (err error) {
+		pv, err = m.HomePreview(c, pr, folder)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, api.ErrConflict) || errors.Is(err, api.ErrUnavailable) {
+			return api.LinkPreview{}, err
+		}
+		return api.LinkPreview{}, fmt.Errorf("could not preview switching ~/%s on: %v. Nothing was uploaded, downloaded, renamed or deleted", folder, err)
+	}
+	out := apiPreview(d.pair, filepath.Join(b.onb.a.env.Dirs.Home, folder), pv)
+	out.Remote = dest(d.pair) + "/" + folder
+	return out, nil
+}
+
+// HomeFolderApply switches a home folder on with the token of its preview (I1).
+func (b *daemonBackend) HomeFolderApply(ctx context.Context, name, folder, token string) (api.Pair, error) {
+	d, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.Pair{}, err
+	}
+	err = b.idle(ctx, d, func(c context.Context) error {
+		_, err := m.HomeApply(c, pr, folder, token)
+		return err
+	})
+	if err != nil {
+		return api.Pair{}, err
+	}
+	return b.pair(d), nil
+}
+
+// HomeFolderOff switches a home folder off. Neither the cloud nor the home
+// folder is touched: there is no remove-local option for a home folder.
+func (b *daemonBackend) HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error) {
+	_, pr, _, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.FolderOffResult{}, err
+	}
+	if st, serr := (units.Store{Dir: pr.WorkDir}).Load(); serr == nil {
+		if i := slices.IndexFunc(st.Units, func(u units.Unit) bool { return u.Folder == folder }); i < 0 || st.Units[i].Home == "" {
+			return api.FolderOffResult{}, conflictErr("%s is not a switched-on home folder", folder)
+		}
+	}
+	return b.FolderOff(ctx, name, folder, api.FolderOffRequest{})
 }

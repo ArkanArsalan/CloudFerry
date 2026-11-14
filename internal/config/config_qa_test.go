@@ -259,7 +259,7 @@ func TestQAEmptyRemotePath(t *testing.T) {
 	}
 	// allow_drive_root alone must not change the default path.
 	cfg, err = Parse([]byte(qaPair("a", "/a", "icloud", "allow_drive_root = true")), testEnv())
-	if err != nil || cfg.Pairs[0].RemotePath != "CloudFerry" {
+	if err != nil || cfg.Pairs[0].RemotePath != "Fedora Link" {
 		t.Errorf("allow_drive_root must not alter default: %v %+v", err, cfg)
 	}
 }

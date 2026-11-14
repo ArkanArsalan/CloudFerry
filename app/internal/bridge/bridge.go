@@ -129,13 +129,13 @@ func (s *Service) GetConflicts(pair string) ([]api.Conflict, error) {
 // ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
 func (s *Service) ResolveConflict(r api.ResolveRequest) error { return s.client.ResolveConflict(r) }
 
-// DefaultFolder is the suggested local folder of the first-run flow: ~/CloudFerry.
+// DefaultFolder is the suggested local folder of the first-run flow: ~/Fedora Link.
 func (s *Service) DefaultFolder() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, "CloudFerry")
+	return filepath.Join(home, "Fedora Link")
 }
 
 // AddPair adds a folder (first-run step 1); it starts unlinked.

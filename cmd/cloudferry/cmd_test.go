@@ -135,7 +135,7 @@ func TestMissingAndInvalidConfig(t *testing.T) {
 	for _, args := range [][]string{{"status"}, {"link", "t"}} {
 		code, _, errs := e.cf(args...)
 		if code != 1 || !strings.Contains(errs, "there is no config file at "+e.cfg) ||
-			!strings.Contains(errs, `remote_path = "CloudFerry"`) || !strings.Contains(errs, "packaging/config.example.toml") {
+			!strings.Contains(errs, `remote_path = "Fedora Link"`) || !strings.Contains(errs, "packaging/config.example.toml") {
 			t.Errorf("%v: code=%d stderr=%q", args, code, errs)
 		}
 	}

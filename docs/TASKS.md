@@ -142,8 +142,8 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 | ID | Task | FRs | Status |
 |---|---|---|---|
 | V1-1 | **Fix what Arkan's tests find:** the app, folder toggles, Nautilus, keyring, iCloud login/2FA. All findings in one batch, plus the open carry-over notes below | all | todo (waiting for Arkan's test results) |
-| V1-2a | **Folder model (D-046), daemon side:** home folders (`~/Documents` ↔ `Fedora Link/Documents`), one-sided new folders switch on automatically, default name `Fedora Link`, API + CLI | 38, 39 | todo |
-| V1-2b | **Delete-guard floor (D-045):** fewer than 5 deletes never trip the guard (computed `--max-delete`, no automatic force) | 9 | todo |
+| V1-2a | **Folder model (D-046), daemon side:** home folders (`~/Documents` ↔ `Fedora Link/Documents`), one-sided new folders switch on automatically, default name `Fedora Link`, API + CLI | 38, 39 | done |
+| V1-2b | **Delete-guard floor (D-045):** fewer than 5 deletes never trip the guard (computed `--max-delete`, no automatic force) | 9 | done |
 | V1-2c | **App:** setup default `Fedora Link`, Home folders screen (switch on/off with preview) | 30, 39 | todo (after V1-2a) |
 | V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | todo (needs license + COPR name) |
 | M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | todo |

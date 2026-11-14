@@ -14,12 +14,12 @@ notifications = true     # default true: desktop notifications (new conflict, bl
 # One [[pair]] table per synced folder.
 [[pair]]
 name = "icloud"            # required, unique: [a-z0-9][a-z0-9_-]{0,31}
-local = "~/CloudFerry"     # required; absolute or ~/...; not a mount point or inside a FUSE/network mount;
+local = "~/Fedora Link"   # required; absolute or ~/...; not a mount point or inside a FUSE/network mount;
                            # must not contain the rclone config file
 provider = "icloud"        # required; a provider known to CloudFerry
 remote = "icloud"          # the rclone remote name, without the colon; required when rclone_config is set,
                            # omit it to use CloudFerry's own rclone config (see [daemon] above)
-remote_path = "CloudFerry" # default "CloudFerry"; relative, no "." or ".." elements
+remote_path = "Fedora Link"  # default "Fedora Link"; relative, no "." or ".." elements
 allow_drive_root = false   # remote_path = "" (whole drive) needs this to be true
 debounce = "5s"            # default 5s; 1s to 10m
 max_wait = "60s"           # default 60s; at least debounce

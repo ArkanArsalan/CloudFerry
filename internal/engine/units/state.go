@@ -27,8 +27,9 @@ const RootID = "root"
 
 // Unit is one sync unit of a pair in units mode.
 type Unit struct {
-	Folder      string `json:"folder"` // top-level folder name; "" for the root unit
-	ID          string `json:"id"`     // FolderID(Folder), or RootID
+	Folder      string `json:"folder"`         // top-level folder name; "" for the root unit
+	ID          string `json:"id"`             // FolderID(Folder), or RootID
+	Home        string `json:"home,omitempty"` // home folder unit (D-046): the resolved absolute local path, in place; "" = <pair local>/<Folder>
 	On          bool   `json:"on"`
 	Linked      bool   `json:"linked"`
 	LastOutcome string `json:"last_outcome,omitempty"` // engine.Outcome name of the last run
@@ -136,6 +137,9 @@ func (st State) validate() error {
 			return fmt.Errorf("folder %q is listed twice", u.Folder)
 		}
 		seen[u.Folder] = true
+		if u.Home != "" && (!filepath.IsAbs(u.Home) || filepath.Base(u.Home) != u.Folder) {
+			return fmt.Errorf("folder %q has an invalid home path %q", u.Folder, u.Home)
+		}
 	}
 	return nil
 }
@@ -197,4 +201,12 @@ func (st State) sortedOn() []Unit {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Folder < out[j].Folder })
 	return out
+}
+
+// localPath is where the unit's files are on this computer.
+func (u Unit) localPath(pairLocal string) string {
+	if u.Home != "" {
+		return u.Home
+	}
+	return filepath.Join(pairLocal, u.Folder)
 }

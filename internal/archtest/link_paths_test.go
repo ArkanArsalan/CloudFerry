@@ -20,7 +20,7 @@ func goFiles(t *testing.T) []string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == "bindings") {
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == ".claude" || d.Name() == "bindings") {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
@@ -67,9 +67,12 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "EnableFolders" || sel.Sel.Name == "DisableFolders" || sel.Sel.Name == "SwitchOnApply") {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "EnableFolders" || sel.Sel.Name == "DisableFolders" || sel.Sel.Name == "SwitchOnApply" || sel.Sel.Name == "HomeApply") {
 					switch {
 					case strings.HasSuffix(f, "cmd/cloudferry/folders.go") && (fd.Name.Name == "FoldersEnable" || fd.Name.Name == "FoldersDisable" || fd.Name.Name == "FolderApply"):
+					case strings.HasSuffix(f, "cmd/cloudferry/folders.go") && fd.Name.Name == "HomeFolderApply" && sel.Sel.Name == "HomeApply":
+					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "autoNew" && sel.Sel.Name == "SwitchOnApply":
+						// D-046 (c): a new folder on ONE side only is switched on by a full run
 					default:
 						t.Errorf("%s: %s calls %s; only the API's FoldersEnable, FoldersDisable and FolderApply (user-started) may", f, fd.Name.Name, sel.Sel.Name)
 					}
@@ -80,7 +83,7 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 					case strings.HasSuffix(f, "cmd/cloudferry/onboarding.go") && fd.Name.Name == "LinkApply":
 					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "ApplyLink":
 						// the units engine's whole-mode pass-through to the inner engine
-					case strings.HasSuffix(f, "internal/engine/units/folders.go") && (fd.Name.Name == "EnableFolders" || fd.Name.Name == "SwitchOnApply"):
+					case strings.HasSuffix(f, "internal/engine/units/folders.go") && (fd.Name.Name == "EnableFolders" || fd.Name.Name == "applyUnit"):
 					case strings.HasSuffix(f, "internal/engine/units/disable.go") && fd.Name.Name == "DisableFolders":
 						// the folder-toggle flows; their callers are pinned by the test below
 					default:

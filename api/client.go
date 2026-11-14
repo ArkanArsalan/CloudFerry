@@ -360,3 +360,35 @@ func (c *Client) Events(ctx context.Context, since int64) (<-chan Event, error) 
 	}()
 	return ch, nil
 }
+
+func homePath(name, folder, action string) string {
+	return pairPath(name, "home-folders/"+url.PathEscape(folder)+"/"+action)
+}
+
+// HomeFolders lists the home folders that can be synced, with their state.
+func (c *Client) HomeFolders(name string) (HomeFolderList, error) {
+	var l HomeFolderList
+	err := c.doBodyT(2*time.Minute, "GET", pairPath(name, "home-folders"), nil, &l)
+	return l, err
+}
+
+// HomeFolderPreview shows what switching a home folder on would do; like LinkPreview.
+func (c *Client) HomeFolderPreview(name, folder string) (LinkPreview, error) {
+	var pv LinkPreview
+	err := c.doBodyT(10*time.Minute, "POST", homePath(name, folder, "preview"), nil, &pv)
+	return pv, err
+}
+
+// HomeFolderApply switches a home folder on with the token of a preview that was shown.
+func (c *Client) HomeFolderApply(name, folder, token string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(0, "POST", homePath(name, folder, "apply"), LinkApplyRequest{Token: token}, &p)
+	return p, err
+}
+
+// HomeFolderOff switches a home folder off; neither the cloud nor the home folder is touched.
+func (c *Client) HomeFolderOff(name, folder string) (FolderOffResult, error) {
+	var r FolderOffResult
+	err := c.doBodyT(2*time.Minute, "POST", homePath(name, folder, "off"), nil, &r)
+	return r, err
+}

@@ -15,12 +15,46 @@ import (
 )
 
 // Engine implements engine.Engine over an inner engine.
-type Engine struct{ inner engine.Engine }
+type Engine struct {
+	inner engine.Engine
+	// HomeCheck re-checks a home folder (D-046) before every run and returns
+	// its resolved path. Without it, home folder units are not run.
+	HomeCheck func(pairWorkDir, name string) (string, error)
+	// Lister, if set, lets a full run switch on new one-sided folders (D-046 (c)).
+	Lister DirLister
+}
 
 var _ engine.Engine = (*Engine)(nil)
 
 // New wraps inner.
 func New(inner engine.Engine) *Engine { return &Engine{inner: inner} }
+
+// autoNew switches on the new folders that exist on one side only (D-046
+// (c)): a trivially safe first link, as nothing is on the other side. Nothing
+// is done when anything about it is unexpected (the folder then stays "new"
+// and asks the user). Full runs only; the caller holds the pair lock.
+func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
+	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile}
+	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck}
+	_, fl, err := m.List(ctx, pr)
+	if err != nil {
+		return
+	}
+	for _, f := range fl {
+		if f.State != "new" || (f.Where != "local" && f.Where != "cloud") || ctx.Err() != nil {
+			continue
+		}
+		pv, err := m.SwitchOnPreview(ctx, pr, f.Name)
+		if err != nil || len(pv.Differ) > 0 ||
+			(f.Where == "local" && len(pv.OnlyRemote) > 0) || (f.Where == "cloud" && len(pv.OnlyLocal) > 0) {
+			continue
+		}
+		_, _ = m.SwitchOnApply(ctx, pr, f.Name, pv.Token)
+	}
+	if ns, err := (Store{req.WorkDir}).Load(); err == nil {
+		*st = ns
+	}
+}
 
 func (e *Engine) RepairSupported(ctx context.Context) bool    { return e.inner.RepairSupported(ctx) }
 func (e *Engine) Version(ctx context.Context) (string, error) { return e.inner.Version(ctx) }
@@ -124,6 +158,9 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if req.Dest == "" || !filepath.IsAbs(req.Local) || req.WorkDir == "" || req.TrashRoot == "" {
 		return engine.Result{}, fmt.Errorf("%w: units: Local, Dest, WorkDir and TrashRoot are required", engine.ErrCannotRun)
 	}
+	if e.Lister != nil && len(req.Only) == 0 && !req.ForceDeletes {
+		e.autoNew(ctx, req, &st)
+	}
 	// Prepare every filters file before any unit runs, so a rule that cannot
 	// be translated stops the whole run before anything moves.
 	files := map[string][]byte{unitFiltersPath(req.FiltersFile, RootID): rootFilters(pairFilters)}
@@ -171,6 +208,22 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			return false, nil
 		}
 		var res engine.Result
+		if u.Home != "" { // D-046: the path checks run before every run
+			real, cerr := "", errors.New("home folders are not supported by this daemon")
+			if e.HomeCheck != nil {
+				real, cerr = e.HomeCheck(req.WorkDir, u.Folder)
+			}
+			if cerr == nil && real != u.Home {
+				cerr = fmt.Errorf("it now resolves to %s, not %s", real, u.Home)
+			}
+			if cerr != nil {
+				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1,
+					Message: fmt.Sprintf("home folder %s is not safe to sync any more (%v); nothing was changed. Switch it off or fix it", u.Folder, cerr)}
+				m.add(u.Folder, label, res)
+				u.LastOutcome, u.LastMessage = res.Outcome.String(), res.Message
+				return false, store.Save(st)
+			}
+		}
 		if u.Folder != "" {
 			if fi, serr := os.Stat(ur.Local); serr != nil || !fi.IsDir() {
 				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1,
@@ -233,7 +286,7 @@ func (e *Engine) runFolders(ctx context.Context, req engine.Request, st *State, 
 			return m.result(), cerr
 		}
 		ur := req
-		ur.Local = filepath.Join(req.Local, f.Folder)
+		ur.Local = f.localPath(req.Local)
 		ur.Dest = joinDest(req.Dest, f.Folder)
 		ur.WorkDir = unitWorkDir(req.WorkDir, f.ID)
 		ur.FiltersFile = unitFiltersPath(req.FiltersFile, f.ID)

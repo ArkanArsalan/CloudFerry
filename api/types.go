@@ -310,10 +310,25 @@ type LinkApplyRequest struct {
 type FolderInfo struct {
 	Name    string `json:"name"`
 	ID      string `json:"id"`
-	Where   string `json:"where"`   // "local", "cloud", "both" or "none" (only remembered)
-	State   string `json:"state"`   // "on", "off", "new" (not decided yet, not synced) or "missing" (on, but absent on one side)
-	Reason  string `json:"reason"`  // why, for "new" and "missing"
+	Where   string `json:"where"`          // "local", "cloud", "both" or "none" (only remembered)
+	State   string `json:"state"`          // "on", "off", "new" (not decided yet, not synced) or "missing" (on, but absent on one side)
+	Reason  string `json:"reason"`         // why, for "new" and "missing"
+	Outcome string `json:"outcome"`        // result of the folder's last sync, "" if none
+	Home    bool   `json:"home,omitempty"` // a home folder (D-046): synced in place from the user's home folder
+}
+
+// HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
+type HomeFolderInfo struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`   // "on" or "off"
+	Reason  string `json:"reason"`  // why an "off" folder cannot be switched on now, "" if it can
 	Outcome string `json:"outcome"` // result of the folder's last sync, "" if none
+}
+
+// HomeFolderList is the answer of GET /v1/pairs/{name}/home-folders.
+type HomeFolderList struct {
+	Mode    string           `json:"mode"` // "whole" or "units"; home folders need "units"
+	Folders []HomeFolderInfo `json:"folders"`
 }
 
 // FolderList is the answer of GET /v1/pairs/{name}/folders.

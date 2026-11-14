@@ -9,14 +9,14 @@ A background daemon keeps a normal local folder and a dedicated folder in the cl
 ```mermaid
 flowchart LR
   subgraph Laptop["Fedora laptop"]
-    FOLDER["~/CloudFerry<br/>(normal local folder)"]
+    FOLDER["~/Fedora Link<br/>(normal local folder)"]
     DAEMON["cloudferry daemon"]
     CLI["CLI"]
     NAUT["Nautilus extension"]
     APP["Desktop app"]
   end
   subgraph Apple["iCloud Drive"]
-    REMOTE["CloudFerry/<br/>(dedicated folder,<br/>created at first link)"]
+    REMOTE["Fedora Link/<br/>(dedicated folder,<br/>created at first link)"]
     OTHER["everything else<br/>(never touched)"]
   end
   PHONE["iPhone<br/>Files app"]
@@ -220,12 +220,12 @@ stateDiagram-v2
 
 ## 6. Dedicated cloud folder and folder toggles
 
-**Dedicated folder (FR-38).** A pair's remote path is one folder in iCloud Drive, default `CloudFerry`. `cloudferry link` creates it if missing (`Provider.EnsureRoot`). An empty remote path (whole drive) is rejected unless the config sets `allow_drive_root = true`.
+**Dedicated folder (FR-38).** A pair's remote path is one folder in iCloud Drive, default `Fedora Link`. `cloudferry link` creates it if missing (`Provider.EnsureRoot`). An empty remote path (whole drive) is rejected unless the config sets `allow_drive_root = true`.
 
 **Folder toggles (FR-39).** The top-level folders inside the dedicated folder can be switched on or off per computer:
 
 ```
-iCloud Drive/CloudFerry/          ~/CloudFerry/
+iCloud Drive/Fedora Link/          ~/Fedora Link/
   Documents/   [on]      <->        Documents/
   Photos/      [off]                (not on this computer)
   Work/        [on]      <->        Work/
@@ -236,7 +236,7 @@ Design: each switched-on folder is its own **sync unit** with its own bisync sta
 
 ```mermaid
 flowchart LR
-  PAIR[Pair: ~/CloudFerry ↔ icloud:CloudFerry] --> U0[unit: root files]
+  PAIR[Pair: ~/Fedora Link ↔ icloud:Fedora Link] --> U0[unit: root files]
   PAIR --> U1[unit: Documents]
   PAIR --> U2[unit: Work]
   PAIR -. off .-> U3[Photos: no unit]

@@ -30,6 +30,10 @@ type DirLister interface {
 type Manager struct {
 	Inner  engine.Engine
 	Lister DirLister
+	// HomeDir and HomeCheck serve the home folders (home.go, D-046).
+	// HomeCheck does every path check and returns the resolved path.
+	HomeDir   string
+	HomeCheck func(pairWorkDir, name string) (string, error)
 }
 
 // Refusal is an error that was refused for a reason the user can act on. Its
@@ -48,6 +52,7 @@ type Folder struct {
 	State   string // "on", "off", "new", "missing"
 	Reason  string
 	Outcome string // outcome of the unit's last sync, "" if none
+	Home    bool   // a home folder (D-046): synced in place from the user's home
 }
 
 func needPaths(pr engine.LinkRequest) error {
@@ -154,7 +159,13 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 	}
 	for n := range names {
 		f := Folder{Name: n, ID: FolderID(n)}
-		switch l, c := local[n], cloud[n]; {
+		l := local[n]
+		if hu, ok := known[n]; ok && hu.Home != "" {
+			f.Home = true
+			fi, serr := os.Lstat(hu.Home)
+			l = serr == nil && fi.IsDir()
+		}
+		switch c := cloud[n]; {
 		case l && c:
 			f.Where = "both"
 		case l:
@@ -172,7 +183,7 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 			f.State, f.Reason = "new", "new folder: it is not synced until you switch it on"
 		case !u.On:
 			f.State = "off"
-		case !local[n]:
+		case !l:
 			f.State, f.Reason, f.Outcome = "missing", "the folder is missing on this computer; switch it off or restore it", u.LastOutcome
 		case !cloud[n]:
 			f.State, f.Reason, f.Outcome = "missing", "the folder is missing in the cloud; switch it off or restore it", u.LastOutcome
@@ -469,6 +480,9 @@ func (m *Manager) switchOnJob(ctx context.Context, pr engine.LinkRequest, folder
 	if ignored(folder) {
 		return engine.LinkRequest{}, refuse("folder %s matches an ignore pattern of this pair, so it is not synced", folder)
 	}
+	if i := indexOf(st.Units, folder); i >= 0 && st.Units[i].Home != "" && st.Units[i].On {
+		return engine.LinkRequest{}, refuse("folder %s is already switched on as a home folder", folder)
+	}
 	req := unitReq(pr, folder)
 	fi, err := os.Lstat(req.Local)
 	switch {
@@ -527,6 +541,12 @@ func (m *Manager) SwitchOnApply(ctx context.Context, pr engine.LinkRequest, fold
 	if err != nil {
 		return engine.Result{}, err
 	}
+	return m.applyUnit(ctx, pr, req, folder, token, "")
+}
+
+// applyUnit links one unit and records it as on. home is "" or the resolved
+// home folder path.
+func (m *Manager) applyUnit(ctx context.Context, pr, req engine.LinkRequest, folder, token, home string) (engine.Result, error) {
 	res, err := m.Inner.ApplyLink(ctx, req, engine.Preview{Token: token}) // user-started: the switch-on request
 	label := unitLabel(Unit{Folder: folder})
 	if err != nil || res.Outcome != engine.OK {
@@ -538,7 +558,7 @@ func (m *Manager) SwitchOnApply(ctx context.Context, pr engine.LinkRequest, fold
 	if err != nil {
 		return res, err
 	}
-	u := Unit{Folder: folder, ID: FolderID(folder), On: true, Linked: true}
+	u := Unit{Folder: folder, ID: FolderID(folder), Home: home, On: true, Linked: true}
 	if i := indexOf(st.Units, folder); i >= 0 {
 		st.Units[i] = u
 	} else {
@@ -580,6 +600,9 @@ func (m *Manager) SwitchOff(pr engine.LinkRequest, folder string, removeLocal bo
 	if i < 0 || !st.Units[i].On {
 		return out, refuse("folder %q is not switched on", folder)
 	}
+	if removeLocal && st.Units[i].Home != "" {
+		return out, refuse("folder %s is a home folder: CloudFerry never removes it from your computer. Switch it off without removing it", folder)
+	}
 	localDir := filepath.Join(pr.Local, folder)
 	haveLocal := false
 	if removeLocal {
@@ -595,7 +618,7 @@ func (m *Manager) SwitchOff(pr engine.LinkRequest, folder string, removeLocal bo
 	}
 	prev := st.Units[i]
 	last, _ := prev.lastOutcome()
-	st.Units[i].On, st.Units[i].Linked, st.Units[i].LastOutcome = false, false, ""
+	st.Units[i].On, st.Units[i].Linked, st.Units[i].LastOutcome, st.Units[i].Home = false, false, "", ""
 	if err := store.Save(st); err != nil {
 		return out, err
 	}

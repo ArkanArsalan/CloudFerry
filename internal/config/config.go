@@ -163,7 +163,7 @@ func DefaultIgnore() []string {
 // Defaults and limits.
 const (
 	defaultRclonePath       = "rclone"
-	defaultRemotePath       = "CloudFerry"
+	defaultRemotePath       = "Fedora Link"
 	defaultDebounce         = 5 * time.Second
 	minDebounce             = time.Second
 	maxDebounce             = 10 * time.Minute
