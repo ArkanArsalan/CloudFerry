@@ -29,3 +29,5 @@ func (Platform) Service() (platform.ServiceManager, error) {
 func (Platform) Notifier() platform.Notifier { return NewNotifier() }
 
 func (Platform) FileManager() (platform.FileManager, error) { return NewNautilus(os.Getenv) }
+
+func (Platform) Secrets() platform.Secrets { return NewSecretTool() }

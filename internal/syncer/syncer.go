@@ -599,7 +599,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 		switch r.res.Outcome {
 		case engine.OK:
 			s.succeeded(r)
-		case engine.Retryable, engine.LockHeld, engine.Fatal:
+		case engine.Retryable, engine.LockHeld, engine.Fatal, engine.KeyUnavailable:
 			// Fatal is an unrecognised rclone failure (D-034): retry with
 			// backoff and show rclone's text; the guards stay in force.
 			s.backoff(StateBackoff, reason)

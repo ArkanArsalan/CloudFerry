@@ -219,7 +219,11 @@ func (b *daemonBackend) loginTarget(name string) (*pairDaemon, loginOpts, error)
 	if err := os.MkdirAll(filepath.Dir(cfgFile), 0o700); err != nil {
 		return nil, loginOpts{}, err
 	}
-	return d, loginOpts{Rclone: a.runner.RclonePath, Config: cfgFile, Remote: d.pair.Remote}, nil
+	crypt, err := newCrypt(a.runner.RclonePath, cfgFile)
+	if err != nil {
+		return nil, loginOpts{}, err
+	}
+	return d, loginOpts{Rclone: a.runner.RclonePath, Config: cfgFile, Remote: d.pair.Remote, Crypt: crypt}, nil
 }
 
 // loginAnswer turns a login result into the API answer; on done it records the

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
 	"io/fs"
 	"os"
 	"path"
@@ -176,6 +177,8 @@ func apiConfig(cfg *config.Config, cfgPath string) api.Config {
 		Daemon: api.ConfigDaemon{Notifications: cfg.Daemon.Notifications, RcloneMode: "advanced"}}
 	if cfg.Daemon.OwnConfig {
 		out.Daemon.RcloneMode = "own"
+		enc, _ := rclonecmd.ConfigIsEncrypted(cfg.Daemon.RcloneConfig)
+		out.Daemon.RcloneConfigEncrypted = &enc
 	}
 	for _, p := range cfg.Pairs {
 		retention := "forever"

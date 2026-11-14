@@ -23,6 +23,7 @@ Commands:
   sync [--confirm-deletes] [pair]  sync now (asks the running daemon, or syncs once)
   login <pair>                     sign in to the cloud (CloudFerry's own rclone config)
   auth status [pair]               sign-in state and age
+  keyring status                   is the rclone config encrypted, is its key readable
   status [pair]                    show the state of every pair
   pause <pair>                     stop syncing a pair (changes are still recorded)
   resume <pair>                    start syncing a pair again
@@ -88,6 +89,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdLogin(rest[1:], stdout, stderr)
 	case "auth":
 		return cmdAuth(rest[1:], stdout, stderr)
+	case "keyring":
+		return cmdKeyring(rest[1:], stdout, stderr)
+	case "internal": // hidden: commands rclone runs
+		return cmdInternal(rest[1:], stdout, stderr)
 	case "link":
 		return cmdLink(rest[1:], stdout, stderr)
 	case "run":

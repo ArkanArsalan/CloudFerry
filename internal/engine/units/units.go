@@ -175,7 +175,7 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		if serr := store.Save(st); serr != nil {
 			return true, serr
 		}
-		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline, nil
+		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline || res.Outcome == engine.KeyUnavailable, nil
 	}
 
 	// Root first.
@@ -339,7 +339,7 @@ func (m *merger) add(folder, label string, r engine.Result) {
 	if r.TrashDir != "" {
 		t.TrashDir = r.TrashDir
 	}
-	if r.Outcome == engine.AuthRequired || r.Outcome == engine.Offline {
+	if r.Outcome == engine.AuthRequired || r.Outcome == engine.Offline || r.Outcome == engine.KeyUnavailable {
 		// The cloud is out of reach for every unit: this is the outcome.
 		m.stopped = true
 		t.Outcome, t.ExitCode, t.Message = r.Outcome, r.ExitCode, r.Message

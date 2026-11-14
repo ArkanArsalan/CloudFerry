@@ -44,7 +44,8 @@ var passVars = map[string]bool{"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROX
 	"ALL_PROXY": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true}
 
 // buildEnv returns the child environment (D-024 item 3): only PATH, HOME,
-// XDG_*, LANG, TZ and the proxy/certificate variables are copied; every
+// XDG_*, LANG, TZ, the proxy/certificate variables and DBUS_SESSION_BUS_ADDRESS
+// (the password command reaches the secret service through it) are copied; every
 // RCLONE_* variable is dropped.
 func buildEnv(parent []string) []string {
 	var env []string

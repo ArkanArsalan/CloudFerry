@@ -16,6 +16,7 @@ import (
 
 	"github.com/bezon/cloudferry/api"
 	"github.com/bezon/cloudferry/internal/config"
+	"github.com/bezon/cloudferry/internal/engine/rclonecmd"
 )
 
 const loginSynopsis = "cloudferry login [--config file] <pair>"
@@ -53,6 +54,9 @@ type loginOpts struct {
 	Password string // only ever handed to `rclone obscure -` on stdin
 	// Ask shows one question and returns the answer.
 	Ask func(loginQuestion) (string, error)
+	// Crypt, when set, keeps the own config encrypted (FR-23c): rclone gets its
+	// password command, and begin decrypts for the edit and encrypts again.
+	Crypt *rclonecmd.ConfigCrypt
 }
 
 // loginEnv is the child environment: no RCLONE_* variable (one could point
@@ -79,7 +83,11 @@ func loginEnv(parent []string) []string {
 // rcloneStep runs rclone once with --config and the given arguments and
 // parses its JSON answer. An empty answer with exit 0 counts as "done".
 func (o loginOpts) rcloneStep(ctx context.Context, args ...string) (loginStep, error) {
-	cmd := exec.CommandContext(ctx, o.Rclone, append([]string{"--config", o.Config}, args...)...)
+	pre := []string{"--config", o.Config}
+	if o.Crypt != nil {
+		pre = append(pre, "--password-command", o.Crypt.PassCmd)
+	}
+	cmd := exec.CommandContext(ctx, o.Rclone, append(pre, args...)...)
 	cmd.Env = loginEnv(os.Environ())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -257,8 +265,8 @@ func (o loginOpts) begin(ctx context.Context) (loginResult, error) {
 	if err != nil {
 		return loginResult{}, err
 	}
-	if err := upsertRemote(o.Config, o.Remote, "iclouddrive", o.AppleID, obscured); err != nil {
-		return loginResult{}, fmt.Errorf("cannot write the rclone config: %w", err)
+	if err := o.editConfig(ctx, obscured); err != nil {
+		return loginResult{}, err
 	}
 	obscured = ""
 	step, err := o.rcloneStep(ctx, "config", "update", o.Remote, "apple_id="+o.AppleID, "--non-interactive")
@@ -266,6 +274,30 @@ func (o loginOpts) begin(ctx context.Context) (loginResult, error) {
 		return loginResult{}, err
 	}
 	return interpret(step)
+}
+
+// editConfig writes the remote into the own config. An encrypted config is
+// decrypted for the edit and encrypted again right after, even if the edit
+// failed (Ensure reuses the stored key). A crash in between leaves a plain
+// 0600 file, never a lost one; the daemon encrypts it again at its next start.
+// If the config cannot be encrypted (no keyring) the sign-in goes on with the
+// plain file.
+func (o loginOpts) editConfig(ctx context.Context, obscured string) error {
+	if o.Crypt != nil {
+		if enc, _ := rclonecmd.ConfigIsEncrypted(o.Config); enc {
+			if err := o.Crypt.Remove(ctx); err != nil {
+				return fmt.Errorf("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): %w", err)
+			}
+		}
+	}
+	err := upsertRemote(o.Config, o.Remote, "iclouddrive", o.AppleID, obscured)
+	if o.Crypt != nil {
+		_, _ = o.Crypt.Ensure(ctx) // best effort: "not encrypted" is shown by status
+	}
+	if err != nil {
+		return fmt.Errorf("cannot write the rclone config: %w", err)
+	}
+	return nil
 }
 
 // next answers rclone's question (the 2FA code, a short-lived one-time code
@@ -387,7 +419,12 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
 		return 1
 	}
-	o := loginOpts{Rclone: rpath, Config: s.cfg.Daemon.RcloneConfig, Remote: p.Remote,
+	crypt, err := newCrypt(rpath, s.cfg.Daemon.RcloneConfig)
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
+		return 1
+	}
+	o := loginOpts{Rclone: rpath, Config: s.cfg.Daemon.RcloneConfig, Remote: p.Remote, Crypt: crypt,
 		AppleID: id, Password: pw,
 		Ask: func(q loginQuestion) (string, error) {
 			if q.Error != "" {

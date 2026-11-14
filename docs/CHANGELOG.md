@@ -39,3 +39,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.4.2–4: Nautilus extension core (emblems, status column, live refresh).
 - 2026-11-14 T-0.4.5–7: Nautilus right-click menu, `cloudferry integration`, v0.4 checklist.
 - 2026-11-14 M-0.4: Nautilus integration milestone, QA APPROVE; graphify (code-only) run.
+- 2026-11-14 T-0.3.10: own rclone config encrypted with a key in the Secret Service.

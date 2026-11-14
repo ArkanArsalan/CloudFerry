@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: v0.4 Nautilus milestone complete (`docs/reports/M-0.4.md`, 2026-11-14), after folder toggles (`M-FT.md`) and the app (`M-C.md`). WAITING for Bezon: on-screen Nautilus check (needs `sudo dnf install nautilus-python`), app and folder-toggle tests on real iCloud, the two FR-39 questions, next priority.**
+**Current gate: v0.4 Nautilus milestone complete (`docs/reports/M-0.4.md`). Bezon: "continue this app" (2026-11-14): Planner started T-0.3.10 (keyring encryption of the own rclone config). Still open for Bezon: on-screen Nautilus check, app and folder-toggle tests on real iCloud, the two FR-39 questions.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -138,7 +138,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.3.7 | CLI as IPC client: `status`, `sync`, `pause`, `resume`, `conflicts`, `trash` | 14 | todo |
 | T-0.3.8 | Notifications over D-Bus, rate limiting | 21 | todo |
 | T-0.3.9 | Auth: error classification, auth-required state, session age, expiry warning, `auth status` | 22 | todo |
-| T-0.3.10 | Credential storage: Secret Service, optional rclone config encryption | 23 | todo |
+| T-0.3.10 | Credential storage: Secret Service, optional rclone config encryption | 23 | done |
 | T-0.3.13 | Folder endpoints: list folders with on/off, toggle | 39 | done in T-0.2.12 |
 | T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (Apple ID, password, 2FA code, or cookies + trust token) in a CloudFerry-owned rclone config; what Apple's current login requires. Output `docs/spikes/icloud-login.md` | 40 | todo |
 | T-0.3.15 | `cloudferry login [provider]`: create/refresh the remote in CloudFerry's own encrypted rclone config (key in libsecret); config default switches to the own config, existing remote stays an advanced option | 23, 40 | todo |
@@ -182,8 +182,8 @@ Prerequisite: `sudo dnf install webkit2gtk4.1-devel nodejs npm`.
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency or bundled, so users never install it by hand (D-035) | 32, 40 | todo |
+| T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency or bundled, so users never install it by hand (D-035) | 32, 40 | in-progress |
 | T-0.6.2 | COPR project and build | 32 | todo |
 | T-0.6.3 | Flatpak feasibility + manifest for the desktop app | 32 | todo |
-| T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | todo |
+| T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | in-progress |
 | M-0.6 | Milestone report | | todo |

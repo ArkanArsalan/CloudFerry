@@ -115,7 +115,7 @@ func (r *Runner) Version(ctx context.Context) (string, error) {
 	if r.RcloneConfig != "" {
 		args = append([]string{"--config", r.RcloneConfig}, args...)
 	}
-	cmd := exec.CommandContext(ctx, r.RclonePath, args...)
+	cmd := exec.CommandContext(ctx, r.RclonePath, r.withKey(args)...)
 	cmd.Env = buildEnv(os.Environ())
 	out, err := cmd.Output()
 	if err != nil {

@@ -171,6 +171,10 @@ type Config struct {
 type ConfigDaemon struct {
 	Notifications bool   `json:"notifications"`
 	RcloneMode    string `json:"rclone_mode"` // "own" (CloudFerry's own rclone config) or "advanced" (rclone's)
+	// RcloneConfigEncrypted is set in own mode only: whether CloudFerry's rclone
+	// config is encrypted (key in the credential store). false also when the
+	// config does not exist yet or there is no keyring.
+	RcloneConfigEncrypted *bool `json:"rclone_config_encrypted,omitempty"`
 }
 
 // ConfigPair is one pair of Config, with every default applied. Durations are

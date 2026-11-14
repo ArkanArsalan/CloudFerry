@@ -53,7 +53,7 @@ func (r *Runner) rcloneRun(ctx context.Context, args ...string) (stdout, stderr 
 	if r.RcloneConfig != "" {
 		args = append([]string{"--config", r.RcloneConfig}, args...)
 	}
-	cmd := exec.CommandContext(ctx, r.RclonePath, args...)
+	cmd := exec.CommandContext(ctx, r.RclonePath, r.withKey(args)...)
 	cmd.Env = buildEnv(os.Environ())
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

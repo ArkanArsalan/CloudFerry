@@ -146,10 +146,15 @@ const (
 	NeedsRepair
 	NeedsRelink
 	Fatal
+	// KeyUnavailable: CloudFerry's own rclone config is encrypted and rclone
+	// could not get its key (keyring locked, secret service gone, key changed).
+	// rclone could not even read the config, so nothing ran and nothing was
+	// deleted; it is not an empty cloud. It clears when the keyring is unlocked.
+	KeyUnavailable
 )
 
 var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
-	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal"}
+	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "KeyUnavailable"}
 
 func (o Outcome) String() string {
 	if o >= 0 && int(o) < len(outcomeNames) {

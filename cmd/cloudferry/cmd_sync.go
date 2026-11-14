@@ -261,7 +261,7 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 		if n := len(st.Conflicts); n > 100 {
 			st.Conflicts = append([]string(nil), st.Conflicts[n-100:]...)
 		}
-	case engine.Retryable, engine.LockHeld, engine.Fatal:
+	case engine.Retryable, engine.LockHeld, engine.Fatal, engine.KeyUnavailable:
 		st.State = syncer.StateBackoff
 	case engine.Offline:
 		st.State = syncer.StateOffline
