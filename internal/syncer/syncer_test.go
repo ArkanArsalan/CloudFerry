@@ -92,6 +92,12 @@ type rig struct {
 }
 
 func newRig(t *testing.T, cfg Config, eng *fakeEngine) *rig {
+	r := newRigEng(t, cfg, eng)
+	r.eng = eng
+	return r
+}
+
+func newRigEng(t *testing.T, cfg Config, eng Engine) *rig {
 	t.Helper()
 	j, err := journal.Open(filepath.Join(t.TempDir(), "j.log"))
 	if err != nil {
@@ -104,7 +110,7 @@ func newRig(t *testing.T, cfg Config, eng *fakeEngine) *rig {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &rig{s: s, eng: eng, j: j, ev: ev, cancel: cancel, done: make(chan error, 1)}
+	r := &rig{s: s, j: j, ev: ev, cancel: cancel, done: make(chan error, 1)}
 	go func() { r.done <- s.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-r.done })
 	return r

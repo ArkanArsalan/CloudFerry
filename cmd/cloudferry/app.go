@@ -43,6 +43,10 @@ type app struct {
 	// replaced as a whole when the daemon adds a pair, never changed in place.
 	cfgMu       sync.RWMutex
 	resolvedCfg *config.Config
+
+	// syncSem limits how many pairs run a sync at the same time (see gatedEngine).
+	semOnce sync.Once
+	syncSem chan struct{}
 }
 
 // resolved returns the current resolvedCfg.
@@ -322,7 +326,10 @@ func authHelp(p config.Pair) string {
 
 // eng is the engine every pair is synced through: the rclone runner wrapped
 // by the sync-units engine, which passes whole-pair mode through unchanged.
-func (a *app) eng() engine.Engine { return units.New(a.runner) }
+func (a *app) eng() engine.Engine {
+	a.semOnce.Do(func() { a.syncSem = make(chan struct{}, maxConcurrentSyncs) })
+	return gatedEngine{units.New(a.runner), a.syncSem}
+}
 
 func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }
 
