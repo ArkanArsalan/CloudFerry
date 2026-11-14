@@ -68,3 +68,9 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0 0; font-size: 14px; }
 dt { color: var(--muted); }
 dd { margin: 0; word-break: break-all; }
+
+.setup label { display: grid; gap: 4px; margin: 10px 0; font-size: 14px; }
+.setup input { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; }
+.setup .row { display: flex; gap: 8px; }
+.plist { margin: 2px 0 8px; padding-left: 20px; max-height: 140px; overflow: auto; font-size: 13px; word-break: break-all; }
+.warn { color: var(--warn); }

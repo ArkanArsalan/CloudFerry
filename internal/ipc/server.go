@@ -44,6 +44,18 @@ type Backend interface {
 	Events() *Hub
 }
 
+// Onboarding is the part of the API that sets up a first folder (D-039): add
+// a pair, sign in, link. A Backend that does not implement it answers
+// 501 unavailable. Errors are mapped like Backend errors.
+type Onboarding interface {
+	AddPair(ctx context.Context, req api.AddPairRequest) (api.Pair, error)
+	LoginStart(ctx context.Context, name string, req api.LoginStartRequest) (api.LoginStep, error)
+	LoginContinue(ctx context.Context, name string, req api.LoginContinueRequest) (api.LoginStep, error)
+	LinkPreview(ctx context.Context, name string) (api.LinkPreview, error)
+	// LinkApply is the only API path to a first link (invariant I1): it needs the token of a preview.
+	LinkApply(ctx context.Context, name, token string) (api.Pair, error)
+}
+
 // Serve listens on socketPath and serves the API until ctx is cancelled.
 func Serve(ctx context.Context, socketPath string, b Backend) error {
 	ln, err := Listen(socketPath)
@@ -168,6 +180,7 @@ func newHandler(b Backend, started time.Time) http.Handler {
 		}
 		writeJSON(w, http.StatusAccepted, struct{}{})
 	})
+	onboarding(mux, b)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		f := api.HistoryFilter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
@@ -268,6 +281,90 @@ func newHandler(b Backend, started time.Time) http.Handler {
 		writeError(w, http.StatusNotFound, api.CodeNotFound, "there is no such API path: "+r.URL.Path)
 	})
 	return mux
+}
+
+// onboarding registers the setup endpoints (docs/API.md). The bodies can carry
+// a password: they are never logged.
+func onboarding(mux *http.ServeMux, b Backend) {
+	ob, ok := b.(Onboarding)
+	post := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) {
+		mux.HandleFunc("POST "+pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !ok {
+				writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot set up folders")
+				return
+			}
+			f(w, r)
+		})
+	}
+	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(v); err != nil {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, "the body is not valid JSON of the expected shape")
+			return false
+		}
+		return true
+	}
+	post("/v1/pairs", func(w http.ResponseWriter, r *http.Request) {
+		var req api.AddPairRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		p, err := ob.AddPair(r.Context(), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusCreated, p)
+	})
+	post("/v1/pairs/{name}/login/start", func(w http.ResponseWriter, r *http.Request) {
+		var req api.LoginStartRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		st, err := ob.LoginStart(r.Context(), r.PathValue("name"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+	post("/v1/pairs/{name}/login/continue", func(w http.ResponseWriter, r *http.Request) {
+		var req api.LoginContinueRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		st, err := ob.LoginContinue(r.Context(), r.PathValue("name"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+	post("/v1/pairs/{name}/link/preview", func(w http.ResponseWriter, r *http.Request) {
+		pv, err := ob.LinkPreview(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pv)
+	})
+	post("/v1/pairs/{name}/link/apply", func(w http.ResponseWriter, r *http.Request) {
+		var req api.LinkApplyRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if req.Token == "" {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"token"} of a link preview`)
+			return
+		}
+		p, err := ob.LinkApply(r.Context(), r.PathValue("name"), req.Token)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
 }
 
 // Version is reported by /v1/health; the daemon sets it before Serve.

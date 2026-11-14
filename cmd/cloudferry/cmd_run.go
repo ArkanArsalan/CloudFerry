@@ -189,7 +189,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		log.Info("pair is paused (resume it with \"cloudferry resume "+p.Name+"\")", "pair", p.Name)
 	}
 	if !st.Linked {
-		log.Warn("pair is not linked yet: changes are recorded but nothing is synced. Run \"cloudferry link "+p.Name+"\", then restart the daemon", "pair", p.Name)
+		log.Warn("pair is not linked yet: changes are recorded but nothing is synced until it is linked from the CloudFerry app or with \"cloudferry link "+p.Name+"\"", "pair", p.Name)
 	}
 	pd.lock, pd.j, pd.s = lock, j, s
 	return pd, nil
@@ -202,10 +202,11 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if _, code, done := parseArgs(fs, "run", runSynopsis, args, 0, 0, stdout, stderr); done {
 		return code
 	}
-	s, code := loadSetup("run", *cfgFlag, stderr)
+	s, code := loadSetupWith("run", *cfgFlag, stderr, config.LoadDaemon)
 	if s == nil {
 		return code
 	}
+	s.daemon = true
 	a, err := s.newApp(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)
@@ -234,6 +235,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	var rules *notifyRules
 	if s.cfg.Daemon.Notifications {
 		rules = newNotifyRules(asyncNotifier{platform.Current().Notifier(), log}, time.Now)
+		rules.ownConfig = s.cfg.Daemon.OwnConfig
 	}
 	var ds []*pairDaemon
 	for _, p := range s.cfg.Pairs {
@@ -244,7 +246,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		ds = append(ds, d)
 	}
-	if len(ds) == 0 {
+	if len(ds) == 0 && len(s.cfg.Pairs) > 0 {
 		fmt.Fprintln(stderr, "cloudferry run: no pair can run (see the messages above)")
 		return 1
 	}
@@ -264,18 +266,14 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		if err := ipc.ServeListener(ctx, ln, &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair, cfg: s.cfg, path: s.cfgPath}); err != nil {
-			log.Error("the API server stopped", "error", err.Error())
-		}
-	}()
+	be := &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair, cfg: s.cfg, path: s.cfgPath}
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool
 	const gone = "local folder %s for pair %s is gone or cannot be watched: syncing for this pair is unreliable; fix the folder and restart \"cloudferry run\""
-	for _, d := range ds {
+	// launch starts one pair's watcher and syncer. A pair added while the daemon
+	// runs calls it from an API handler; the server goroutine keeps wg above zero until then.
+	launch := func(d *pairDaemon) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
@@ -295,13 +293,28 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}()
 		go func() { defer wg.Done(); _ = d.s.Run(ctx) }()
 	}
+	be.onb = &onboarder{a: a, log: log, repair: repair, sink: sink, rules: rules, ctx: ctx,
+		launch: func(d *pairDaemon) { watchersLeft.Add(1); launch(d) }}
 	wg.Add(1)
-	go func() { defer wg.Done(); purgeTrashes(ctx, a, ds, log) }()
+	go func() {
+		defer wg.Done()
+		if err := ipc.ServeListener(ctx, ln, be); err != nil {
+			log.Error("the API server stopped", "error", err.Error())
+		}
+	}()
+	for _, d := range ds {
+		launch(d)
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); purgeTrashes(ctx, a, be.list, log) }()
 	if hist != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); pruneHistory(ctx, hist, log) }()
 	}
 	log.Info("CloudFerry is running", "pairs", len(ds))
+	if len(ds) == 0 {
+		log.Info("no folders configured yet: add one from the app or the config file")
+	}
 
 	// SIGUSR1 = "sync now" on all pairs; a ticker keeps the state files fresh.
 	wg.Add(1)
@@ -315,11 +328,11 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				return
 			case <-usr1:
 				log.Info("sync requested")
-				for _, d := range ds {
+				for _, d := range be.list() {
 					d.s.SyncNow()
 				}
 			case <-tick.C:
-				for _, d := range ds {
+				for _, d := range be.list() {
 					d.sw.onChange(d.s.Status())
 				}
 			}
@@ -330,7 +343,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	log.Info("stopping: waiting for running syncs to stop")
 	wg.Wait() // syncers return once rclone has stopped (the runner's timeout)
 	sink.wait()
-	for _, d := range ds {
+	for _, d := range be.list() {
 		d.sw.mu.Lock()
 		d.sw.write(d.s.Status()) // last status, always
 		d.sw.mu.Unlock()

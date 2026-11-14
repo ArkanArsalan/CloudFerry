@@ -1,0 +1,79 @@
+package archtest
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// goFiles lists the non-test Go files of the module (not the app's
+// node_modules or vendored code).
+func goFiles(t *testing.T) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == "bindings") {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			files = append(files, filepath.ToSlash(path))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// TestResyncAndApplyLinkPaths pins invariant I1: "--resync" is passed only in
+// rclonecmd's link arguments, and the only daemon code that calls ApplyLink is
+// the API's LinkApply (the CLI's "link" command is the other, interactive, caller).
+func TestResyncAndApplyLinkPaths(t *testing.T) {
+	for _, f := range goFiles(t) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), `"--resync`) && !strings.HasSuffix(f, "internal/engine/rclonecmd/link.go") {
+			t.Errorf("%s passes --resync: only rclonecmd's linkArgs may", f)
+		}
+		if strings.HasSuffix(f, "internal/engine/rclonecmd/link.go") {
+			continue // defines ApplyLink
+		}
+		fset := token.NewFileSet()
+		af, err := parser.ParseFile(fset, f, b, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range af.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			ast.Inspect(fd, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "ApplyLink" {
+					switch {
+					case strings.HasSuffix(f, "cmd/cloudferry/cmd_link.go") && fd.Name.Name == "cmdLink":
+					case strings.HasSuffix(f, "cmd/cloudferry/onboarding.go") && fd.Name.Name == "LinkApply":
+					default:
+						t.Errorf("%s: %s calls ApplyLink; only cmdLink and the API's LinkApply may", f, fd.Name.Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+}

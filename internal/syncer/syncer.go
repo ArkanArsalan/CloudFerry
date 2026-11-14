@@ -116,6 +116,7 @@ type Syncer struct {
 
 	change  chan struct{} // cap 1: a journal append happened
 	syncNow chan struct{} // cap 1: explicit user request
+	linkCh  chan struct{} // cap 1: SetLinked
 	done    chan syncResult
 
 	mu sync.Mutex
@@ -166,6 +167,7 @@ func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Synce
 		cfg: cfg, eng: eng, j: j, events: events,
 		change:   make(chan struct{}, 1),
 		syncNow:  make(chan struct{}, 1),
+		linkCh:   make(chan struct{}, 1),
 		done:     make(chan syncResult, 1),
 		st:       Status{Name: cfg.Name, State: StateIdle},
 		idleWake: make(chan struct{}),
@@ -182,6 +184,17 @@ func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Synce
 func (s *Syncer) SyncNow() {
 	select {
 	case s.syncNow <- struct{}{}:
+	default:
+	}
+}
+
+// SetLinked switches a running, unlinked syncer to linked, in place: the
+// first link was done (and recorded) by the caller. The Run goroutine does
+// the switch and then starts the start-up sync (FR-6a). Does nothing for a
+// syncer that is linked already.
+func (s *Syncer) SetLinked() {
+	select {
+	case s.linkCh <- struct{}{}:
 	default:
 	}
 }
@@ -421,6 +434,14 @@ func (s *Syncer) Run(ctx context.Context) error {
 			return nil
 		case <-s.change:
 			s.onChange()
+		case <-s.linkCh:
+			if !s.cfg.Linked {
+				s.cfg.Linked = true // only the Run goroutine reads it
+				s.update(func(st *Status) { st.State, st.Reason = StateIdle, "" })
+				if !s.running {
+					s.startSync(ctx, false)
+				}
+			}
 		case <-s.syncNow:
 			if s.cfg.Linked {
 				if s.running {

@@ -208,6 +208,80 @@ type DaemonInfo struct {
 type Status struct {
 	Daemon DaemonInfo `json:"daemon"`
 	Pairs  []Pair     `json:"pairs"`
+	// SetupNeeded is true while no folder is configured: the app then starts
+	// its first-run flow.
+	SetupNeeded bool `json:"setup_needed"`
+}
+
+// AddPairRequest is the body of POST /v1/pairs (provider icloud, CloudFerry's own rclone config).
+type AddPairRequest struct {
+	Name       string `json:"name"`
+	Local      string `json:"local"`
+	RemotePath string `json:"remote_path"`
+}
+
+// LoginStartRequest is the body of POST /v1/pairs/{name}/login/start. The
+// password is handed to rclone and never kept by the daemon.
+type LoginStartRequest struct {
+	AppleID  string `json:"apple_id"`
+	Password string `json:"password"`
+}
+
+// LoginContinueRequest is the body of POST /v1/pairs/{name}/login/continue:
+// the State of the previous answer and the user's answer to its Question.
+type LoginContinueRequest struct {
+	State  string `json:"state"`
+	Answer string `json:"answer"`
+}
+
+// LoginQuestion is a question rclone asks while signing in (for example the 2FA code).
+type LoginQuestion struct {
+	Name    string `json:"name"`
+	Help    string `json:"help"`
+	Secret  bool   `json:"secret"`
+	Default string `json:"default"`
+}
+
+// LoginStep is the answer of both login endpoints: either Done, or a Question
+// to answer through login/continue with this State. Error says why the
+// previous answer was not accepted (for example a wrong code).
+type LoginStep struct {
+	Done     bool           `json:"done"`
+	State    string         `json:"state,omitempty"`
+	Question *LoginQuestion `json:"question,omitempty"`
+	Error    string         `json:"error,omitempty"`
+}
+
+// LinkRename is one planned rename of the first link: the local copy of Path
+// becomes LocalBecomes (both versions are kept).
+type LinkRename struct {
+	Path         string `json:"path"`
+	LocalBecomes string `json:"local_becomes"`
+}
+
+// LinkPreview is the answer of POST /v1/pairs/{name}/link/preview. Each list
+// holds at most LinkListMax entries; the *_count fields are the real totals.
+type LinkPreview struct {
+	Local         string       `json:"local"`
+	Remote        string       `json:"remote"`
+	Uploads       []string     `json:"uploads"`
+	UploadCount   int          `json:"upload_count"`
+	Downloads     []string     `json:"downloads"`
+	DownloadCount int          `json:"download_count"`
+	Renames       []LinkRename `json:"renames"`
+	RenameCount   int          `json:"rename_count"`
+	Identical     int          `json:"identical"`
+	CreatedRemote bool         `json:"created_remote"`
+	SizeOnly      bool         `json:"size_only"`
+	Token         string       `json:"token"`
+}
+
+// LinkListMax caps each list of a LinkPreview.
+const LinkListMax = 200
+
+// LinkApplyRequest is the body of POST /v1/pairs/{name}/link/apply: the token of a preview that was shown.
+type LinkApplyRequest struct {
+	Token string `json:"token"`
 }
 
 // Error is the body of every non-2xx answer.

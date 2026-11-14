@@ -125,6 +125,39 @@ func (s *Service) GetConflicts(pair string) ([]api.Conflict, error) {
 // ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
 func (s *Service) ResolveConflict(r api.ResolveRequest) error { return s.client.ResolveConflict(r) }
 
+// DefaultFolder is the suggested local folder of the first-run flow: ~/CloudFerry.
+func (s *Service) DefaultFolder() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "CloudFerry")
+}
+
+// AddPair adds a folder (first-run step 1); it starts unlinked.
+func (s *Service) AddPair(r api.AddPairRequest) (api.Pair, error) { return s.client.AddPair(r) }
+
+// LoginStart begins the iCloud sign-in. The password goes straight to the
+// daemon (the 0600 socket) and is kept nowhere in the app.
+func (s *Service) LoginStart(pair string, r api.LoginStartRequest) (api.LoginStep, error) {
+	return s.client.LoginStart(pair, r)
+}
+
+// LoginContinue answers the question of the previous sign-in step.
+func (s *Service) LoginContinue(pair string, r api.LoginContinueRequest) (api.LoginStep, error) {
+	return s.client.LoginContinue(pair, r)
+}
+
+// LinkPreview shows what the first link would do.
+func (s *Service) LinkPreview(pair string) (api.LinkPreview, error) {
+	return s.client.LinkPreview(pair)
+}
+
+// LinkApply links the pair, with the token of the preview the user saw.
+func (s *Service) LinkApply(pair, token string) (api.Pair, error) {
+	return s.client.LinkApply(pair, token)
+}
+
 // OpenFolder opens the pair's local folder in the file manager. The path comes
 // from the daemon and must be an existing directory.
 func (s *Service) OpenFolder(pair string) error {

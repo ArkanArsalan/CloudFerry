@@ -221,9 +221,9 @@ func trashEmpty(args []string, stdout, stderr io.Writer) int {
 
 // purgeTrashes purges every daemon pair's trash now and then every hour until
 // ctx ends. Retention comes from pair.TrashExpired; "forever" never expires.
-func purgeTrashes(ctx context.Context, a *app, ds []*pairDaemon, log *slog.Logger) {
+func purgeTrashes(ctx context.Context, a *app, pairs func() []*pairDaemon, log *slog.Logger) {
 	purge := func() {
-		for _, d := range ds {
+		for _, d := range pairs() {
 			n, err := trash.Trash{Root: a.paths(d.pair.Name).Trash}.Purge(d.pair.TrashExpired, time.Now())
 			if err != nil {
 				log.Warn("cannot purge the trash", "pair", d.pair.Name, "error", err.Error())

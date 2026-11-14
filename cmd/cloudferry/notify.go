@@ -41,6 +41,8 @@ func (a asyncNotifier) Notify(title, body string, u platform.Urgency) error {
 type notifyRules struct {
 	n   platform.Notifier
 	now func() time.Time
+	// ownConfig: signing in again is done in the app (CloudFerry's own rclone config).
+	ownConfig bool
 
 	mu    sync.Mutex
 	sent  map[string]time.Time // pair|kind -> last time sent
@@ -129,8 +131,11 @@ func (r *notifyRules) onStatus(pair string, st syncer.Status) {
 				fmt.Sprintf("Pair %s would delete %d file(s). Nothing was deleted. If that is intended, run `cloudferry sync --confirm-deletes %s`.", pair, len(st.WouldDelete), pair),
 				platform.UrgencyCritical)
 		case "auth":
-			r.send(pair, kind, notifyInterval, "CloudFerry: sign in again",
-				fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. See `cloudferry status %s`.", pair, pair),
+			body := fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. See `cloudferry status %s`.", pair, pair)
+			if r.ownConfig {
+				body = fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. Open CloudFerry to sign in again.", pair)
+			}
+			r.send(pair, kind, notifyInterval, "CloudFerry: sign in again", body,
 				platform.UrgencyCritical)
 		default:
 			r.send(pair, kind, notifyInterval, "CloudFerry: "+pair+" is blocked",
@@ -158,8 +163,10 @@ func (r *notifyRules) checkAuthAge(pair, providerName string, authOK time.Time, 
 		return
 	}
 	if r.now().Sub(authOK) > authWarnAfter {
-		r.send(pair, "authwarn", authWarnEvery, "CloudFerry: sign-in expires soon",
-			fmt.Sprintf("Your iCloud sign-in for %s may expire in a few days. Run `cloudferry login %s` to renew it.", pair, pair),
-			platform.UrgencyNormal)
+		body := fmt.Sprintf("Your iCloud sign-in for %s may expire in a few days. Run `cloudferry login %s` to renew it.", pair, pair)
+		if r.ownConfig {
+			body = fmt.Sprintf("Your iCloud sign-in for %s may expire in a few days. Open CloudFerry to sign in again.", pair)
+		}
+		r.send(pair, "authwarn", authWarnEvery, "CloudFerry: sign-in expires soon", body, platform.UrgencyNormal)
 	}
 }

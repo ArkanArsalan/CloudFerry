@@ -28,3 +28,4 @@ One line per completed task, newest last.
 - 2026-11-14 M-B: quick QA over steps A+B: APPROVE; fixed login password exposure in argv (security review), pause clears a pending delete confirmation, history writes queued, stale-lock test race.
 - 2026-11-14 C1: desktop app preview (Wails v3, React): status cards, sync now, pause/resume, live activity, tray menu, hide to tray; public api package for clients.
 - 2026-11-14 C3a: conflict resolver (keep original / copy / both; discarded version to trash), read-only settings, open folder / open in iCloud / edit config in the app.
+- 2026-11-14 C3b: in-app onboarding: daemon starts without config; add a folder, connect iCloud (Apple ID, password, 2FA) and first link with preview through the API; Sign in again; pairs added and linked without a restart.

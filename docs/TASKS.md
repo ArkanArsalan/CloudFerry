@@ -16,8 +16,8 @@
 | C1 | Wails spike + app scaffold talking to the API (Wails v3.1.0, purego build, tray included) | T-0.5.1, T-0.5.2 | done (visual check by Bezon pending) |
 | C2 | Tray, status, activity feed, pause/resume, sync now | T-0.5.3, T-0.5.4, T-0.5.6 | done in C1 |
 | C3a | Conflict resolver (API + app), settings view (read-only + open config), open folder / open in iCloud | T-0.5.5, part of T-0.5.6 | done |
-| C3b | Onboarding in the app: Connect iCloud (form: Apple ID, password, 2FA through the API) and first link with preview through the API; re-login from the expiry notification. Webview cookie sign-in stays a later option (UNVERIFIED with rclone) | T-0.5.7, T-0.5.8, FR-40 | in-progress |
-| M-C | Short QA pass over C; app runs | | todo |
+| C3b | Onboarding in the app: Connect iCloud (form: Apple ID, password, 2FA through the API) and first link with preview through the API; re-login from the expiry notification. Webview cookie sign-in stays a later option (UNVERIFIED with rclone) | T-0.5.7, T-0.5.8, FR-40 | done |
+| M-C | Short QA pass over C; app runs | | in-progress |
 
 Deferred until the app runs: folder toggles (T-0.2.10–12, T-0.3.13, T-0.5.9), changed-paths (T-0.2.6–7), fault injection (T-0.2.8), multi-pair supervision polish (T-0.2.4), Nautilus (v0.4), packaging (v0.6).
 

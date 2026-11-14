@@ -211,57 +211,96 @@ func upsertRemote(path, name, remoteType, appleID, obscured string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// runLogin signs in without any secret in a process argument list (argv is
-// readable by other local users through /proc):
-//  1. `rclone obscure -` gets the password on stdin; the plaintext is cleared.
+// loginRefused is a sign-in that rclone (or the cloud) turned down: the user
+// can fix it (a wrong password), so the API reports it as a bad request.
+type loginRefused struct{ msg string }
+
+func (e *loginRefused) Error() string { return e.msg }
+
+// loginResult is where the sign-in stands: done, or waiting for the answer to Question.
+type loginResult struct {
+	Done     bool
+	State    string // rclone's state token to continue with
+	Question *loginQuestion
+}
+
+// interpret turns one rclone answer into a loginResult or an error.
+func interpret(step loginStep) (loginResult, error) {
+	if step.State == "" {
+		if step.Error != "" {
+			return loginResult{}, &loginRefused{step.Error}
+		}
+		return loginResult{Done: true}, nil
+	}
+	if step.Option == nil {
+		return loginResult{}, errors.New("rclone asked something CloudFerry does not understand (no question in its answer)")
+	}
+	q := loginQuestion{Name: step.Option.Name, Help: step.Option.Help, Error: step.Error, Secret: step.Option.IsPassword}
+	if step.Option.Default != nil {
+		q.Default = fmt.Sprint(step.Option.Default)
+	}
+	return loginResult{State: step.State, Question: &q}, nil
+}
+
+// begin starts a sign-in without any secret in a process argument list (argv
+// is readable by other local users through /proc):
+//  1. `rclone obscure -` gets the password on stdin.
 //  2. CloudFerry writes [cf-<pair>] (type, apple_id, obscured password) into
 //     its own rclone config file itself.
 //  3. `rclone config update <remote> apple_id=<id> --non-interactive` starts
-//     rclone's state machine (the Apple ID is not a secret), then every
-//     question (the 2FA code) goes to the user and back via --continue
-//     --state --result. The 2FA code in --result is a short-lived one-time
-//     code; that exposure is accepted.
+//     rclone's state machine (the Apple ID is not a secret).
+//
+// o.Password is cleared; nothing keeps the password after begin returns.
+func (o loginOpts) begin(ctx context.Context) (loginResult, error) {
+	obscured, err := o.obscure(ctx, o.Password)
+	o.Password = "" // plaintext not needed any more
+	if err != nil {
+		return loginResult{}, err
+	}
+	if err := upsertRemote(o.Config, o.Remote, "iclouddrive", o.AppleID, obscured); err != nil {
+		return loginResult{}, fmt.Errorf("cannot write the rclone config: %w", err)
+	}
+	obscured = ""
+	step, err := o.rcloneStep(ctx, "config", "update", o.Remote, "apple_id="+o.AppleID, "--non-interactive")
+	if err != nil {
+		return loginResult{}, err
+	}
+	return interpret(step)
+}
+
+// next answers rclone's question (the 2FA code, a short-lived one-time code
+// in --result; that exposure is accepted) and returns where the sign-in stands.
+func (o loginOpts) next(ctx context.Context, state, answer string) (loginResult, error) {
+	step, err := o.rcloneStep(ctx, "config", "update", o.Remote,
+		"--continue", "--state", state, "--result", answer, "--non-interactive")
+	if err != nil {
+		return loginResult{}, err
+	}
+	return interpret(step)
+}
+
+// runLogin is the terminal sign-in: begin, then every question goes to o.Ask
+// and back through next.
 //
 // UNVERIFIED against a real account: that step 3 with a pre-written password
 // triggers the 2FA question. See docs/spikes/icloud-login.md.
 func runLogin(ctx context.Context, o loginOpts) error {
-	obscured, err := o.obscure(ctx, o.Password)
-	o.Password = "" // plaintext not needed any more
-	if err != nil {
-		return err
-	}
-	if err := upsertRemote(o.Config, o.Remote, "iclouddrive", o.AppleID, obscured); err != nil {
-		return fmt.Errorf("cannot write the rclone config: %w", err)
-	}
-	obscured = ""
-	first := []string{"config", "update", o.Remote, "apple_id=" + o.AppleID, "--non-interactive"}
-	step, err := o.rcloneStep(ctx, first...)
+	res, err := o.begin(ctx)
 	for n := 0; ; n++ {
 		if err != nil {
 			return err
 		}
-		if step.State == "" {
-			if step.Error != "" {
-				return errors.New(step.Error)
-			}
+		if res.Done {
 			return nil
-		}
-		if step.Option == nil {
-			return errors.New("rclone asked something CloudFerry does not understand (no question in its answer)")
 		}
 		if n >= maxLoginQuestions {
 			return fmt.Errorf("rclone asked %d questions in a row; giving up", maxLoginQuestions)
 		}
-		q := loginQuestion{Name: step.Option.Name, Help: step.Option.Help, Error: step.Error, Secret: step.Option.IsPassword}
-		if step.Option.Default != nil {
-			q.Default = fmt.Sprint(step.Option.Default)
-		}
-		answer, aerr := o.Ask(q)
+		answer, aerr := o.Ask(*res.Question)
 		if aerr != nil {
 			return aerr
 		}
-		step, err = o.rcloneStep(ctx, "config", "update", o.Remote,
-			"--continue", "--state", step.State, "--result", answer, "--non-interactive")
+		res, err = o.next(ctx, res.State, answer)
 	}
 }
 

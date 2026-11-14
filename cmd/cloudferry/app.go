@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/bezon/cloudferry/internal/config"
 	"github.com/bezon/cloudferry/internal/engine"
@@ -26,14 +27,39 @@ type setup struct {
 	inner   func(string) ([]string, error)
 	cfg     *config.Config
 	cfgPath string
+	// daemon is set by "cloudferry run": it starts without a sign-in file (the
+	// app creates it) and, with LoadDaemon, without pairs.
+	daemon bool
 }
 
 // app is a setup with rclone resolved; used by commands that run rclone.
 type app struct {
 	*setup
 	runner       *rclonecmd.Runner
-	rcloneConfig string         // effective rclone config file (absolute)
-	resolvedCfg  *config.Config // like cfg, but with symlink-resolved Local paths
+	rcloneConfig string // effective rclone config file (absolute)
+
+	// resolvedCfg is like cfg, but with symlink-resolved Local paths. It is
+	// replaced as a whole when the daemon adds a pair, never changed in place.
+	cfgMu       sync.RWMutex
+	resolvedCfg *config.Config
+}
+
+// resolved returns the current resolvedCfg.
+func (a *app) resolved() *config.Config {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.resolvedCfg
+}
+
+// addResolved makes pair p (with its symlink-resolved folder) known to the
+// overlap check of checkPair.
+func (a *app) addResolved(p config.Pair, resolvedLocal string) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	next := *a.resolvedCfg
+	next.Pairs = append(append([]config.Pair(nil), next.Pairs...), p)
+	next.Pairs[len(next.Pairs)-1].Local = resolvedLocal
+	a.resolvedCfg = &next
 }
 
 // cmdFlags creates a command's FlagSet with the common --config flag.
@@ -60,6 +86,11 @@ packaging/config.example.toml in the CloudFerry sources lists every option.
 // loadSetup loads and validates the config file. On failure it prints a
 // plain-English message and returns the exit code.
 func loadSetup(cmd, cfgFlag string, stderr io.Writer) (*setup, int) {
+	return loadSetupWith(cmd, cfgFlag, stderr, config.Load)
+}
+
+// loadSetupWith is loadSetup with the loader to use (config.LoadDaemon for "run").
+func loadSetupWith(cmd, cfgFlag string, stderr io.Writer, load func(string, config.Env) (*config.Config, error)) (*setup, int) {
 	env, inner, err := platformEnv()
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry %s: %v\n", cmd, err)
@@ -69,7 +100,7 @@ func loadSetup(cmd, cfgFlag string, stderr io.Writer) (*setup, int) {
 	if path == "" {
 		path = filepath.Join(env.Dirs.Config, "config.toml")
 	}
-	cfg, err := config.Load(path, env)
+	cfg, err := load(path, env)
 	if err != nil {
 		var ve *config.ValidationError
 		switch {
@@ -196,7 +227,7 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.cfg.Daemon.OwnConfig {
+	if s.cfg.Daemon.OwnConfig && !s.daemon {
 		if _, err := os.Stat(s.cfg.Daemon.RcloneConfig); err != nil {
 			return nil, fmt.Errorf("there is no CloudFerry sign-in yet (%s does not exist): run \"cloudferry login <pair>\" first", s.cfg.Daemon.RcloneConfig)
 		}
@@ -242,7 +273,7 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
 		return "", []string{fmt.Sprintf("the local path %s is not a folder", real)}
 	}
-	for _, e := range config.CheckLocal(real, a.env, a.resolvedCfg, p.Name) {
+	for _, e := range config.CheckLocal(real, a.env, a.resolved(), p.Name) {
 		problems = append(problems, e.Error())
 	}
 	if rel, err := filepath.Rel(real, a.rcloneConfig); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -275,7 +306,7 @@ func refuse(w io.Writer, pair string, reasons []string) {
 // provider's text.
 func authHelp(p config.Pair) string {
 	if p.OwnRemote {
-		return fmt.Sprintf("Run \"cloudferry login %s\" to sign in again.", p.Name)
+		return fmt.Sprintf("Open CloudFerry and choose \"Sign in again\" (or run \"cloudferry login %s\").", p.Name)
 	}
 	if pr, ok := provider.Get(p.Provider); ok {
 		return pr.AuthHelp()

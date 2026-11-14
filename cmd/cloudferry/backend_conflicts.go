@@ -192,8 +192,11 @@ func apiConfig(cfg *config.Config, cfgPath string) api.Config {
 }
 
 func (b *daemonBackend) Config() api.Config {
-	if b.cfg == nil {
+	b.mu.RLock()
+	cfg := b.cfg
+	b.mu.RUnlock()
+	if cfg == nil {
 		return api.Config{ConfigPath: b.path}
 	}
-	return apiConfig(b.cfg, b.path)
+	return apiConfig(cfg, b.path)
 }

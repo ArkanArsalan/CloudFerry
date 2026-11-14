@@ -20,6 +20,20 @@ import * as api$0 from "../../../api/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AddPair adds a folder (first-run step 1); it starts unlinked.
+ */
+export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(4022799828, r);
+}
+
+/**
+ * DefaultFolder is the suggested local folder of the first-run flow: ~/CloudFerry.
+ */
+export function DefaultFolder(): $CancellablePromise<string> {
+    return $Call.ByID(1759752130);
+}
+
+/**
  * GetConfig returns the effective configuration (read-only).
  */
 export function GetConfig(): $CancellablePromise<api$0.Config> {
@@ -45,6 +59,35 @@ export function GetStatus(): $CancellablePromise<api$0.Status> {
  */
 export function History(f: api$0.HistoryFilter): $CancellablePromise<$models.HistoryResult> {
     return $Call.ByID(3964702907, f);
+}
+
+/**
+ * LinkApply links the pair, with the token of the preview the user saw.
+ */
+export function LinkApply(pair: string, token: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(3825597315, pair, token);
+}
+
+/**
+ * LinkPreview shows what the first link would do.
+ */
+export function LinkPreview(pair: string): $CancellablePromise<api$0.LinkPreview> {
+    return $Call.ByID(4003113711, pair);
+}
+
+/**
+ * LoginContinue answers the question of the previous sign-in step.
+ */
+export function LoginContinue(pair: string, r: api$0.LoginContinueRequest): $CancellablePromise<api$0.LoginStep> {
+    return $Call.ByID(2366425575, pair, r);
+}
+
+/**
+ * LoginStart begins the iCloud sign-in. The password goes straight to the
+ * daemon (the 0600 socket) and is kept nowhere in the app.
+ */
+export function LoginStart(pair: string, r: api$0.LoginStartRequest): $CancellablePromise<api$0.LoginStep> {
+    return $Call.ByID(2432961630, pair, r);
 }
 
 /**

@@ -24,7 +24,9 @@ import (
 
 // daemonBackend serves the API from the running pairs.
 type daemonBackend struct {
+	mu    sync.RWMutex // guards ds and cfg: the daemon adds pairs while it runs
 	ds    []*pairDaemon
+	onb   *onboarder // nil: the setup endpoints answer "unavailable"
 	hub   *ipc.Hub
 	hist  *history.DB                                         // nil when the history store could not be opened
 	check func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
@@ -34,8 +36,15 @@ type daemonBackend struct {
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }
 
+// list is a snapshot of the running pairs.
+func (b *daemonBackend) list() []*pairDaemon {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return append([]*pairDaemon(nil), b.ds...)
+}
+
 func (b *daemonBackend) find(name string) *pairDaemon {
-	for _, d := range b.ds {
+	for _, d := range b.list() {
 		if d.pair.Name == name {
 			return d
 		}
@@ -77,9 +86,10 @@ func pairOf(d *pairDaemon) api.Pair {
 
 func (b *daemonBackend) Status() api.Status {
 	st := api.Status{Pairs: []api.Pair{}}
-	for _, d := range b.ds {
+	for _, d := range b.list() {
 		st.Pairs = append(st.Pairs, b.pair(d))
 	}
+	st.SetupNeeded = len(st.Pairs) == 0
 	return st
 }
 
@@ -117,7 +127,7 @@ func (b *daemonBackend) SyncNow(name string) error {
 
 // SyncAll asks every pair that is neither paused nor unlinked.
 func (b *daemonBackend) SyncAll() {
-	for _, d := range b.ds {
+	for _, d := range b.list() {
 		_ = b.SyncNow(d.pair.Name)
 	}
 }
@@ -192,7 +202,7 @@ func (b *daemonBackend) History(f history.Filter) ([]history.Entry, int64, error
 // selected returns the pair named name, or all pairs if name is "".
 func (b *daemonBackend) selected(name string) ([]*pairDaemon, error) {
 	if name == "" {
-		return b.ds, nil
+		return b.list(), nil
 	}
 	d, err := b.lookup(name)
 	if err != nil {

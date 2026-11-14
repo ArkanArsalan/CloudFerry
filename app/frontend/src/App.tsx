@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import Conflicts from "./Conflicts";
 import Settings from "./Settings";
+import Setup from "./Setup";
 import * as Service from "../bindings/github.com/bezon/cloudferry/app/internal/bridge/service.js";
 import {
   ACTIVITY_LIMIT, Activity, Conflict, DaemonEvent, OVERALL_TEXT, Pair, Progress,
@@ -22,11 +23,16 @@ export default function App() {
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [now, setNow] = useState(Date.now());
   const loaded = useRef(false);
+  // The first-run flow (or "sign in again"): pair "" means a folder is added first.
+  const [setup, setSetup] = useState<{ pair: string; mode: "first" | "signin" } | null>(null);
+  const [setupDismissed, setSetupDismissed] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const st = await Service.GetStatus();
       setPairs(st.pairs ?? []);
+      setStatusLoaded(true);
       setUp(true);
       setConflicts((await Service.GetConflicts("")) ?? []);
       const page = await Service.History({ pair: "", kind: "", q: "", before: 0, limit: ACTIVITY_LIMIT });
@@ -91,6 +97,19 @@ export default function App() {
     }
   };
 
+  // First run: nothing is set up, or a folder is not linked yet.
+  useEffect(() => {
+    if (up !== true || !statusLoaded || setup || setupDismissed) return;
+    if (pairs.length === 0) setSetup({ pair: "", mode: "first" });
+    else {
+      const unlinked = pairs.find((p) => !p.linked);
+      if (unlinked) setSetup({ pair: unlinked.name, mode: "first" });
+    }
+  }, [up, statusLoaded, pairs, setup, setupDismissed]);
+
+  const closeSetup = () => { setSetup(null); refresh(); };
+  const cancelSetup = () => { setSetup(null); setSetupDismissed(true); };
+
   const reloadConflicts = useCallback(async () => {
     try {
       setConflicts((await Service.GetConflicts("")) ?? []);
@@ -128,16 +147,24 @@ export default function App() {
 
       {error && <p className="error" role="alert">{error}</p>}
 
+      {up === true && setup && (
+        <Setup key={setup.pair + setup.mode} pair={setup.pair} mode={setup.mode} existing={pairs.map((p) => p.name)}
+          onClose={closeSetup} onCancel={cancelSetup} />
+      )}
+
       {up === true && view === "conflicts" && (
         <Conflicts conflicts={conflicts} now={now} reload={reloadConflicts} setError={setError} />
       )}
       {up === true && view === "settings" && <Settings setError={setError} />}
 
-      {view === "status" && up === true && pairs.length === 0 && <p className="muted">No folders are set up yet.</p>}
+      {view === "status" && up === true && pairs.length === 0 && !setup && (
+        <p className="muted">No folders are set up yet. <button className="link" onClick={() => setSetup({ pair: "", mode: "first" })}>Add a folder</button></p>
+      )}
 
       {view === "status" && up === true && pairs.map((p) => (
         <PairCard key={p.name} pair={p} progress={progress[p.name]} busy={!!busy[p.name]} now={now} act={act}
-          conflicts={conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => setView("conflicts")} />
+          conflicts={conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => setView("conflicts")}
+          openSetup={(mode) => setSetup({ pair: p.name, mode })} />
       ))}
 
       {view === "status" && <section>
@@ -162,10 +189,10 @@ export default function App() {
 
 function PairCard(props: {
   pair: Pair; progress?: Progress; busy: boolean; now: number;
-  conflicts: number; showConflicts: () => void;
+  conflicts: number; showConflicts: () => void; openSetup: (mode: "first" | "signin") => void;
   act: (pair: string, f: () => Promise<unknown>) => void;
 }) {
-  const { pair: p, progress, busy, now, act, conflicts, showConflicts } = props;
+  const { pair: p, progress, busy, now, act, conflicts, showConflicts, openSetup } = props;
   const pct = percent(progress);
   const detail = pairDetail(p);
   return (
@@ -198,6 +225,8 @@ function PairCard(props: {
         )}
         <button onClick={() => act(p.name, () => Service.OpenFolder(p.name))}>Open folder</button>
         {p.web_url && <button onClick={() => act(p.name, () => Service.OpenInCloud(p.name))}>Open in iCloud</button>}
+        {p.state === "auth-required" && <button className="link warn" onClick={() => openSetup("signin")}>Sign in again</button>}
+        {!p.linked && <button className="link warn" onClick={() => openSetup("first")}>Finish setup</button>}
         {conflicts > 0 && <button className="link warn" onClick={showConflicts}>Conflicts ({conflicts})</button>}
       </div>
     </article>

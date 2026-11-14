@@ -45,6 +45,18 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 //   conflict: data = { "path": "notes.txt", "copy": "notes.conflict1.txt" }  (stored in history as kind "conflict": path = original, message = copy)
 //   error:    data = { "message": "…" }
 
+// LoginStep (answer of both login endpoints)
+{ "done": false, "state": "<rclone state, give it back to login/continue>",
+  "question": { "name": "config_2fa", "help": "…", "secret": false, "default": "" },
+  "error": "" }            // error: why the previous answer was not accepted; done: true has no other fields
+
+// LinkPreview
+{ "local": "/home/u/CloudFerry", "remote": "cf-icloud:CloudFerry",
+  "uploads": ["a.txt"], "upload_count": 1,            // each list holds at most 200 names; *_count is the real total
+  "downloads": ["c.txt"], "download_count": 1,
+  "renames": [{"path": "x.txt", "local_becomes": "x.conflict1.txt"}], "rename_count": 1,   // both versions are kept
+  "identical": 5, "created_remote": false, "size_only": false, "token": "…" }
+
 // HistoryEntry
 { "id": 17, "time": "…", "pair": "test", "kind": "transfer" | "conflict" | "error" | "sync", "op": "upload", "path": "notes.txt", "message": "" }
 ```
@@ -54,13 +66,18 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 | Method and path | Purpose | Body / query | Response |
 |---|---|---|---|
 | `GET /v1/health` | is the daemon up | | `{"version": "…", "pid": 123}` |
-| `GET /v1/status` | everything at once | | `{"daemon": {"version", "pid", "started"}, "pairs": [Pair]}` |
+| `GET /v1/status` | everything at once | | `{"daemon": {"version", "pid", "started"}, "pairs": [Pair], "setup_needed": bool}`; `setup_needed` is `true` (and `pairs` is `[]`) while no folder is configured: the daemon then runs and waits, and the app starts its first-run flow |
 | `GET /v1/pairs/{name}` | one pair | | `Pair` |
 | `POST /v1/pairs/{name}/sync` | sync now (user action) | | `202 {}` |
 | `POST /v1/sync` | sync now, all pairs | | `202 {}` |
 | `POST /v1/pairs/{name}/pause` | pause; a running sync finishes; changes keep being recorded; survives restart | | `200 Pair` |
 | `POST /v1/pairs/{name}/resume` | resume; triggers a sync | | `200 Pair` |
 | `POST /v1/pairs/{name}/confirm-deletes` | allow ONE forced sync after a delete-guard stop (I4); `409 conflict` unless blocked by the guard | | `202 {}` |
+| `POST /v1/pairs` | add a folder (provider icloud, CloudFerry's own rclone config, D-039). The new config text is validated by the same parser as the CLI and the runtime safety check on the resolved folder, then written atomically (temp + rename, 0600) and the pair starts **unlinked** without a restart. The folder is created (0755) if it does not exist but its parent must. `400` for any validation problem (nothing is written or created); `409` if a pair with that name exists, if the name was used before and still has sync state, if the config uses advanced mode (own rclone remotes: edit the file by hand) or the config file has problems | `{"name","local","remote_path"}` (all required) | `201 Pair` |
+| `POST /v1/pairs/{name}/login/start` | sign in to iCloud for an own-config pair. The password is obscured with `rclone obscure -` (stdin) and written only, obscured, into CloudFerry's own rclone config; it never appears in argv or the environment, in logs, or in an answer, and is not kept after the call. It travels only over the 0600 socket. `400` if rclone or the cloud refuses (wrong password); `409` for an advanced-mode pair. On `done` the sign-in time is recorded and a linked pair is asked to sync | `{"apple_id","password"}` | `LoginStep` |
+| `POST /v1/pairs/{name}/login/continue` | answer the question of the previous step (the 2FA code) | `{"state","answer"}` | `LoginStep` |
+| `POST /v1/pairs/{name}/link/preview` | what the first link would do; read-only except the small `.cloudferry-marker` file added to both sides. Runs while no sync can start for the pair. `409` if the pair is linked already | | `LinkPreview` |
+| `POST /v1/pairs/{name}/link/apply` | the first link (I1: the only API path that can lead to a resync). The engine re-runs the preview and refuses with `409` unless the token still matches; on success the state file says linked and the running syncer switches to linked in place (its first sync starts, no restart). A failure answers with the engine's message, the local files already renamed and where the incomplete link state was kept; no file is deleted and trying again is safe | `{"token"}` of a preview that was shown | `200 Pair` |
 | `GET /v1/conflicts` | conflict copies that still exist, newest first; one resolved with "keep both" is no longer listed | `?pair=` | `[{"pair","path","copy","time","original_size","original_mtime","copy_size","copy_mtime"}]` (sizes in bytes; the two times are null if that file is gone) |
 | `POST /v1/conflicts/resolve` | keep one version of a conflict. The discarded file is moved to the pair's trash (never deleted; `cloudferry trash list/restore` see it) and the next sync carries the change to the cloud. Waits (up to 50 s, then `503 unavailable`) for a running sync and holds back new ones meanwhile. `400` unless `path` and `copy` are clean relative paths inside the pair folder (no `..`, no symlink on the way) and `copy` is `<stem>.conflict<N><ext>` next to `path`; `404` if a file is missing; `409` if the pair fails its safety check. Recorded in the history as kind `conflict`, op `resolved`, path = the copy, message `kept original`, `kept copy` or `kept both` | `{"pair","path","copy","keep"}`; `keep` is `original` (trash the copy), `copy` (trash the original, the copy takes its name) or `both` (nothing changes on disk) | `200 {}` |
 | `GET /v1/config` | the effective, validated config (read-only; no secrets). Editing is done in the file, then the daemon is restarted | | `{"config_path", "daemon": {"notifications", "rclone_mode": "own" or "advanced"}, "pairs": [{"name","local","remote","provider","debounce","max_wait","poll_interval","max_delete_percent","trash_retention","ignore"}]}`; the three timings are seconds, `trash_retention` is `"forever"` or like `"30d"`, `ignore` is the built-in patterns plus the pair's own |
@@ -70,4 +87,4 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 | `POST /v1/trash/restore` | restore one item | `{"pair","run_id","path"}` | `{"restored_as": "…"}` |
 | `GET /v1/files/status` | **v0.4, not implemented yet** (answers `501 unavailable`, "not available until v0.4"); per-file state for paths (later: Nautilus) | `?path=<abs>` (repeatable, ≤ 1000) | `[{"path","state"}]` state: synced, syncing, pending, conflict, error, ignored, outside |
 
-Not in v1 (later): link from the API, changing settings through the API, login. Until then the app runs `cloudferry link` / `cloudferry login` itself or tells the user to.
+Not in v1 (later): changing settings through the API.

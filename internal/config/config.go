@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path"
@@ -233,11 +234,25 @@ type rawPair struct {
 // error for which errors.Is(err, fs.ErrNotExist) is true. Problems with the
 // content are returned as a *ValidationError carrying the file name.
 func Load(path string, env Env) (*Config, error) {
+	return load(path, env, false)
+}
+
+// LoadDaemon is Load for the daemon start only: a missing file or a file
+// without pairs is accepted (the user adds the first folder from the app), and
+// then runs in own-config mode unless daemon.rclone_config is set.
+func LoadDaemon(path string, env Env) (*Config, error) {
+	return load(path, env, true)
+}
+
+func load(path string, env Env, allowEmpty bool) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
+		if allowEmpty && errors.Is(err, fs.ErrNotExist) {
+			return parse(nil, env, true)
+		}
 		return nil, err
 	}
-	cfg, err := Parse(data, env)
+	cfg, err := parse(data, env, allowEmpty)
 	if err != nil {
 		var ve *ValidationError
 		if errors.As(err, &ve) {
@@ -251,7 +266,13 @@ func Load(path string, env Env) (*Config, error) {
 // Parse decodes and validates config text. It touches the file system only
 // through env.CheckSyncDir. An incomplete env is an immediate error; all
 // validation problems are reported together as a *ValidationError.
-func Parse(data []byte, env Env) (*Config, error) {
+func Parse(data []byte, env Env) (*Config, error) { return parse(data, env, false) }
+
+// ParseAllowEmpty is Parse for the daemon's start and the add-a-folder path:
+// zero pairs are valid. See LoadDaemon.
+func ParseAllowEmpty(data []byte, env Env) (*Config, error) { return parse(data, env, true) }
+
+func parse(data []byte, env Env, allowEmpty bool) (*Config, error) {
 	if err := env.validate(); err != nil {
 		return nil, err
 	}
@@ -304,7 +325,12 @@ func Parse(data []byte, env Env) (*Config, error) {
 	}
 
 	if len(raw.Pairs) == 0 {
-		errs = append(errs, errors.New("at least one [[pair]] is required"))
+		if !allowEmpty {
+			errs = append(errs, errors.New("at least one [[pair]] is required"))
+		} else if cfg.Daemon.RcloneConfig == "" {
+			cfg.Daemon.OwnConfig = true
+			cfg.Daemon.RcloneConfig = filepath.Join(env.Dirs.Config, OwnConfigName)
+		}
 	}
 	for i, rp := range raw.Pairs {
 		p, perrs := validatePair(i, rp, env, cfg.Daemon)

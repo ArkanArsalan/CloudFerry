@@ -125,6 +125,43 @@ func (c *Client) Pair(name string) (Pair, error) {
 	return p, err
 }
 
+// AddPair adds a folder (first-run setup). It starts unlinked.
+func (c *Client) AddPair(r AddPairRequest) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(30*time.Second, "POST", "/v1/pairs", r, &p)
+	return p, err
+}
+
+// LoginStart begins signing in to the cloud for a pair.
+func (c *Client) LoginStart(name string, r LoginStartRequest) (LoginStep, error) {
+	var st LoginStep
+	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "login/start"), r, &st)
+	return st, err
+}
+
+// LoginContinue answers the question of the previous login step.
+func (c *Client) LoginContinue(name string, r LoginContinueRequest) (LoginStep, error) {
+	var st LoginStep
+	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "login/continue"), r, &st)
+	return st, err
+}
+
+// LinkPreview shows what the first link of an unlinked pair would do. Nothing
+// is changed except the small marker file on both sides.
+func (c *Client) LinkPreview(name string) (LinkPreview, error) {
+	var pv LinkPreview
+	err := c.doBodyT(10*time.Minute, "POST", pairPath(name, "link/preview"), nil, &pv)
+	return pv, err
+}
+
+// LinkApply performs the first link of the preview with this token. It may
+// take as long as the first upload and download: there is no time limit.
+func (c *Client) LinkApply(name, token string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(0, "POST", pairPath(name, "link/apply"), LinkApplyRequest{Token: token}, &p)
+	return p, err
+}
+
 // Sync asks for a sync of one pair now.
 func (c *Client) Sync(name string) error { return c.Do("POST", pairPath(name, "sync"), nil) }
 
