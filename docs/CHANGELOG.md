@@ -40,3 +40,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.4.5–7: Nautilus right-click menu, `cloudferry integration`, v0.4 checklist.
 - 2026-11-14 M-0.4: Nautilus integration milestone, QA APPROVE; graphify (code-only) run.
 - 2026-11-14 T-0.3.10: own rclone config encrypted with a key in the Secret Service.
+- 2026-11-14 CO-1: carry-over fixes (enable sync via syncer, CLI confirm, app warning, Nautilus cache cap).

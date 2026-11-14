@@ -102,10 +102,10 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.1 review, Later-5c | T-0.2.9 | Reconcile ARCHITECTURE §2 diagram (Syncer → Platform, History) with the §2 table and `syncer/doc.go`. |
 | T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
 | T-0.2.11 | later | One guard-blocked folder unit makes the whole pair blocked until confirmed or that folder is switched off (switch-off now unblocks without force). |
-| T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode: the app must confirm before enabling; consider a y/N in the CLI. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
-| M-FT QA | later | (1) The whole-pair sync run by `folders enable` bypasses the syncer: no journal ack, history or status for it (files are safe on disk). (2) Switch-off with remove_local does not sync first: unsynced local edits go to the trash; the app text should say so. (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). |
+| T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode (app and CLI now confirm, CO-1). Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
+| M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | v0.4 / later | Per-file `error` state parses `<path>: ` from rclone messages: check against a real bisync error log; better to keep the JSON log `object` field in engine.Result. |
-| M-0.4 QA | later | Extension: cap `Core.cache` (unbounded between disconnects, e.g. 50k); wrap `update_file_info` in try/except returning no view. `Wrap` could seed `Tracker.acked` from the Snapshot mark. Optional app `--view conflicts` flag for the Nautilus item. |
+| M-0.4 QA | later | Optional app `--view conflicts` flag for the Nautilus item (needs Wails second-instance hand-off). (Cache cap, try/except fixed in CO-1; Wrap seeding is correct as is.) |
 
 ## v0.2 Foundation
 

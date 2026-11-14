@@ -230,6 +230,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
                       {" "}Keep the files on this computer</label><br />
                     <label><input type="radio" name="off" disabled={!!busy} checked={removeLocal} onChange={() => setRemoveLocal(true)} />
                       {" "}Remove from this computer (moved to CloudFerry's trash; {retentionText(retention)})</label>
+                    {removeLocal && <p className="warn">Changes on this computer that have not synced yet are moved to the trash too, not to iCloud.</p>}
                     <div className="buttons">
                       <button disabled={!!busy} onClick={off}>Switch off</button>
                       <button disabled={!!busy} onClick={() => setOffFor(null)}>Cancel</button>

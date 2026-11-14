@@ -237,6 +237,55 @@ func (s *Syncer) RunIdle(ctx context.Context, f func() error) error {
 	return f()
 }
 
+// SyncHeld runs one normal sync (the configured request, never forced: I4)
+// and waits for its result. It may only be called from inside a RunIdle
+// callback, so no other sync runs meanwhile (I5); otherwise it returns an
+// error. It records the result like a normal run: OnResult, events, status
+// and, on OK, the journal ack up to the mark taken before the call. It never
+// changes the state of a pair that did not end OK; RunIdle asks for a sync
+// afterwards.
+func (s *Syncer) SyncHeld(ctx context.Context) (engine.Result, error) {
+	s.mu.Lock()
+	held := s.hold
+	s.mu.Unlock()
+	if !held {
+		return engine.Result{}, errors.New("syncer: SyncHeld must run inside RunIdle")
+	}
+	m := s.j.Mark()
+	req := s.cfg.Request
+	req.ForceDeletes = false
+	req.OnProgress = s.throttledProgress(req.OnProgress)
+	res, err := s.eng.Sync(ctx, req)
+	outcome := "error"
+	if err == nil {
+		outcome = res.Outcome.String()
+	}
+	now := time.Now()
+	s.update(func(st *Status) { st.LastAttempt, st.Outcome = now, outcome })
+	reason := res.Message
+	if err != nil {
+		reason = err.Error()
+	}
+	if s.cfg.OnResult != nil {
+		s.cfg.OnResult(res, err)
+	}
+	s.emitRun(syncResult{mark: m, res: res, err: err}, reason)
+	if err == nil && res.Outcome == engine.OK {
+		ackErr := s.j.Ack(m)
+		s.update(func(st *Status) {
+			st.Failures, st.LastSync, st.NextRetry = 0, now, time.Time{}
+			st.Conflicts = append(st.Conflicts, res.Conflicts...)
+			if n := len(st.Conflicts); n > maxConflicts {
+				st.Conflicts = append([]string(nil), st.Conflicts[n-maxConflicts:]...)
+			}
+			if ackErr != nil {
+				st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr)
+			}
+		})
+	}
+	return res, err
+}
+
 // wakeLocked wakes the RunIdle callers that wait. s.mu must be held.
 func (s *Syncer) wakeLocked() {
 	close(s.idleWake)
