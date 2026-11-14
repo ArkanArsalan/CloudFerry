@@ -1,0 +1,53 @@
+### --fast-list
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0]
+-- next plain run:
+[exit 0] 0.044 s
+files: local=201 remote=201 trash=0
+### --no-traverse
+notice | WARNING: --no-traverse is set but bisync does not support it. It will be ignored.  
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0]
+-- next plain run:
+[exit 0] 0.042 s
+files: local=201 remote=201 trash=0
+### --ignore-listing-checksum
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0]
+-- next plain run:
+[exit 0] 0.044 s
+files: local=201 remote=201 trash=0
+### --check-sync=false (D-024: never)
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0]
+-- next plain run:
+[exit 0] 0.046 s
+files: local=201 remote=201 trash=0
+### --max-age 1m (listing filter; D-024: never)
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0]
+-- next plain run:
+[exit 0] 0.043 s
+files: local=201 remote=201 trash=0
+### --max-depth 2
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0]
+-- next plain run:
+[exit 0] 0.043 s
+files: local=201 remote=201 trash=0
+### --max-age 1m when the files are OLD (the real case)
+info | Path1:  200 changes:    0 new,    1 modified,  199 deleted  
+info | Path2:  200 changes:    0 new,    0 modified,  200 deleted  
+error | too many deletes (>25%, 199 of 211) on Path1 "/proc/self/cwd/s7/local/". Run with --force if desired. | obj=Safety abort 
+notice | Failed to bisync: too many deletes  
+-- next plain run:
+info | Path1:    1 changes:    0 new,    1 modified,    0 deleted  
+info | Copied (replaced existing) | obj=d02/f3.txt 
+[exit 0] 0.046 s
+files: local=201 remote=201 trash=0

@@ -42,3 +42,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.3.10: own rclone config encrypted with a key in the Secret Service.
 - 2026-11-14 CO-1: carry-over fixes (enable sync via syncer, CLI confirm, app warning, Nautilus cache cap).
 - 2026-11-14 T-0.6.1/T-0.6.4: RPM spec (3 packages), tarball/rpm make targets, system-copy awareness in service/integration commands, INSTALL.md and RELEASE.md.
+- 2026-11-14 T-0.2.6: changed-paths spike; FR-13 re-scoped to per-folder runs (D-041).
