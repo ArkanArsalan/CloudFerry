@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: v0.4 Nautilus milestone complete (`docs/reports/M-0.4.md`). Bezon: "continue this app" (2026-11-14): Planner started T-0.3.10 (keyring encryption of the own rclone config). Still open for Bezon: on-screen Nautilus check, app and folder-toggle tests on real iCloud, the two FR-39 questions.**
+**Current gate: v0.2 complete + hardening round (`docs/reports/M-R2.md`, 2026-11-14). WAITING for Bezon: real-iCloud and on-screen tests (app, folder toggles, Nautilus, keyring), the four questions in M-R2, license + COPR name.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -107,6 +107,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.3.4 | — | Resolved in FS-2 (JSON `object` field). |
 | M-0.4 QA | — | Resolved (CO-1, APP-2). |
 | T-0.2.8 | — | Resolved in FX-1. Left: a look-alike name clash that exists before the daemon starts is found only when that folder next changes. |
+| M-R2 QA | later | (1) ErrorPaths: skip an object of "." (parse.go ~222). (2) Syncer: the engine goroutine's `done` send can leak after a state-machine crash (buffer it or select on ctx). (3) disable.go ~138: report the `moveWholeAside` error. |
 
 ## v0.2 Foundation
 
