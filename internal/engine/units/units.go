@@ -28,7 +28,8 @@ func (e *Engine) ConfigFile(ctx context.Context) (string, error) {
 	return e.inner.ConfigFile(ctx)
 }
 
-// errUnitsLink is returned for a link in units mode (T-0.2.12 adds it).
+// errUnitsLink is returned for a whole-pair link in units mode; folders are
+// linked one at a time by Manager (folders.go).
 var errUnitsLink = errors.New("this pair syncs folder by folder; link folders one at a time")
 
 func (e *Engine) PreviewLink(ctx context.Context, req engine.LinkRequest) (engine.Preview, error) {

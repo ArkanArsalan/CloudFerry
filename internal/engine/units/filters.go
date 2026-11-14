@@ -11,9 +11,13 @@ import (
 const rootExcludes = "- /*/\n- /*/**\n"
 
 // rootFilters is the root unit's filters file: the pair's lines, then the
-// fixed lines.
+// fixed lines. The pair's first line "+ .cloudferry-marker" (it keeps the
+// marker visible to the access check) matches at any depth, so it would let
+// the markers of the top-level folders into the root unit before the fixed
+// lines could exclude them, and the root unit would fail its access check
+// whenever a folder is missing on one side. It is anchored to the root here.
 func rootFilters(pair []byte) []byte {
-	b := append([]byte(nil), pair...)
+	b := []byte(strings.Replace(string(pair), "+ .cloudferry-marker\n", "+ /.cloudferry-marker\n", 1))
 	if len(b) > 0 && b[len(b)-1] != '\n' {
 		b = append(b, '\n')
 	}

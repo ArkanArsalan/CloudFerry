@@ -101,6 +101,8 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.1 review, #14, #16 | T-0.2.3 | Makefile `cross` target (darwin/windows vet); `*_linux.go` / build tags in `platform/linux`, untagged doc.go, `platform_linux.go` + `platform_other.go` in cmd. |
 | T-0.1.1 review, Later-5c | T-0.2.9 | Reconcile ARCHITECTURE §2 diagram (Syncer → Platform, History) with the §2 table and `syncer/doc.go`. |
 | T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
+| T-0.2.11 | later | One guard-blocked folder unit makes the whole pair blocked until confirmed or that folder is switched off (switch-off now unblocks without force). |
+| T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode: the app must confirm before enabling; consider a y/N in the CLI. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
 
 ## v0.2 Foundation
 
@@ -117,7 +119,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | todo |
 | T-0.2.10 | **Spike:** folder toggles as per-folder sync units vs filter file, on real rclone with local dirs. Output `docs/spikes/folder-toggles.md` | 39 | done |
 | T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | done |
-| T-0.2.12 | Toggle on/off flows (first link per folder, keep/remove local copy), new-folder rules, `cloudferry folders` CLI | 39 | in-progress |
+| T-0.2.12 | Toggle on/off flows (first link per folder, keep/remove local copy), new-folder rules, `cloudferry folders` CLI | 39 | done (with T-0.3.13) |
 | M-0.2 | Milestone report | | todo |
 
 ## v0.3 Daemon API
@@ -134,7 +136,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.3.8 | Notifications over D-Bus, rate limiting | 21 | todo |
 | T-0.3.9 | Auth: error classification, auth-required state, session age, expiry warning, `auth status` | 22 | todo |
 | T-0.3.10 | Credential storage: Secret Service, optional rclone config encryption | 23 | todo |
-| T-0.3.13 | Folder endpoints: list folders with on/off, toggle | 39 | todo |
+| T-0.3.13 | Folder endpoints: list folders with on/off, toggle | 39 | done in T-0.2.12 |
 | T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (Apple ID, password, 2FA code, or cookies + trust token) in a CloudFerry-owned rclone config; what Apple's current login requires. Output `docs/spikes/icloud-login.md` | 40 | todo |
 | T-0.3.15 | `cloudferry login [provider]`: create/refresh the remote in CloudFerry's own encrypted rclone config (key in libsecret); config default switches to the own config, existing remote stays an advanced option | 23, 40 | todo |
 | T-0.3.11 | Live transfer progress: parse rclone stats, emit on the event stream (not stored) | 37 | todo |
@@ -168,7 +170,7 @@ Prerequisite: `sudo dnf install webkit2gtk4.1-devel nodejs npm`.
 | T-0.5.4 | Activity feed | 28 | todo |
 | T-0.5.5 | Conflict resolver | 29 | todo |
 | T-0.5.6 | Settings, pairs, pause/resume | 30 | todo |
-| T-0.5.9 | Folder toggles screen: list, switch on (preview) / off (keep or remove local copy) | 30, 39 | todo |
+| T-0.5.9 | Folder toggles screen: list, switch on (preview) / off (keep or remove local copy) | 30, 39 | in-progress |
 | T-0.5.7 | Login helper: webview sign-in → CloudFerry's own rclone config; first-launch "Connect iCloud" onboarding (D-035) | 31, 40 | todo |
 | T-0.5.8 | Expiry notification with one-click re-login | 22, 31 | todo |
 | M-0.5 | Milestone report | | todo |

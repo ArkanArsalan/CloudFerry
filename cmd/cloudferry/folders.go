@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/bezon/cloudferry/api"
+	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/engine/units"
+	"github.com/bezon/cloudferry/internal/syncer"
+)
+
+// The folder-toggle API (FR-39, D-040). Everything that changes something is
+// started by the user and runs under Syncer.RunIdle: no sync runs for the
+// pair meanwhile (I5), and no sync is started by these calls except the one
+// RunIdle asks for afterwards. Folders (the list) only reads.
+
+// foldersTarget finds a linked pair and builds its manager and the pair-level request.
+func (b *daemonBackend) foldersTarget(name string) (*pairDaemon, engine.LinkRequest, *units.Manager, pairPaths, error) {
+	d, err := b.lookup(name)
+	if err != nil {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, err
+	}
+	if b.onb == nil || b.check == nil {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, fmt.Errorf("%w: this daemon cannot switch folders", api.ErrUnavailable)
+	}
+	if !d.isLinked() {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, conflictErr("pair %q is not linked yet (link it first)", name)
+	}
+	local, problems := b.check(d.pair)
+	if problems != nil {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, conflictErr("pair %q is refused: %s", name, strings.Join(problems, "; "))
+	}
+	a := b.onb.a
+	pp := a.paths(name)
+	pr := engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
+	return d, pr, &units.Manager{Inner: a.runner, Lister: a.runner}, pp, nil
+}
+
+// foldersErr maps a manager error to an API error: a refusal is a conflict.
+func foldersErr(err error) error {
+	var rf units.Refusal
+	if errors.As(err, &rf) && !errors.Is(err, api.ErrConflict) {
+		return conflictErr("%s", err.Error())
+	}
+	return err
+}
+
+// idle runs f while no sync can run. The wait is bounded by ctx; f gets the
+// daemon's context, so a window that closes does not stop a link half-way.
+func (b *daemonBackend) idle(ctx context.Context, d *pairDaemon, f func(c context.Context) error) error {
+	var ferr error
+	if err := d.s.RunIdle(ctx, func() error { ferr = f(b.onb.ctx); return nil }); err != nil {
+		return fmt.Errorf("%w: waited too long for a running sync: %v", api.ErrUnavailable, err)
+	}
+	return foldersErr(ferr)
+}
+
+// Folders lists the top-level folders of a pair from both sides.
+func (b *daemonBackend) Folders(ctx context.Context, name string) (api.FolderList, error) {
+	_, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.FolderList{}, err
+	}
+	mode, fs, err := m.List(ctx, pr)
+	if err != nil {
+		return api.FolderList{}, foldersErr(err)
+	}
+	out := api.FolderList{Mode: mode, Folders: []api.FolderInfo{}}
+	for _, f := range fs {
+		out.Folders = append(out.Folders, api.FolderInfo{Name: f.Name, ID: f.ID, Where: f.Where, State: f.State, Reason: f.Reason, Outcome: f.Outcome})
+	}
+	return out, nil
+}
+
+// FoldersEnable turns a linked whole-mode pair into folder mode (D-040 (4)).
+func (b *daemonBackend) FoldersEnable(ctx context.Context, name string, req api.FoldersEnableRequest) (api.FoldersEnableResult, error) {
+	d, pr, m, pp, err := b.foldersTarget(name)
+	if err != nil {
+		return api.FoldersEnableResult{}, err
+	}
+	if d.s.Status().Paused {
+		return api.FoldersEnableResult{}, conflictErr("pair %q is paused; resume it first", name)
+	}
+	var res units.EnableResult
+	err = b.idle(ctx, d, func(c context.Context) error {
+		if st := d.s.Status(); st.State == syncer.StateBlocked {
+			return conflictErr("pair %q is blocked (%s); fix that first", name, st.Reason)
+		}
+		// (a) one normal, not forced, whole-pair sync; it must end OK.
+		syncWhole := func(c context.Context) error {
+			a := b.onb.a
+			r, err := a.eng().Sync(c, a.request(d.pair, pr.Local, pp))
+			switch {
+			case err != nil:
+				return conflictErr("the normal sync before the change could not run: %v. Folder mode was not enabled", err)
+			case r.Outcome != engine.OK:
+				msg := describeOutcome(r.Outcome, name, d.pair.MaxDeletePercent)
+				if r.Message != "" {
+					msg += " (rclone said: " + r.Message + ")"
+				}
+				return conflictErr("the normal sync before the change did not finish OK: %s. Folder mode was not enabled", msg)
+			}
+			return nil
+		}
+		var eerr error
+		res, eerr = m.EnableFolders(c, pr, req.Off, syncWhole)
+		return eerr
+	})
+	if err != nil {
+		return api.FoldersEnableResult{}, err
+	}
+	return api.FoldersEnableResult{Linked: res.Linked, Off: res.Off, WholeKept: res.WholeKept}, nil
+}
+
+// FolderPreview shows what switching a folder on would do (like LinkPreview).
+func (b *daemonBackend) FolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error) {
+	d, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.LinkPreview{}, err
+	}
+	var pv engine.Preview
+	err = b.idle(ctx, d, func(c context.Context) (err error) {
+		pv, err = m.SwitchOnPreview(c, pr, folder)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, api.ErrConflict) || errors.Is(err, api.ErrUnavailable) {
+			return api.LinkPreview{}, err
+		}
+		return api.LinkPreview{}, fmt.Errorf("could not preview switching %s on: %v. Nothing was uploaded, downloaded, renamed or deleted", folder, err)
+	}
+	out := apiPreview(d.pair, filepath.Join(pr.Local, folder), pv)
+	out.Remote = dest(d.pair) + "/" + folder
+	return out, nil
+}
+
+// FolderApply switches a folder on: a fresh first link of that folder with
+// the token of the preview (I1: user-started, token checked by the engine).
+func (b *daemonBackend) FolderApply(ctx context.Context, name, folder, token string) (api.Pair, error) {
+	d, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.Pair{}, err
+	}
+	err = b.idle(ctx, d, func(c context.Context) error {
+		_, err := m.SwitchOnApply(c, pr, folder, token)
+		return err
+	})
+	if err != nil {
+		return api.Pair{}, err
+	}
+	return b.pair(d), nil
+}
+
+// FolderOff switches a folder off. The cloud is never touched. If the delete
+// guard blocked the pair only because of this folder, the pair is normal
+// again and one normal (never forced) sync follows.
+func (b *daemonBackend) FolderOff(ctx context.Context, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error) {
+	d, pr, m, _, err := b.foldersTarget(name)
+	if err != nil {
+		return api.FolderOffResult{}, err
+	}
+	var res units.OffResult
+	unblocked := false
+	err = b.idle(ctx, d, func(context.Context) (err error) {
+		res, err = m.SwitchOff(pr, folder, req.RemoveLocal)
+		if err == nil && res.GuardCleared {
+			unblocked = d.s.Unblock() // RunIdle asks for the sync afterwards
+		}
+		return err
+	})
+	if err != nil {
+		return api.FolderOffResult{}, err
+	}
+	return api.FolderOffResult{RemovedLocal: res.RemovedLocal, TrashRun: res.TrashRun, Unblocked: unblocked, Warning: res.Warning}, nil
+}

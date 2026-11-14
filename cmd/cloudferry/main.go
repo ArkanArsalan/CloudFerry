@@ -29,6 +29,8 @@ Commands:
   log [--pair p] [--kind k] [-n 50] [text]
                                    show what was synced, deleted, in conflict or failed
   watch                            print live events (for testing)
+  folders <pair> | enable | on | off
+                                   choose which top-level folders of a pair sync
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   version                          print the version
@@ -102,6 +104,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdWatch(rest[1:], stdout, stderr)
 	case "trash":
 		return cmdTrash(rest[1:], stdout, stderr)
+	case "folders":
+		return cmdFolders(rest[1:], stdout, stderr)
 	case "service":
 		return cmdService(rest[1:], stdout, stderr)
 	default:

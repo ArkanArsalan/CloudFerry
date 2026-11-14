@@ -688,3 +688,20 @@ func (s *Syncer) backoff(state State, reason string) {
 		st.State, st.Reason, st.Failures, st.NextRetry = state, reason, n, s.nextRetry
 	})
 }
+
+// Unblock returns a pair that the delete guard blocked to the normal state,
+// after the user switched off every folder the guard had stopped. It never
+// confirms or forces anything: the confirmation is cleared, and the next sync
+// (asked for by RunIdle, or the next poll) is a normal one with ForceDeletes
+// false (invariant I4). It reports whether the pair was blocked by the guard.
+func (s *Syncer) Unblock() bool {
+	s.mu.Lock()
+	if s.st.State != StateBlocked || !s.guardTripped {
+		s.mu.Unlock()
+		return false
+	}
+	s.guardTripped, s.confirm = false, false
+	s.mu.Unlock()
+	s.update(func(st *Status) { st.State, st.Reason, st.Outcome, st.WouldDelete = StateIdle, "", "", nil })
+	return true
+}

@@ -162,6 +162,49 @@ func (c *Client) LinkApply(name, token string) (Pair, error) {
 	return p, err
 }
 
+func folderPath(name, folder, action string) string {
+	return pairPath(name, "folders/"+url.PathEscape(folder)+"/"+action)
+}
+
+// Folders lists the top-level folders of a pair.
+func (c *Client) Folders(name string) (FolderList, error) {
+	var l FolderList
+	err := c.doBodyT(2*time.Minute, "GET", pairPath(name, "folders"), nil, &l)
+	return l, err
+}
+
+// FoldersEnable turns a pair into folder mode, leaving the folders in off switched off.
+// It runs a sync first, so there is no time limit.
+func (c *Client) FoldersEnable(name string, off []string) (FoldersEnableResult, error) {
+	var r FoldersEnableResult
+	if off == nil {
+		off = []string{}
+	}
+	err := c.doBodyT(0, "POST", pairPath(name, "folders/enable"), FoldersEnableRequest{Off: off}, &r)
+	return r, err
+}
+
+// FolderPreview shows what switching a folder on would do; like LinkPreview.
+func (c *Client) FolderPreview(name, folder string) (LinkPreview, error) {
+	var pv LinkPreview
+	err := c.doBodyT(10*time.Minute, "POST", folderPath(name, folder, "preview"), nil, &pv)
+	return pv, err
+}
+
+// FolderApply switches a folder on with the token of a preview that was shown.
+func (c *Client) FolderApply(name, folder, token string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(0, "POST", folderPath(name, folder, "apply"), LinkApplyRequest{Token: token}, &p)
+	return p, err
+}
+
+// FolderOff switches a folder off; the cloud is never touched.
+func (c *Client) FolderOff(name, folder string, removeLocal bool) (FolderOffResult, error) {
+	var r FolderOffResult
+	err := c.doBodyT(2*time.Minute, "POST", folderPath(name, folder, "off"), FolderOffRequest{RemoveLocal: removeLocal}, &r)
+	return r, err
+}
+
 // Sync asks for a sync of one pair now.
 func (c *Client) Sync(name string) error { return c.Do("POST", pairPath(name, "sync"), nil) }
 

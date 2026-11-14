@@ -56,6 +56,19 @@ type Onboarding interface {
 	LinkApply(ctx context.Context, name, token string) (api.Pair, error)
 }
 
+// Folders is the part of the API that switches a pair's top-level folders on
+// and off (FR-39, D-040). A Backend that does not implement it answers 501
+// unavailable. Errors are mapped like Backend errors. Every call that changes
+// anything is started by the user (invariant I1).
+type Folders interface {
+	Folders(ctx context.Context, name string) (api.FolderList, error)
+	FoldersEnable(ctx context.Context, name string, req api.FoldersEnableRequest) (api.FoldersEnableResult, error)
+	FolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error)
+	// FolderApply needs the token of a preview, like LinkApply.
+	FolderApply(ctx context.Context, name, folder, token string) (api.Pair, error)
+	FolderOff(ctx context.Context, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error)
+}
+
 // Serve listens on socketPath and serves the API until ctx is cancelled.
 func Serve(ctx context.Context, socketPath string, b Backend) error {
 	ln, err := Listen(socketPath)
@@ -181,6 +194,7 @@ func newHandler(b Backend, started time.Time) http.Handler {
 		writeJSON(w, http.StatusAccepted, struct{}{})
 	})
 	onboarding(mux, b)
+	folders(mux, b)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		f := api.HistoryFilter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
@@ -364,6 +378,93 @@ func onboarding(mux *http.ServeMux, b Backend) {
 		}
 		p.Normalize()
 		writeJSON(w, http.StatusOK, p)
+	})
+}
+
+// folders registers the folder-toggle endpoints (docs/API.md).
+func folders(mux *http.ServeMux, b Backend) {
+	fb, ok := b.(Folders)
+	handle := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !ok {
+				writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot switch folders")
+				return
+			}
+			f(w, r)
+		})
+	}
+	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, "the body is not valid JSON of the expected shape")
+			return false
+		}
+		return true
+	}
+	handle("GET /v1/pairs/{name}/folders", func(w http.ResponseWriter, r *http.Request) {
+		l, err := fb.Folders(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if l.Folders == nil {
+			l.Folders = []api.FolderInfo{}
+		}
+		writeJSON(w, http.StatusOK, l)
+	})
+	handle("POST /v1/pairs/{name}/folders/enable", func(w http.ResponseWriter, r *http.Request) {
+		var req api.FoldersEnableRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		res, err := fb.FoldersEnable(r.Context(), r.PathValue("name"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if res.Linked == nil {
+			res.Linked = []string{}
+		}
+		if res.Off == nil {
+			res.Off = []string{}
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	handle("POST /v1/pairs/{name}/folders/{folder}/preview", func(w http.ResponseWriter, r *http.Request) {
+		pv, err := fb.FolderPreview(r.Context(), r.PathValue("name"), r.PathValue("folder"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pv)
+	})
+	handle("POST /v1/pairs/{name}/folders/{folder}/apply", func(w http.ResponseWriter, r *http.Request) {
+		var req api.LinkApplyRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if req.Token == "" {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"token"} of a folder preview`)
+			return
+		}
+		p, err := fb.FolderApply(r.Context(), r.PathValue("name"), r.PathValue("folder"), req.Token)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	handle("POST /v1/pairs/{name}/folders/{folder}/off", func(w http.ResponseWriter, r *http.Request) {
+		var req api.FolderOffRequest
+		if r.ContentLength != 0 && !decode(w, r, &req) {
+			return
+		}
+		res, err := fb.FolderOff(r.Context(), r.PathValue("name"), r.PathValue("folder"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
 	})
 }
 

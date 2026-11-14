@@ -554,3 +554,30 @@ func TestRunIdleWaitsForSyncAndBlocksNewOnes(t *testing.T) {
 		t.Fatalf("calls = %d, want exactly 2 (one start-up sync, one after f)", n)
 	}
 }
+
+// TestUnblockNeverForces: after a delete-guard stop, Unblock returns the pair
+// to normal and drops a pending confirmation; the sync that follows is a
+// normal one (ForceDeletes false, invariant I4). It does nothing otherwise.
+func TestUnblockNeverForces(t *testing.T) {
+	eng := &fakeEngine{script: []engine.Result{{Outcome: engine.DeleteGuard}, {}}}
+	r := newRig(t, baseCfg(), eng)
+	waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
+	r.s.ConfirmDeletes() // a confirmation is pending
+	if !r.s.Unblock() {
+		t.Fatal("Unblock refused a guard-blocked pair")
+	}
+	if st := r.s.Status(); st.State == StateBlocked || len(st.WouldDelete) != 0 {
+		t.Fatalf("still blocked: %+v", st)
+	}
+	if err := r.s.RunIdle(context.Background(), func() error { return nil }); err != nil { // asks for the sync, as the API does
+		t.Fatal(err)
+	}
+	waitFor(t, "normal sync", 2*time.Second, func() bool { return eng.count() >= 2 })
+	if eng.call(1).req.ForceDeletes {
+		t.Fatal("the sync after Unblock was forced")
+	}
+	waitFor(t, "idle", 2*time.Second, func() bool { return r.s.Status().State == StateIdle })
+	if r.s.Unblock() {
+		t.Fatal("Unblock on a healthy pair must do nothing")
+	}
+}

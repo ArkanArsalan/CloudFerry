@@ -1,0 +1,226 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/bezon/cloudferry/api"
+	"github.com/bezon/cloudferry/internal/config"
+)
+
+const foldersUsageText = `Usage: cloudferry folders <list|enable|on|off>
+
+  <pair>                               list the top-level folders and whether each syncs
+  enable [--off a,b] <pair>            sync folder by folder; the folders named by --off stay off
+  on [--yes] <pair> <folder>           switch a folder on (shows what will happen first)
+  off [--remove-local] <pair> <folder> stop syncing a folder; the cloud copy is not touched,
+                                       --remove-local moves the local copy into the trash
+
+These commands need the running CloudFerry. A pair that is named like one of
+the words above can be listed with the app. Every command takes --config <file>.
+`
+
+const (
+	foldersListSynopsis   = "cloudferry folders [--config file] <pair>"
+	foldersEnableSynopsis = "cloudferry folders enable [--off a,b] [--config file] <pair>"
+	foldersOnSynopsis     = "cloudferry folders on [--yes] [--config file] <pair> <folder>"
+	foldersOffSynopsis    = "cloudferry folders off [--remove-local] [--config file] <pair> <folder>"
+)
+
+func cmdFolders(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, foldersUsageText)
+		return 2
+	}
+	switch args[0] {
+	case "help":
+		fmt.Fprint(stdout, foldersUsageText)
+		return 0
+	case "enable":
+		return foldersEnable(args[1:], stdout, stderr)
+	case "on":
+		return foldersOn(args[1:], stdout, stderr)
+	case "off":
+		return foldersOff(args[1:], stdout, stderr)
+	}
+	return foldersList(args, stdout, stderr)
+}
+
+// foldersClient finds the pair in the config and returns the API client.
+func foldersClient(cmd, cfgFlag, pair string, stderr io.Writer) (*api.Client, config.Pair, int) {
+	s, code := loadSetup(cmd, cfgFlag, stderr)
+	if s == nil {
+		return nil, config.Pair{}, code
+	}
+	p, err := s.pair(pair)
+	if err != nil {
+		fmt.Fprintf(stderr, "cloudferry %s: %v\n", cmd, err)
+		return nil, config.Pair{}, 1
+	}
+	return &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}, p, 0
+}
+
+func foldersFail(cmd string, err error, stderr io.Writer) int {
+	if errors.Is(err, api.ErrNoDaemon) {
+		fmt.Fprintf(stderr, "cloudferry %s: cloudferry is not running; start it with `cloudferry run` or `cloudferry service install`\n", cmd)
+	} else {
+		fmt.Fprintf(stderr, "cloudferry %s: %v\n", cmd, err)
+	}
+	return 1
+}
+
+func foldersList(args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("folders")
+	rest, code, done := parseArgs(fs, "folders", foldersListSynopsis, args, 1, 1, stdout, stderr)
+	if done {
+		return code
+	}
+	cl, p, code := foldersClient("folders", *cfgFlag, rest[0], stderr)
+	if cl == nil {
+		return code
+	}
+	l, err := cl.Folders(p.Name)
+	if err != nil {
+		return foldersFail("folders", err, stderr)
+	}
+	if l.Mode != "units" {
+		fmt.Fprintf(stdout, "Pair %s syncs as a whole: every folder below is synced. Run \"cloudferry folders enable %s\" to choose folders.\n", p.Name, p.Name)
+	} else {
+		fmt.Fprintf(stdout, "Pair %s syncs folder by folder.\n", p.Name)
+	}
+	if len(l.Folders) == 0 {
+		fmt.Fprintln(stdout, "  no folders")
+		return 0
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "  FOLDER\tWHERE\tSTATE\tNOTE")
+	for _, f := range l.Folders {
+		note := f.Reason
+		if note == "" && f.Outcome != "" && f.Outcome != "OK" {
+			note = "last sync: " + f.Outcome
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", f.Name, f.Where, f.State, note)
+	}
+	tw.Flush()
+	return 0
+}
+
+func foldersEnable(args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("folders enable")
+	offFlag := fs.String("off", "", "comma-separated folders to leave off")
+	rest, code, done := parseArgs(fs, "folders enable", foldersEnableSynopsis, args, 1, 1, stdout, stderr)
+	if done {
+		return code
+	}
+	var off []string
+	for _, n := range strings.Split(*offFlag, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			off = append(off, n)
+		}
+	}
+	cl, p, code := foldersClient("folders enable", *cfgFlag, rest[0], stderr)
+	if cl == nil {
+		return code
+	}
+	fmt.Fprintf(stdout, "Syncing pair %s once, then checking every folder on both sides ...\n", p.Name)
+	r, err := cl.FoldersEnable(p.Name, off)
+	if err != nil {
+		return foldersFail("folders enable", err, stderr)
+	}
+	fmt.Fprintf(stdout, "Pair %s now syncs folder by folder. Nothing was copied, renamed or deleted.\n", p.Name)
+	fmt.Fprintf(stdout, "  on:  %s\n", orNone(r.Linked))
+	fmt.Fprintf(stdout, "  off: %s\n", orNone(r.Off))
+	fmt.Fprintf(stdout, "New folders are not synced until you switch them on (\"cloudferry folders on %s <folder>\").\n", p.Name)
+	return 0
+}
+
+func orNone(l []string) string {
+	if len(l) == 0 {
+		return "(none)"
+	}
+	return strings.Join(l, ", ")
+}
+
+func foldersOn(args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("folders on")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	rest, code, done := parseArgs(fs, "folders on", foldersOnSynopsis, args, 2, 2, stdout, stderr)
+	if done {
+		return code
+	}
+	cl, p, code := foldersClient("folders on", *cfgFlag, rest[0], stderr)
+	if cl == nil {
+		return code
+	}
+	folder := rest[1]
+	fmt.Fprintf(stdout, "Checking what differs in folder %s ...\n", folder)
+	pv, err := cl.FolderPreview(p.Name, folder)
+	if err != nil {
+		return foldersFail("folders on", err, stderr)
+	}
+	printFolderPreview(stdout, folder, pv)
+	if !*yes {
+		fmt.Fprint(stdout, "Switch on now? [y/N] ")
+		line, _ := bufio.NewReader(stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			fmt.Fprintf(stdout, "Not switched on. No files were uploaded, downloaded, renamed or deleted (the small marker file .cloudferry-marker was added to the folder).\n")
+			return 1
+		}
+	}
+	if _, err := cl.FolderApply(p.Name, folder, pv.Token); err != nil {
+		return foldersFail("folders on", err, stderr)
+	}
+	fmt.Fprintf(stdout, "Folder %s is on; the pair syncs it now.\n", folder)
+	return 0
+}
+
+func printFolderPreview(w io.Writer, folder string, pv api.LinkPreview) {
+	fmt.Fprintf(w, "\nSwitching on folder %s\n  This computer: %s\n  Cloud:         %s\n", folder, pv.Local, pv.Remote)
+	fmt.Fprintf(w, "\n  %d file(s) will be uploaded to the cloud:\n", pv.UploadCount)
+	printList(w, pv.Uploads)
+	fmt.Fprintf(w, "  %d file(s) will be downloaded to this computer:\n", pv.DownloadCount)
+	printList(w, pv.Downloads)
+	fmt.Fprintf(w, "  %d file(s) exist on both sides with different content. Both versions are kept:\n", pv.RenameCount)
+	for _, r := range pv.Renames {
+		fmt.Fprintf(w, "    %s: your local copy becomes %s, the cloud copy keeps the name %s\n", r.Path, r.LocalBecomes, r.Path)
+	}
+	fmt.Fprintf(w, "  %d file(s) are identical on both sides.\n", pv.Identical)
+	if pv.SizeOnly {
+		fmt.Fprintln(w, "\n  WARNING: the cloud offers no checksums, so files were compared by size only.")
+	}
+	fmt.Fprintln(w, "\nFiles you deleted on one side while the folder was off come back from the other side. Nothing is deleted.")
+}
+
+func foldersOff(args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("folders off")
+	rm := fs.Bool("remove-local", false, "move the local folder into the trash")
+	rest, code, done := parseArgs(fs, "folders off", foldersOffSynopsis, args, 2, 2, stdout, stderr)
+	if done {
+		return code
+	}
+	cl, p, code := foldersClient("folders off", *cfgFlag, rest[0], stderr)
+	if cl == nil {
+		return code
+	}
+	r, err := cl.FolderOff(p.Name, rest[1], *rm)
+	if err != nil {
+		return foldersFail("folders off", err, stderr)
+	}
+	fmt.Fprintf(stdout, "Folder %s is off. The cloud copy was not touched.\n", rest[1])
+	if r.RemovedLocal {
+		fmt.Fprintf(stdout, "The local folder was moved into the trash (run %s): \"cloudferry trash list %s\" shows it, \"cloudferry trash restore\" brings files back.\n", r.TrashRun, p.Name)
+	} else {
+		fmt.Fprintln(stdout, "The local copy was kept.")
+	}
+	if r.Unblocked {
+		fmt.Fprintf(stdout, "Pair %s was blocked by the delete guard because of this folder; it is back to normal and a normal sync was requested.\n", p.Name)
+	}
+	if r.Warning != "" {
+		fmt.Fprintf(stdout, "Note: %s\n", r.Warning)
+	}
+	return 0
+}

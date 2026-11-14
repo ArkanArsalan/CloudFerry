@@ -284,6 +284,48 @@ type LinkApplyRequest struct {
 	Token string `json:"token"`
 }
 
+// FolderInfo is one top-level folder of a pair (FR-39).
+type FolderInfo struct {
+	Name    string `json:"name"`
+	ID      string `json:"id"`
+	Where   string `json:"where"`   // "local", "cloud", "both" or "none" (only remembered)
+	State   string `json:"state"`   // "on", "off", "new" (not decided yet, not synced) or "missing" (on, but absent on one side)
+	Reason  string `json:"reason"`  // why, for "new" and "missing"
+	Outcome string `json:"outcome"` // result of the folder's last sync, "" if none
+}
+
+// FolderList is the answer of GET /v1/pairs/{name}/folders.
+type FolderList struct {
+	Mode    string       `json:"mode"` // "whole" or "units"
+	Folders []FolderInfo `json:"folders"`
+}
+
+// FoldersEnableRequest is the body of POST /v1/pairs/{name}/folders/enable:
+// the folders to leave off; every other folder is switched on.
+type FoldersEnableRequest struct {
+	Off []string `json:"off"`
+}
+
+// FoldersEnableResult says what enabling folder mode did.
+type FoldersEnableResult struct {
+	Linked    []string `json:"linked"`     // folders that are on now
+	Off       []string `json:"off"`        // folders left off
+	WholeKept string   `json:"whole_kept"` // where the old whole-pair sync state was kept ("" if none)
+}
+
+// FolderOffRequest is the body of POST /v1/pairs/{name}/folders/{folder}/off.
+type FolderOffRequest struct {
+	RemoveLocal bool `json:"remove_local"`
+}
+
+// FolderOffResult says what switching a folder off did.
+type FolderOffResult struct {
+	RemovedLocal bool   `json:"removed_local"` // the local folder was moved into the pair's trash
+	TrashRun     string `json:"trash_run"`     // that trash run's id
+	Unblocked    bool   `json:"unblocked"`     // the pair was blocked by the delete guard because of this folder and is normal again
+	Warning      string `json:"warning"`
+}
+
 // Error is the body of every non-2xx answer.
 type Error struct {
 	Error ErrorBody `json:"error"`
