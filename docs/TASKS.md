@@ -155,9 +155,9 @@ Prerequisite: `sudo dnf install nautilus-python`.
 | T-0.4.2 | Extension skeleton: non-blocking IPC client, status cache, event subscription | 25 | done (on-screen check by Bezon pending) |
 | T-0.4.3 | Status emblems + icon set + live refresh | 25 | done (on-screen check by Bezon pending) |
 | T-0.4.4 | "Sync status" column | 25 | done (on-screen check by Bezon pending) |
-| T-0.4.5 | Right-click actions | 26 | in-progress |
-| T-0.4.6 | `cloudferry integration install/uninstall` via Platform | 18, 25 | in-progress |
-| T-0.4.7 | Extension tests against a fake daemon; manual test checklist | 25, 26 | todo |
+| T-0.4.5 | Right-click actions | 26 | done |
+| T-0.4.6 | `cloudferry integration install/uninstall` via Platform | 18, 25 | done |
+| T-0.4.7 | Extension tests against a fake daemon; manual test checklist | 25, 26 | done (on-screen check by Bezon pending) |
 | M-0.4 | Milestone report | | todo |
 
 ## v0.5 Desktop app

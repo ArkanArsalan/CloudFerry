@@ -1,17 +1,23 @@
+# Managed by CloudFerry. Changes are overwritten by "cloudferry integration install".
 """CloudFerry status emblems and column for Nautilus (nautilus-python, API 4.1).
 
-Read-only: this extension only asks the CloudFerry daemon for per-file state
-(GET /v1/files/status) and listens to GET /v1/events. It never blocks
-Nautilus: update_file_info answers from memory and queues misses for a
-background thread. With no daemon it shows nothing and costs nothing.
-Standard library only.
+Asks the CloudFerry daemon for per-file state (GET /v1/files/status) and
+listens to GET /v1/events. It never blocks Nautilus: update_file_info and the
+right-click menu answer from memory (file states, pair list), cache misses and
+every action's HTTP call run on background threads. The only writes are the
+user's menu actions (sync now, pause, resume). With no daemon it shows nothing
+and costs nothing. Standard library only.
 """
 
 import collections
 import http.client
 import json
+import logging
 import os
+import re
+import shutil
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -19,7 +25,9 @@ import urllib.parse
 import gi
 
 gi.require_version("Nautilus", "4.1")
-from gi.repository import GLib, GObject, Nautilus  # noqa: E402
+from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
+
+log = logging.getLogger("cloudferry")
 
 COLUMN_ATTR = "cloudferry_status"
 BATCH_INTERVAL = 0.1  # seconds between batches of cache misses
@@ -40,6 +48,31 @@ VIEWS = {
     "off": (None, "Not synced on this computer"),
 }
 NO_VIEW = (None, "")
+
+# "notes.conflict1.txt": a copy the daemon made when both sides changed a file.
+CONFLICT_COPY = re.compile(r"\.conflict\d+(\..*)?$")
+
+
+def is_conflict_copy(path):
+    return bool(CONFLICT_COPY.search(os.path.basename(path)))
+
+
+def find_app():
+    """The desktop app (cloudferry-app): next to the cloudferry binary, else on PATH, else None."""
+    cli = shutil.which("cloudferry")
+    if cli:
+        cand = os.path.join(os.path.dirname(os.path.realpath(cli)), "cloudferry-app")
+        if os.access(cand, os.X_OK) and os.path.isfile(cand):
+            return cand
+    return shutil.which("cloudferry-app")
+
+
+def https_url(url):
+    """True only for an https URL with a host (the pair's web_url comes from the daemon)."""
+    if not isinstance(url, str):
+        return False
+    u = urllib.parse.urlparse(url)
+    return u.scheme == "https" and bool(u.netloc)
 
 
 def view_for(state):
@@ -95,9 +128,12 @@ class Core:
     """Cache, miss queue and the two background threads. No Nautilus types here
     except the FileInfo objects handed in."""
 
-    def __init__(self, sock_path, idle_add):
+    def __init__(self, sock_path, idle_add, app_path=None, open_uri=None):
         self.sock_path = sock_path
         self.idle_add = idle_add
+        self.app_path = app_path  # desktop app for "Show conflict versions", or None
+        self.open_uri = open_uri  # callable(url), used on the main thread
+        self.pairs = {}  # name -> Pair dict (from /v1/status and state events)
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
         self.cache = {}  # path -> [state, fresh]
@@ -140,15 +176,15 @@ class Core:
         with self.cond:
             self.cond.notify_all()
 
-    def _request(self, target, timeout=REQUEST_TIMEOUT):
+    def _request(self, target, timeout=REQUEST_TIMEOUT, method="GET"):
         conn = _UnixConnection(self.sock_path, timeout)
         try:
-            conn.request("GET", target, headers={"Accept": "application/json"})
+            conn.request(method, target, headers={"Accept": "application/json"})
             resp = conn.getresponse()
             body = resp.read()
-            if resp.status != 200:
+            if not 200 <= resp.status < 300:
                 raise OSError("status %d" % resp.status)
-            return json.loads(body)
+            return json.loads(body) if body else None
         finally:
             conn.close()
 
@@ -212,6 +248,7 @@ class Core:
             self.connected = up
             if not up:
                 self.cache.clear()
+                self.pairs = {}
                 self.pending.clear()
         self._invalidate_all()  # down: drops emblems; up: asks everything again
 
@@ -220,6 +257,9 @@ class Core:
         if isinstance(seq, int):
             self.last_seq = max(self.last_seq, seq)
         kind, data = ev.get("kind"), ev.get("data") or {}
+        if kind == "state" and isinstance(data.get("name"), str):
+            with self.lock:
+                self.pairs[data["name"]] = data
         if kind == "files":
             with self.lock:
                 if data.get("all"):
@@ -243,6 +283,98 @@ class Core:
 
     connected_at = 0.0
 
+    def _load_pairs(self):
+        try:
+            st = self._request("/v1/status")
+        except (OSError, ValueError, http.client.HTTPException):
+            return  # the state events fill the list in as they come
+        pairs = st.get("pairs") if isinstance(st, dict) else None
+        with self.lock:
+            for p in pairs or []:
+                if isinstance(p, dict) and isinstance(p.get("name"), str):
+                    self.pairs[p["name"]] = p
+
+    # ---- right-click menu: main thread, from memory only ----
+    def _pair_of(self, path):
+        best = None
+        for p in self.pairs.values():
+            local = p.get("local")
+            if not isinstance(local, str) or not local:
+                continue
+            local = local.rstrip("/") or "/"
+            inside = path == local or path.startswith(local.rstrip("/") + "/")
+            if inside and (best is None or len(local) > len(best[0])):
+                best = (local, p)
+        return best[1] if best else None
+
+    def plan(self, paths, background=False):
+        """(pair, [(action, label)]) for the menu, or (None, []) outside pairs.
+        Reads memory only; never touches the daemon."""
+        if not paths:
+            return None, []
+        with self.lock:
+            if not self.connected:
+                return None, []
+            pair, states = None, []
+            for path in paths:
+                p = self._pair_of(path)
+                if p is None or (pair is not None and p.get("name") != pair.get("name")):
+                    return None, []
+                pair = p
+                e = self.cache.get(path)
+                st = e[0] if e else None
+                if st in ("outside", "ignored"):
+                    return None, []
+                states.append(st)
+        items = []
+        if pair.get("linked"):
+            items.append(("sync", "Sync now"))
+        if https_url(pair.get("web_url")):
+            items.append(("open", "Open in iCloud"))
+        if background and pair.get("linked"):
+            items.append(("resume", "Resume syncing") if pair.get("paused") else ("pause", "Pause syncing"))
+        if (not background and len(paths) == 1 and self.app_path
+                and (states[0] == "conflict" or is_conflict_copy(paths[0]))):
+            items.append(("conflicts", "Show conflict versions"))
+        return pair, items
+
+    def perform(self, action, pair_name, web_url=None):
+        """Run a menu action. Returns at once; errors are logged, never raised."""
+        if action == "open":
+            self._guard(self._open, web_url)  # no HTTP; launching is quick and wants the main thread
+            return
+        t = threading.Thread(target=self._guard, args=(self._act, action, pair_name),
+                             daemon=True, name="cloudferry-action")
+        t.start()
+        self.threads.append(t)
+        self.threads = [x for x in self.threads if x.is_alive()]
+
+    @staticmethod
+    def _guard(fn, *args):
+        try:
+            fn(*args)
+        except Exception as e:  # never into Nautilus
+            log.warning("cloudferry action failed: %s", e)
+
+    def _open(self, url):
+        if not https_url(url):
+            raise ValueError("refusing to open a non-https address")
+        if self.open_uri is None:
+            raise RuntimeError("no way to open addresses")
+        self.open_uri(url)
+
+    def _act(self, action, pair_name):
+        if action in ("sync", "pause", "resume"):
+            name = urllib.parse.quote(pair_name, safe="")
+            self._request("/v1/pairs/%s/%s" % (name, action), method="POST")
+        elif action == "conflicts":
+            if not self.app_path:
+                raise RuntimeError("the desktop app is not installed")
+            subprocess.Popen([self.app_path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        else:
+            raise ValueError("unknown action %r" % action)
+
     def _events_loop(self):
         backoff = BACKOFF_MIN
         while not self.stop_flag.is_set():
@@ -259,6 +391,7 @@ class Core:
                 conn.sock.settimeout(EVENT_READ_TIMEOUT)
                 self.connected_at = time.monotonic()
                 self._set_connected(True)
+                self._load_pairs()
                 backoff = BACKOFF_MIN
                 while not self.stop_flag.is_set():
                     line = resp.readline()
@@ -283,10 +416,15 @@ class Core:
             backoff = min(backoff * 2, BACKOFF_MAX)
 
 
-class CloudFerryExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.ColumnProvider):
+def _open_uri(url):
+    Gio.AppInfo.launch_default_for_uri(url, None)
+
+
+class CloudFerryExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.ColumnProvider,
+                          Nautilus.MenuProvider):
     def __init__(self):
         super().__init__()
-        self.core = Core(socket_path(), GLib.idle_add)
+        self.core = Core(socket_path(), GLib.idle_add, find_app(), _open_uri)
         self.core.start()
 
     def update_file_info(self, file):
@@ -305,3 +443,34 @@ class CloudFerryExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.Colum
                 description="Sync state of the file in CloudFerry",
             ),
         )
+
+    # ---- right-click menu ----
+    def _menu(self, paths, background):
+        try:
+            pair, items = self.core.plan(paths, background)
+            if not items:
+                return []
+            top = Nautilus.MenuItem(name="CloudFerry::menu", label="CloudFerry")
+            sub = Nautilus.Menu()
+            top.set_submenu(sub)
+            for action, label in items:
+                it = Nautilus.MenuItem(name="CloudFerry::" + action, label=label)
+                it.connect("activate", self._activate, action, pair.get("name", ""), pair.get("web_url"))
+                sub.append_item(it)
+            return [top]
+        except Exception as e:  # a menu problem must never reach Nautilus
+            log.warning("cloudferry menu failed: %s", e)
+            return []
+
+    def _activate(self, _item, action, pair_name, web_url):
+        self.core.perform(action, pair_name, web_url)
+
+    def get_file_items(self, files):
+        paths = [uri_to_path(f.get_uri()) for f in files]
+        if any(p is None for p in paths):
+            return []
+        return self._menu(paths, False)
+
+    def get_background_items(self, folder):
+        path = uri_to_path(folder.get_uri())
+        return self._menu([path], True) if path else []

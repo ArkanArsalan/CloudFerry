@@ -17,6 +17,8 @@ type Platform interface {
 	Service() (ServiceManager, error)
 	// Notifier shows desktop notifications.
 	Notifier() Notifier
+	// FileManager installs the file-manager extension (status emblems, right-click actions).
+	FileManager() (FileManager, error)
 }
 
 // Urgency of a desktop notification.
@@ -42,6 +44,29 @@ type ServiceManager interface {
 	Status() (string, error)
 }
 
+// FileManagerExt is the content to install: the extension script and its icons by file name.
+type FileManagerExt struct {
+	Script []byte
+	Icons  map[string][]byte
+}
+
+// FileManagerStatus is what is installed now.
+type FileManagerStatus struct {
+	State   string   // "installed", "not installed" or "outdated"
+	Host    bool     // the file manager's Python extension host (nautilus-python) is present
+	Foreign []string // files in the way that CloudFerry did not write; never touched
+}
+
+// FileManager installs and removes the file-manager extension. It only ever
+// writes, replaces or removes files that carry the CloudFerry marker (I7).
+type FileManager interface {
+	// Install writes the extension and returns the steps the user still has to do.
+	Install(FileManagerExt) (steps []string, err error)
+	// Uninstall removes the files CloudFerry wrote; skipped lists foreign files left alone.
+	Uninstall(FileManagerExt) (removed, skipped []string, err error)
+	Status(FileManagerExt) (FileManagerStatus, error)
+}
+
 var current Platform = unsupported{}
 
 // Register sets the implementation for this OS. An implementation package
@@ -61,6 +86,7 @@ func (unsupported) InnerMounts(string) ([]string, error) { return nil, ErrUnsupp
 func (unsupported) FSType(string) (string, error)        { return "", ErrUnsupported }
 func (unsupported) Service() (ServiceManager, error)     { return nil, ErrUnsupported }
 func (unsupported) Notifier() Notifier                   { return unsupportedNotifier{} }
+func (unsupported) FileManager() (FileManager, error)    { return nil, ErrUnsupported }
 
 type unsupportedNotifier struct{}
 

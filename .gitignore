@@ -32,3 +32,5 @@ graphify-out/
 /app/frontend/node_modules/
 /app/frontend/dist/
 /app/build/bin/
+__pycache__/
+*.pyc

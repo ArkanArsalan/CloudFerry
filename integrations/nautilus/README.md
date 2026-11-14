@@ -4,17 +4,23 @@ Status emblems and a "Sync status" column for files inside a CloudFerry sync pai
 Needs `nautilus-python` (API 4.x, Nautilus 49+). Read-only: it only asks the daemon for status.
 With the daemon stopped nothing is shown and browsing is unaffected.
 
-## Manual install (until `cloudferry integration install`)
+## Install
 
 ```
-mkdir -p ~/.local/share/nautilus-python/extensions ~/.local/share/icons/hicolor
-cp integrations/nautilus/cloudferry_nautilus.py ~/.local/share/nautilus-python/extensions/
-cp -r integrations/nautilus/icons/hicolor/* ~/.local/share/icons/hicolor/
-gtk-update-icon-cache ~/.local/share/icons/hicolor   # optional
-nautilus -q
+sudo dnf install nautilus-python      # once
+cloudferry integration install        # writes the extension and icons under ~/.local/share
+nautilus -q                           # then open Nautilus again
 ```
 
-Uninstall: remove the two copied items and run `nautilus -q`.
+`cloudferry integration status` says installed, not installed or outdated. `cloudferry integration uninstall`
+removes only files that carry the "Managed by CloudFerry" marker; a file of the same name without it is never
+touched. The command never runs sudo and never restarts Nautilus.
+
+## Right-click menu
+
+One "CloudFerry" submenu, only inside a sync pair: Sync now, Open in iCloud (https only), Pause/Resume syncing
+(folder background), Show conflict versions (files in conflict and conflict copies; opens the desktop app if
+installed). The menu is built from memory; each action's request runs on a background thread, errors are only logged.
 
 ## Tests
 

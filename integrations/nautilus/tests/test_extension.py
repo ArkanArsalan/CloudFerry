@@ -24,12 +24,38 @@ class _Col:
 class _Obj: pass
 class _Info: pass
 class _ColP: pass
+class _MenuP: pass
+
+
+class _Menu:
+    def __init__(self):
+        self.items = []
+
+    def append_item(self, it):
+        self.items.append(it)
+
+
+class _MenuItem:
+    def __init__(self, name="", label="", **kw):
+        self.name, self.label, self.sub, self.cbs = name, label, None, []
+
+    def set_submenu(self, m):
+        self.sub = m
+
+    def connect(self, sig, cb, *args):
+        self.cbs.append((sig, cb, args))
+
+    def activate(self):
+        for _, cb, args in self.cbs:
+            cb(self, *args)
 
 
 repo.Nautilus = types.SimpleNamespace(
-    InfoProvider=_Info, ColumnProvider=_ColP, Column=_Col,
+    InfoProvider=_Info, ColumnProvider=_ColP, Column=_Col, MenuProvider=_MenuP,
+    Menu=_Menu, MenuItem=_MenuItem,
     OperationResult=types.SimpleNamespace(COMPLETE="COMPLETE"))
 repo.GObject = types.SimpleNamespace(GObject=_Obj)
+repo.Gio = types.SimpleNamespace(AppInfo=types.SimpleNamespace(launch_default_for_uri=lambda *a: True))
 repo.GLib = types.SimpleNamespace(idle_add=lambda f, *a: f(*a))
 gi.repository = repo
 sys.modules.update({"gi": gi, "gi.repository": repo})
@@ -65,6 +91,7 @@ class FakeDaemon:
 
     def __init__(self, path):
         self.path, self.status, self.stall = path, {}, False
+        self.pairs, self.posts = [], []  # pairs for /v1/status; (method, target) of POSTs
         self.events = []  # connected event streams (sockets)
         self.srv = socket.socket(socket.AF_UNIX)
         self.srv.bind(path)
@@ -97,6 +124,17 @@ class FakeDaemon:
             return
         if self.stall:
             self.held.append(c)
+            return
+        if data.startswith(b"POST"):
+            self.posts.append((threading.current_thread().name, u.path))
+            c.sendall(b"HTTP/1.1 202 Accepted\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            c.close()
+            return
+        if u.path == "/v1/status":
+            body = json.dumps({"pairs": self.pairs}).encode()
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n"
+                      b"Connection: close\r\n\r\n" % len(body) + body)
+            c.close()
             return
         paths = urllib.parse.parse_qs(u.query).get("path", [])
         body = json.dumps([{"path": p, "state": self.status.get(p, "outside")} for p in paths]).encode()
@@ -134,6 +172,7 @@ class Base(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.sock = os.path.join(self.dir, "d.sock")
         self.daemon = FakeDaemon(self.sock)
+        self.daemon.pairs = list(getattr(self, "daemon_pairs", []))
         self.ext = cn.CloudFerryExtension.__new__(cn.CloudFerryExtension)
         self.core = cn.Core(self.sock, repo.GLib.idle_add)
         self.ext.core = self.core
@@ -199,6 +238,83 @@ class TestExtension(Base):
         self.ask("/s/b")
         self.assertTrue(wait_for(lambda: self.core.cache["/s/b"] == ["synced", True]))
         self.assertTrue(wait_for(lambda: info.invalidated > before + 1))
+
+
+PAIR = {"name": "p", "local": "/s", "linked": True, "paused": False,
+        "web_url": "https://www.icloud.com/iclouddrive/"}
+
+
+class TestMenu(Base):
+    def setUp(self):
+        self.daemon_pairs = [dict(PAIR)]
+        super().setUp()
+
+    def _with_pairs(self, app="/bin/cloudferry-app"):
+        self.core.app_path = app
+        self.core.pairs = {"p": dict(PAIR)}
+
+    def _seed(self, path, state):
+        self.core.cache[path] = [state, True]
+
+    def labels(self, paths, bg=False):
+        return [l for _, l in self.core.plan(paths, bg)[1]]
+
+    def test_only_inside_pairs(self):
+        self._with_pairs()
+        self._seed("/s/a", "synced")
+        self._seed("/elsewhere/a", "outside")
+        self._seed("/s/.tmp", "ignored")
+        self.assertEqual(self.labels(["/s/a"]), ["Sync now", "Open in iCloud"])
+        self.assertEqual(self.labels(["/elsewhere/a"]), [])
+        self.assertEqual(self.labels(["/s/.tmp"]), [])
+        self.assertEqual(self.labels(["/sx/a"]), [])  # prefix of the name is not inside
+        self.assertEqual(self.labels(["/s"], True), ["Sync now", "Open in iCloud", "Pause syncing"])
+        self.core.pairs["p"]["paused"] = True
+        self.assertEqual(self.labels(["/s"], True)[-1], "Resume syncing")
+        self.assertNotIn("Pause syncing", self.labels(["/s/a"]))  # background only
+        self.core.pairs["p"]["web_url"] = "http://x/"
+        self.assertNotIn("Open in iCloud", self.labels(["/s/a"]))  # https only
+        self.assertEqual(self.ext._menu(["/elsewhere/a"], False), [])
+
+    def test_conflict_item_needs_state_or_copy_and_app(self):
+        self._with_pairs()
+        self._seed("/s/a.txt", "conflict")
+        self._seed("/s/a.conflict1.txt", "conflict")
+        self._seed("/s/b.txt", "synced")
+        self.assertIn("Show conflict versions", self.labels(["/s/a.txt"]))
+        self.assertIn("Show conflict versions", self.labels(["/s/a.conflict1.txt"]))
+        self.assertNotIn("Show conflict versions", self.labels(["/s/b.txt"]))
+        self.assertNotIn("Show conflict versions", self.labels(["/s"], True))
+        self.core.app_path = None
+        self.assertNotIn("Show conflict versions", self.labels(["/s/a.txt"]))
+
+    def test_menu_from_cache_with_stalled_daemon_and_action_off_thread(self):
+        self.assertTrue(wait_for(lambda: "p" in self.core.pairs))  # loaded from /v1/status
+        self._seed("/s/a", "synced")
+        self.daemon.stall = True
+        t0 = time.monotonic()
+        top = self.ext._menu(["/s/a"], False)
+        self.assertLess(time.monotonic() - t0, 0.05)
+        self.assertEqual([i.label for i in top[0].sub.items], ["Sync now", "Open in iCloud"])
+        t0 = time.monotonic()
+        top[0].sub.items[0].activate()  # POST goes to a daemon that never answers
+        self.assertLess(time.monotonic() - t0, 0.05)
+        self.assertTrue(wait_for(lambda: self.daemon.held))  # the request is waiting off the main thread
+        self.daemon.stall = False
+        self.core.perform("pause", "p")
+        self.assertTrue(wait_for(lambda: self.daemon.posts))
+        name, target = self.daemon.posts[0]
+        self.assertEqual(target, "/v1/pairs/p/pause")
+        self.assertNotEqual(name, threading.main_thread().name)
+        # a failing action is logged, not raised
+        self.core.sock_path = "/nonexistent/x.sock"
+        self.core.perform("sync", "p")
+        opened = []
+        self.core.open_uri = opened.append
+        self.core.perform("open", "p", "file:///etc/passwd")
+        self.assertEqual(opened, [])
+        self.core.perform("open", "p", "https://www.icloud.com/iclouddrive/")
+        self.assertEqual(opened, ["https://www.icloud.com/iclouddrive/"])
 
 
 class TestDown(unittest.TestCase):

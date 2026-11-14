@@ -33,6 +33,8 @@ Commands:
                                    choose which top-level folders of a pair sync
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
+  integration install|uninstall|status
+                                   Nautilus emblems, column and right-click actions
   version                          print the version
   help                             show this help
 
@@ -108,6 +110,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdFolders(rest[1:], stdout, stderr)
 	case "service":
 		return cmdService(rest[1:], stdout, stderr)
+	case "integration":
+		return cmdIntegration(rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "cloudferry: unknown command %q\n\n", rest[0])
 		usage(stderr)
