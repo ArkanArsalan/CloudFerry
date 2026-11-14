@@ -14,8 +14,9 @@
 | B4 | iCloud login spike + `cloudferry login` with CloudFerry-owned rclone config | T-0.3.14, T-0.3.15, T-0.3.10 | done in B3 (own config not encrypted yet: T-0.3.10 open; real-account login protocol UNVERIFIED) |
 | M-B | done (APPROVE; follow-ups fixed: login password off argv, pause clears confirm, async history writes, stale-lock test race). Short QA pass over A + B. Include: `TestClearStaleLock` live-bisync case seen flaky once under full-suite load (sh exec race on /proc cmdline); Pair.Conflicts holds original paths while API.md example shows a copy name | | todo |
 | C1 | Wails spike + app scaffold talking to the API (Wails v3.1.0, purego build, tray included) | T-0.5.1, T-0.5.2 | done (visual check by Bezon pending) |
-| C2 | Tray, status, activity feed, pause/resume, sync now | T-0.5.3, T-0.5.4, T-0.5.6 | todo |
-| C3 | Conflict resolver, settings, Connect iCloud (webview login) | T-0.5.5, T-0.5.7, T-0.5.8 | todo |
+| C2 | Tray, status, activity feed, pause/resume, sync now | T-0.5.3, T-0.5.4, T-0.5.6 | done in C1 |
+| C3a | Conflict resolver (API + app), settings view (read-only + open config), open folder / open in iCloud | T-0.5.5, part of T-0.5.6 | in-progress |
+| C3b | Onboarding in the app: Connect iCloud (form: Apple ID, password, 2FA through the API) and first link with preview through the API; re-login from the expiry notification. Webview cookie sign-in stays a later option (UNVERIFIED with rclone) | T-0.5.7, T-0.5.8, FR-40 | todo |
 | M-C | Short QA pass over C; app runs | | todo |
 
 Deferred until the app runs: folder toggles (T-0.2.10–12, T-0.3.13, T-0.5.9), changed-paths (T-0.2.6–7), fault injection (T-0.2.8), multi-pair supervision polish (T-0.2.4), Nautilus (v0.4), packaging (v0.6).
