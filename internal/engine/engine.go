@@ -65,7 +65,13 @@ type Request struct {
 	// ForceDeletes lets one run past the delete guard (invariant I4). Only an
 	// explicit, user-confirmed action may set it.
 	ForceDeletes bool
-	OnProgress   func(Progress)
+	// Only narrows a run in folder (units) mode to the top-level folders that
+	// contain local changes (D-041): folder names, "" for the files directly
+	// in the pair root. Empty means a full cycle: every unit. The units engine
+	// honours it only when ForceDeletes is false; whole mode and the rclone
+	// runner ignore it. It cannot express a resync or a link.
+	Only       []string
+	OnProgress func(Progress)
 }
 
 // Result is the typed result of a run that started.

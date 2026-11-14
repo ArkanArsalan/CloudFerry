@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -503,7 +504,13 @@ func (s *Syncer) Run(ctx context.Context) error {
 				}
 			}
 		case <-timerC:
-			s.startSync(ctx, false)
+			// Only the debounce timer of a pending pair is "caused by local
+			// changes"; the poll, a backoff retry and every other start is a
+			// full cycle (D-041).
+			s.mu.Lock()
+			targeted := s.st.State == StatePending
+			s.mu.Unlock()
+			s.startSyncMode(ctx, false, targeted)
 		case r := <-s.done:
 			s.running = false
 			s.endActive()
@@ -584,6 +591,68 @@ func (s *Syncer) onChange() {
 // Only a run started from the SyncNow path (userStarted) can carry a pending
 // confirmation into ForceDeletes; the confirmation is cleared by any start.
 func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
+	s.startSyncMode(ctx, userStarted, false)
+}
+
+// snapshotter is the optional part of a Journal that lets a targeted run
+// find out which paths changed. Without it every run is a full cycle.
+type snapshotter interface {
+	Snapshot() (uint64, []journal.Entry)
+}
+
+// onlyFor returns Request.Only for a run that covers the journal up to mark:
+// the top-level folders ("" = root) named by ALL pending entries with
+// Seq <= mark, sorted. nil means a full cycle: no entries to go by, an
+// overflow entry, an entry without a path, or a journal that cannot be read.
+// Acking up to mark after the run is correct because every entry up to the
+// mark belongs to a unit in this set; the units engine runs a unit that is on
+// and linked, and one that is off or unknown is not synced by design.
+func onlyFor(j Journal, mark uint64) []string {
+	sn, ok := j.(snapshotter)
+	if !ok {
+		return nil
+	}
+	_, pending := sn.Snapshot()
+	set := map[string]bool{}
+	for _, e := range pending {
+		if e.Seq > mark {
+			continue
+		}
+		if e.Op == journal.OpOverflow || e.Path == "" {
+			return nil
+		}
+		for _, p := range []string{e.Path, e.OldPath} {
+			if p == "" {
+				continue
+			}
+			top, _, nested := strings.Cut(p, "/")
+			if nested {
+				set[top] = true
+				continue
+			}
+			// Directly in the root: a root file, or a top-level folder
+			// itself (created, removed, renamed; the type of a removed
+			// entry is unknown), which is its own unit as well.
+			set[""] = true
+			if e.IsDir || e.Op == journal.OpRemove || e.Op == journal.OpRename {
+				set[top] = true
+			}
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// startSyncMode is startSync; targeted asks for a run limited to the units
+// that contain changed paths. A user-started run is never targeted.
+func (s *Syncer) startSyncMode(ctx context.Context, userStarted, targeted bool) {
 	s.mu.Lock()
 	if s.paused || s.hold {
 		s.mu.Unlock()
@@ -593,11 +662,15 @@ func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
 	s.mu.Unlock()
 	m := s.j.Mark()
 	req := s.cfg.Request
+	req.Only = nil // only a targeted start below may set it
 	req.OnProgress = s.throttledProgress(req.OnProgress)
 	s.mu.Lock()
 	req.ForceDeletes = userStarted && s.confirm && s.st.State == StateBlocked && s.guardTripped
 	s.confirm = false
 	s.mu.Unlock()
+	if targeted && !userStarted && !req.ForceDeletes {
+		req.Only = onlyFor(s.j, m)
+	}
 
 	s.running = true
 	s.dirty, s.followUp = false, false
