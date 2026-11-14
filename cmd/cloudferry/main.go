@@ -30,8 +30,8 @@ Commands:
   log [--pair p] [--kind k] [-n 50] [text]
                                    show what was synced, deleted, in conflict or failed
   watch                            print live events (for testing)
-  folders <pair> | enable | on | off
-                                   choose which top-level folders of a pair sync
+  folders <pair> | enable | on | off | home
+                                   choose which folders sync (home: ~/Documents etc.)
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   integration install|uninstall|status

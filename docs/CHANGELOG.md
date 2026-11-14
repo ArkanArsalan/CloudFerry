@@ -68,3 +68,4 @@ One line per completed task, newest last.
 - 2026-11-15 V1-2d: home folders get instant sync (watcher per home folder), file status/emblems, conflicts, look-alike scan, trash restore back into the home folder.
 - 2026-11-15 V1-3 (prep): spec 1.0.0 with SPDX license, THIRD-PARTY-LICENSES, .copr/Makefile + make srpm, README/INSTALL/RELEASE docs, release notes. Publishing waits for Arkan.
 - 2026-11-15 M-1.0 fixes (QA APPROVE with conditions): delete floor no longer lets a small folder be emptied without asking (D-047); Nautilus menu inside home folders; a new cloud folder named like a home folder is not switched on automatically.
+- 2026-11-15 M-1.0: milestone report, graphify; waiting for Arkan's tests and publishing.

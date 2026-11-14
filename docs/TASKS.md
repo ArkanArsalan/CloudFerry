@@ -7,7 +7,7 @@
 - **Waiting for Arkan:**
   1. Real-iCloud and on-screen tests: the app (`docs/reports/M-C.md`), folder toggles (`M-FT.md`), Nautilus (`docs/TESTING-v0.4.md`), keyring.
   2. The four questions at the end of `docs/reports/M-R2.md`: new folders in folder mode, small-folder delete guard, fast single-file upload, license + COPR name.
-- **Next task:** V1-2c + V1-2d in parallel (V1-2a, V1-2b done). V1-1 (fixes from Arkan's tests) when results arrive. Then V1-3.
+- **Status 2026-11-15:** V1-2a–d and the V1-3 preparation are done, QA APPROVE (`docs/reports/M-1.0.md`). **WAITING for Arkan:** the real-iCloud and on-screen tests in M-1.0.md (they become V1-1), then publishing (COPR account name, tag, GitHub release). V1-1 (fixes from Arkan's tests) when results arrive. Then V1-3.
 - **v2.0 (later):** download on click (D-046).
 
 ## How this file works
@@ -147,7 +147,7 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 | V1-2d | **Home folders everywhere:** watcher (instant sync), per-file status/Nautilus emblems, conflict scanner, look-alike scan, trash restore back to the home folder | 2, 9, 20, 25, 39 | done |
 | V1-2c | **App:** setup default `Fedora Link`, Home folders screen (switch on/off with preview) | 30, 39 | done |
 | V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
-| M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | todo |
+| M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
 ## After v1.0 (not planned)
 
