@@ -65,7 +65,11 @@ type Request struct {
 	// ForceDeletes lets one run past the delete guard (invariant I4). Only an
 	// explicit, user-confirmed action may set it.
 	ForceDeletes bool
-	OnProgress   func(Progress)
+	// UserStarted marks a run the user asked for ("Sync now"). In folder mode
+	// only such a run retries a unit the guard or an access check stopped;
+	// automatic runs skip it. It is NOT a resync and changes nothing else.
+	UserStarted bool
+	OnProgress  func(Progress)
 }
 
 // Result is the typed result of a run that started.
@@ -78,11 +82,22 @@ type Result struct {
 	Skipped                  []string
 	WouldDelete              []string // DeleteGuard only: files the run would have deleted (best effort, max 50)
 	Errors                   []string
-	LocalRenamed             []string   // "old -> new" local files renamed by ApplyLink, in order
-	LinkStateKept            string     // ApplyLink failure only: dir the incomplete state files were moved to
-	TrashDir                 string     // the run's trash dir (removed again if it stayed empty)
-	Transfers                []Transfer // per-file changes, best effort, at most MaxTransfers
-	Duration                 time.Duration
+	// Blocked is set with Outcome PartlyBlocked: the units that need the user
+	// (the others finished OK).
+	Blocked       []BlockedUnit
+	LocalRenamed  []string   // "old -> new" local files renamed by ApplyLink, in order
+	LinkStateKept string     // ApplyLink failure only: dir the incomplete state files were moved to
+	TrashDir      string     // the run's trash dir (removed again if it stayed empty)
+	Transfers     []Transfer // per-file changes, best effort, at most MaxTransfers
+	Duration      time.Duration
+}
+
+// BlockedUnit is a folder unit stopped by the delete guard or a failed access
+// check. Folder is "" for the top folder's own files.
+type BlockedUnit struct {
+	Folder  string
+	Outcome Outcome // DeleteGuard or AccessCheckFailed
+	Reason  string
 }
 
 // MaxTransfers caps Result.Transfers per run.
@@ -146,10 +161,14 @@ const (
 	NeedsRepair
 	NeedsRelink
 	Fatal
+	// PartlyBlocked is a folder-mode result: some units finished OK and the
+	// rest (Result.Blocked) are stopped by the delete guard or a missing
+	// folder. Nothing else went wrong.
+	PartlyBlocked
 )
 
 var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
-	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal"}
+	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "PartlyBlocked"}
 
 func (o Outcome) String() string {
 	if o >= 0 && int(o) < len(outcomeNames) {

@@ -183,7 +183,7 @@ func (b *daemonBackend) ConfirmDeletes(name string) error {
 	if st.Paused {
 		return fmt.Errorf("%w: pair %q is paused; resume it first", api.ErrConflict, name)
 	}
-	if st.State != syncer.StateBlocked || st.Outcome != engine.DeleteGuard.String() {
+	if !st.GuardStopped() {
 		return fmt.Errorf("%w: pair %q is not blocked by the delete guard, so there is nothing to confirm. "+
 			"It is only allowed after a sync was stopped for deleting too many files", api.ErrConflict, name)
 	}

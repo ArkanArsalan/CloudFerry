@@ -37,6 +37,7 @@ const STATE_TEXT: Record<string, string> = {
   offline: "Offline",
   "auth-required": "Sign-in needed",
   blocked: "Stopped to protect your files",
+  attention: "A folder needs you",
   error: "Something went wrong",
   paused: "Paused",
 };
@@ -45,7 +46,7 @@ export function stateText(state: string): string {
   return STATE_TEXT[state] ?? state;
 }
 
-export const ATTENTION = new Set(["auth-required", "blocked", "error", "unlinked"]);
+export const ATTENTION = new Set(["auth-required", "blocked", "attention", "error", "unlinked"]);
 
 export type Overall = "down" | "attention" | "syncing" | "offline" | "paused" | "ok";
 
@@ -70,7 +71,7 @@ export const OVERALL_TEXT: Record<Overall, string> = {
 /** The reason in plain English, with the extra detail the daemon gives. */
 export function pairDetail(p: Pair): string {
   if (p.state === "auth-required" && p.auth_help) return p.auth_help;
-  if (p.state === "blocked" && (p.would_delete?.length ?? 0) > 0) {
+  if ((p.state === "blocked" || p.state === "attention") && (p.would_delete?.length ?? 0) > 0) {
     const n = p.would_delete!.length;
     return `${p.reason || "Too many deletions"} (${n} file${n === 1 ? "" : "s"} would be deleted). Nothing was deleted.`;
   }

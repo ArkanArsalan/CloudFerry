@@ -233,6 +233,7 @@ func TestForceOnlyForGuardBlockedUnits(t *testing.T) {
 	e.units(t, "", on("A", "DeleteGuard"))
 	f.reqs = nil
 	e.req.ForceDeletes = false
+	e.req.UserStarted = true // an automatic run would skip A; this one retries it, guarded
 	New(f).Sync(context.Background(), e.req)
 	for _, r := range f.reqs {
 		if r.ForceDeletes {
@@ -262,7 +263,7 @@ func TestMissingFolderFailsOthersRun(t *testing.T) {
 	if err != nil || len(f.reqs) != 3 { // root, B, C; A never reaches the engine
 		t.Fatalf("err %v ran %d", err, len(f.reqs))
 	}
-	if res.Outcome != engine.AccessCheckFailed ||
+	if res.Outcome != engine.PartlyBlocked || len(res.Blocked) != 2 ||
 		!strings.Contains(res.Message, "folder A is missing on this computer; switch it off or restore it") ||
 		!strings.Contains(res.Message, "folder C is missing on this computer or in the cloud") {
 		t.Fatalf("%v %q", res.Outcome, res.Message)
@@ -325,5 +326,85 @@ func TestRepairAndLinkInUnitsMode(t *testing.T) {
 	fi, _ := os.Stat(filepath.Join(e.work, "units", "state.json"))
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", fi.Mode())
+	}
+}
+
+// guardAnswer: everything is fine except A, which the guard stops (unless forced).
+func guardAnswer(r engine.Request) (engine.Result, error) {
+	if strings.HasSuffix(r.Local, "A") && !r.ForceDeletes {
+		return engine.Result{Outcome: engine.DeleteGuard, Message: "too many deletes", WouldDelete: []string{"x.txt"}}, nil
+	}
+	return engine.Result{Copied: 1}, nil
+}
+
+func ran(f *fake) map[string]engine.Request {
+	m := map[string]engine.Request{}
+	for _, r := range f.reqs {
+		m[filepath.Base(r.Local)] = r
+	}
+	return m
+}
+
+func TestPartlyBlockedOthersKeepSyncing(t *testing.T) {
+	e := newEnv(t, "A", "B")
+	e.units(t, "", on("A", ""), on("B", ""))
+	f := &fake{answer: guardAnswer}
+	res, _ := New(f).Sync(context.Background(), e.req)
+	if res.Outcome != engine.PartlyBlocked || len(res.Blocked) != 1 || res.Blocked[0].Folder != "A" ||
+		res.Blocked[0].Outcome != engine.DeleteGuard || !strings.Contains(res.Message, "folder A needs you: too many deletes") ||
+		res.Copied != 2 || len(res.WouldDelete) != 1 {
+		t.Fatalf("%+v", res)
+	}
+	// Whole pair with nothing OK stays a plain guard stop.
+	e.units(t, "DeleteGuard")
+	f2 := &fake{answer: func(engine.Request) (engine.Result, error) {
+		return engine.Result{Outcome: engine.DeleteGuard}, nil
+	}}
+	if res, _ := New(f2).Sync(context.Background(), e.req); res.Outcome != engine.DeleteGuard {
+		t.Fatalf("root alone: %v", res.Outcome)
+	}
+}
+
+func TestAutomaticRunSkipsBlockedUnit(t *testing.T) {
+	e := newEnv(t, "A", "B")
+	e.units(t, "", on("A", ""), on("B", ""))
+	f := &fake{answer: guardAnswer}
+	New(f).Sync(context.Background(), e.req) // trips A
+	f.reqs = nil
+	res, _ := New(f).Sync(context.Background(), e.req) // automatic
+	if _, hit := ran(f)["A"]; hit || len(f.reqs) != 2 {
+		t.Fatalf("blocked unit was run again: %d runs", len(f.reqs))
+	}
+	if res.Outcome != engine.PartlyBlocked || !strings.Contains(res.Message, "too many deletes") {
+		t.Fatalf("%v %q", res.Outcome, res.Message)
+	}
+	// Sync now retries it, guarded and not forced.
+	f.reqs = nil
+	e.req.UserStarted = true
+	New(f).Sync(context.Background(), e.req)
+	if a, hit := ran(f)["A"]; !hit || a.ForceDeletes {
+		t.Fatalf("user run: ran %v force %v", hit, a.ForceDeletes)
+	}
+}
+
+func TestConfirmForcesOnlyTheBlockedUnit(t *testing.T) {
+	e := newEnv(t, "A", "B")
+	e.units(t, "", on("A", "DeleteGuard"), on("B", ""))
+	f := &fake{answer: guardAnswer}
+	e.req.UserStarted, e.req.ForceDeletes = true, true
+	res, _ := New(f).Sync(context.Background(), e.req)
+	r := ran(f)
+	if !r["A"].ForceDeletes || r["B"].ForceDeletes || r["l"].ForceDeletes {
+		t.Fatalf("force: A %v B %v root %v", r["A"].ForceDeletes, r["B"].ForceDeletes, r["l"].ForceDeletes)
+	}
+	if res.Outcome != engine.OK {
+		t.Fatalf("%v", res.Outcome)
+	}
+	// Cleared: the next automatic run runs A normally.
+	f.reqs = nil
+	e.req.UserStarted, e.req.ForceDeletes = false, false
+	New(f).Sync(context.Background(), e.req)
+	if _, hit := ran(f)["A"]; !hit {
+		t.Fatal("A should run again after an OK")
 	}
 }

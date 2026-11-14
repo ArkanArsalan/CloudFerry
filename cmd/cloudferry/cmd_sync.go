@@ -188,6 +188,7 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 
 	req := a.request(p, local, pp)
 	req.ForceDeletes = confirm // one user-confirmed run (I4); never set otherwise
+	req.UserStarted = true     // a run typed by the user retries stopped folders (guarded)
 	m := j.Mark()              // only entries written before the run may be acknowledged
 	fmt.Fprintf(stdout, "Syncing %q (%s <-> %s) ...\n", p.Name, local, dest(p))
 	res, err := a.eng().Sync(ctx, req)
@@ -250,7 +251,11 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 	}
 	st.Outcome, st.Reason = res.Outcome.String(), res.Message
 	st.WouldDelete = nil
-	if res.Outcome == engine.DeleteGuard {
+	st.Blocked = nil
+	if res.Outcome == engine.PartlyBlocked {
+		st.Blocked = append([]engine.BlockedUnit(nil), res.Blocked...)
+	}
+	if res.Outcome == engine.DeleteGuard || res.Outcome == engine.PartlyBlocked {
 		st.WouldDelete = append([]string(nil), res.WouldDelete...)
 	}
 	switch res.Outcome {
@@ -265,6 +270,8 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 		st.State = syncer.StateBackoff
 	case engine.Offline:
 		st.State = syncer.StateOffline
+	case engine.PartlyBlocked:
+		st.State = syncer.StateAttention
 	case engine.AuthRequired:
 		st.State = syncer.StateAuthRequired
 	default:

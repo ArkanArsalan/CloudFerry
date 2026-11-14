@@ -21,9 +21,9 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
   "provider": "icloud",
   "linked": true,
   "paused": false,
-  "state": "idle",          // unlinked | idle | pending | syncing | backoff | offline | auth-required | blocked | error | paused
+  "state": "idle",          // unlinked | idle | pending | syncing | backoff | offline | auth-required | blocked | attention | error | paused
   "reason": "",             // plain English, empty when nothing to say
-  "outcome": "OK",          // last engine outcome
+  "outcome": "OK",          // last engine outcome; "PartlyBlocked" goes with state "attention"
   "last_sync": "2026-11-14T10:00:00Z",   // last successful sync, null if never
   "last_attempt": "2026-11-14T10:00:00Z",
   "next_retry": null,
@@ -62,6 +62,8 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 { "id": 17, "time": "…", "pair": "test", "kind": "transfer" | "conflict" | "error" | "sync", "op": "upload", "path": "notes.txt", "message": "" }
 ```
 
+State `attention` (folder mode only): the pair is idle, but one or more folders are stopped by the delete guard or are missing, and `reason` reads "folder X needs you: ...". The other folders keep syncing on changes and on the poll; automatic runs skip the stopped folders (they would only trip again). Only a user run (sync now, confirm-deletes) retries them. Switching the folder off, or restoring it and pressing sync now, clears it. `would_delete` lists the files the guard stopped.
+
 ## Endpoints
 
 | Method and path | Purpose | Body / query | Response |
@@ -69,11 +71,11 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 | `GET /v1/health` | is the daemon up | | `{"version": "…", "pid": 123}` |
 | `GET /v1/status` | everything at once | | `{"daemon": {"version", "pid", "started"}, "pairs": [Pair], "setup_needed": bool}`; `setup_needed` is `true` (and `pairs` is `[]`) while no folder is configured: the daemon then runs and waits, and the app starts its first-run flow |
 | `GET /v1/pairs/{name}` | one pair | | `Pair` |
-| `POST /v1/pairs/{name}/sync` | sync now (user action) | | `202 {}` |
+| `POST /v1/pairs/{name}/sync` | sync now (user action); in folder mode it also retries folders that wait for you (guarded, not forced) | | `202 {}` |
 | `POST /v1/sync` | sync now, all pairs | | `202 {}` |
 | `POST /v1/pairs/{name}/pause` | pause; a running sync finishes; changes keep being recorded; survives restart | | `200 Pair` |
 | `POST /v1/pairs/{name}/resume` | resume; triggers a sync | | `200 Pair` |
-| `POST /v1/pairs/{name}/confirm-deletes` | allow ONE forced sync after a delete-guard stop (I4); `409 conflict` unless blocked by the guard | | `202 {}` |
+| `POST /v1/pairs/{name}/confirm-deletes` | allow ONE forced sync after a delete-guard stop (I4); `409 conflict` unless blocked by the guard, or in state `attention` with a folder the guard stopped (the force then reaches only the folders the guard stopped) | | `202 {}` |
 | `POST /v1/pairs` | add a folder (provider icloud, CloudFerry's own rclone config, D-039). The new config text is validated by the same parser as the CLI and the runtime safety check on the resolved folder, then written atomically (temp + rename, 0600) and the pair starts **unlinked** without a restart. The folder is created (0755) if it does not exist but its parent must. `400` for any validation problem (nothing is written or created); `409` if a pair with that name exists, if the name was used before and still has sync state, if the config uses advanced mode (own rclone remotes: edit the file by hand) or the config file has problems | `{"name","local","remote_path"}` (all required) | `201 Pair` |
 | `POST /v1/pairs/{name}/login/start` | sign in to iCloud for an own-config pair. The password is obscured with `rclone obscure -` (stdin) and written only, obscured, into CloudFerry's own rclone config; it never appears in argv or the environment, in logs, or in an answer, and is not kept after the call. It travels only over the 0600 socket. `400` if rclone or the cloud refuses (wrong password); `409` for an advanced-mode pair. On `done` the sign-in time is recorded and a linked pair is asked to sync | `{"apple_id","password"}` | `LoginStep` |
 | `POST /v1/pairs/{name}/login/continue` | answer the question of the previous step (the 2FA code) | `{"state","answer"}` | `LoginStep` |

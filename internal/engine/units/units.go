@@ -147,13 +147,25 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		last, hadLast := u.lastOutcome()
 		// I4: the force flag goes only to a unit the guard blocked last time.
 		ur.ForceDeletes = req.ForceDeletes && hadLast && last == engine.DeleteGuard
+		// A unit the guard or an access check stopped is skipped by automatic
+		// runs: it would only trip again. A user-started run retries it,
+		// still guarded unless the force rule above applies. Nothing about
+		// the unit changes while it is skipped.
+		if hadLast && isBlockedOutcome(last) && !req.UserStarted && !req.ForceDeletes {
+			why := u.LastMessage
+			if why == "" {
+				why = "stopped earlier; press Sync now to try again"
+			}
+			m.add(u.Folder, label, engine.Result{Outcome: last, Message: why})
+			return false, nil
+		}
 		var res engine.Result
 		if u.Folder != "" {
 			if fi, serr := os.Stat(ur.Local); serr != nil || !fi.IsDir() {
 				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1,
 					Message: fmt.Sprintf("folder %s is missing on this computer; switch it off or restore it", u.Folder)}
 				m.add(u.Folder, label, res)
-				u.LastOutcome = res.Outcome.String()
+				u.LastOutcome, u.LastMessage = res.Outcome.String(), res.Message
 				return false, store.Save(st)
 			}
 		}
@@ -171,7 +183,10 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			res.Message = fmt.Sprintf("folder %s is missing on this computer or in the cloud (its marker file was not found); switch it off or restore it", u.Folder)
 		}
 		m.add(u.Folder, label, res)
-		u.LastOutcome = res.Outcome.String()
+		u.LastOutcome, u.LastMessage = res.Outcome.String(), ""
+		if isBlockedOutcome(res.Outcome) {
+			u.LastMessage = res.Message
+		}
 		if serr := store.Save(st); serr != nil {
 			return true, serr
 		}
@@ -263,6 +278,11 @@ func adoptTrash(pairTrash, stage, folder string, res *engine.Result) error {
 	return nil
 }
 
+// isBlockedOutcome: the unit needs the user, and nothing else is wrong with it.
+func isBlockedOutcome(o engine.Outcome) bool {
+	return o == engine.DeleteGuard || o == engine.AccessCheckFailed
+}
+
 // merger collects unit results into one engine.Result.
 type merger struct {
 	res     engine.Result
@@ -270,6 +290,10 @@ type merger struct {
 	have    bool
 	failed  []string
 	stopped bool
+	okRuns  int                  // units that finished OK
+	other   bool                 // a unit failed in a way that is not "blocked"
+	blocked []engine.BlockedUnit // units the guard or an access check stopped (run or skipped)
+	needs   []string             // "folder X needs you: why", same order
 }
 
 // severity orders the outcomes by how much the user is needed (D-040).
@@ -346,6 +370,15 @@ func (m *merger) add(folder, label string, r engine.Result) {
 		m.have = true
 		return
 	}
+	switch {
+	case r.Outcome == engine.OK:
+		m.okRuns++
+	case isBlockedOutcome(r.Outcome):
+		m.blocked = append(m.blocked, engine.BlockedUnit{Folder: folder, Outcome: r.Outcome, Reason: r.Message})
+		m.needs = append(m.needs, label+" needs you: "+r.Message)
+	default:
+		m.other = true
+	}
 	if r.Outcome != engine.OK {
 		why := r.Message
 		if why == "" {
@@ -368,6 +401,13 @@ func (m *merger) result() engine.Result {
 	t.Outcome = m.worst
 	if len(m.failed) > 0 {
 		t.Message = strings.Join(m.failed, "; ")
+	}
+	// Some units finished OK and the rest only wait for the user: the pair as
+	// a whole is not blocked. If no unit ran OK there is nothing to keep
+	// syncing, and the plain worst outcome (a blocked pair) stays.
+	if !m.other && len(m.blocked) > 0 && m.okRuns > 0 {
+		t.Outcome, t.Blocked = engine.PartlyBlocked, m.blocked
+		t.Message = strings.Join(m.needs, "; ")
 	}
 	return t
 }

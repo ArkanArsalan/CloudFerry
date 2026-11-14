@@ -32,6 +32,7 @@ type Unit struct {
 	On          bool   `json:"on"`
 	Linked      bool   `json:"linked"`
 	LastOutcome string `json:"last_outcome,omitempty"` // engine.Outcome name of the last run
+	LastMessage string `json:"last_message,omitempty"` // why, kept for a blocked unit so a skipped run can show it
 }
 
 // State is the contents of <WorkDir>/units/state.json.
@@ -176,7 +177,7 @@ func FolderID(name string) string {
 
 // parseOutcome is the inverse of engine.Outcome.String; ok is false for "".
 func parseOutcome(s string) (engine.Outcome, bool) {
-	for o := engine.OK; o <= engine.Fatal; o++ {
+	for o := engine.OK; o <= engine.PartlyBlocked; o++ {
 		if o.String() == s {
 			return o, true
 		}
