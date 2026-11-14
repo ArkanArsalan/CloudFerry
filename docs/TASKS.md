@@ -106,7 +106,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | v0.4 / later | Per-file `error` state parses `<path>: ` from rclone messages: check against a real bisync error log; better to keep the JSON log `object` field in engine.Result. |
 | M-0.4 QA | later | Optional app `--view conflicts` flag for the Nautilus item (needs Wails second-instance hand-off). (Cache cap, try/except fixed in CO-1; Wrap seeding is correct as is.) |
-| T-0.2.8 | later | (1) Killed daemon orphans its rclone child → 30 s LockHeld wait after restart: set Pdeathsig on the child (Linux) or wait for the old run. (2) NFC/NFD same-name files side by side locally: one never syncs and sides never converge; detect and warn (or rename to a free name) — important with Apple clients. |
+| T-0.2.8 | — | Resolved in FX-1. Left: a look-alike name clash that exists before the daemon starts is found only when that folder next changes. |
 
 ## v0.2 Foundation
 

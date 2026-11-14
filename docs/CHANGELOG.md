@@ -47,3 +47,4 @@ One line per completed task, newest last.
 - 2026-11-14 T-0.2.8: fault-injection e2e tests (8), no data-loss bug found.
 - 2026-11-14 FT-2: one blocked folder no longer blocks the pair (attention state).
 - 2026-11-14 APP-1: Confirm deletes panel in the desktop app.
+- 2026-11-14 FX-1: rclone stops with the daemon (Pdeathsig); NFC/NFD look-alike name warning.
