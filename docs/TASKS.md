@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: fast path A–C complete (`docs/reports/M-C.md`, 2026-11-14): the desktop app runs. Bezon's app test on real iCloud is still open. Meanwhile (Bezon: "continue please") the Planner started folder toggles (FR-39): spike T-0.2.10 first.**
+**Current gate: folder toggles milestone complete (`docs/reports/M-FT.md`, 2026-11-14), after fast path A–C (`docs/reports/M-C.md`). WAITING for Bezon: app test on real iCloud, the two FR-39 questions, and the next priority.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -103,6 +103,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
 | T-0.2.11 | later | One guard-blocked folder unit makes the whole pair blocked until confirmed or that folder is switched off (switch-off now unblocks without force). |
 | T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode: the app must confirm before enabling; consider a y/N in the CLI. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
+| M-FT QA | later | (1) The whole-pair sync run by `folders enable` bypasses the syncer: no journal ack, history or status for it (files are safe on disk). (2) Switch-off with remove_local does not sync first: unsynced local edits go to the trash; the app text should say so. (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). |
 
 ## v0.2 Foundation
 
