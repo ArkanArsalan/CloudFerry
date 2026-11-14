@@ -117,9 +117,13 @@ func (w *Watcher) setErr(err error) {
 }
 
 // ignored reports whether any element of rel matches any ignore pattern.
-func (w *Watcher) ignored(rel string) bool {
+func (w *Watcher) ignored(rel string) bool { return Ignored(w.ignore, rel) }
+
+// Ignored is the watcher's ignore rule for other walkers of the same folder:
+// rel (slash-separated) is ignored if any element matches any pattern.
+func Ignored(patterns []string, rel string) bool {
 	for _, el := range strings.Split(rel, "/") {
-		for _, p := range w.ignore {
+		for _, p := range patterns {
 			if ok, _ := path.Match(p, el); ok {
 				return true
 			}
@@ -254,6 +258,14 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 		w.emit(ctx, OpWrite, rel, false)
 	}
 	return nil
+}
+
+// SameDevice reports whether fi is on the same file system as root (true when
+// that cannot be told), the rule the watcher uses to not cross mounts.
+func SameDevice(root, fi os.FileInfo) bool {
+	r, ok1 := deviceOf(root)
+	d, ok2 := deviceOf(fi)
+	return !ok1 || !ok2 || r == d
 }
 
 func (w *Watcher) sameDevice(fi os.FileInfo) bool {

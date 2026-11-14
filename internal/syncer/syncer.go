@@ -755,6 +755,9 @@ func (s *Syncer) startSyncMode(ctx context.Context, userStarted, targeted bool) 
 				}
 				res, err = engine.Result{}, fmt.Errorf("internal error in the sync engine: %v", v)
 			}
+			// Never blocks: done has room for one result and only one run is
+			// in flight (s.running gates every start), so this goroutine ends
+			// even if the Run loop crashed and nobody reads done any more.
 			s.done <- syncResult{mark: m, res: res, err: err}
 		}()
 		res, err = s.eng.Sync(ctx, req)

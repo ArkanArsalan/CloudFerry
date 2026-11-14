@@ -106,8 +106,8 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | — | Resolved in FS-2 (JSON `object` field). |
 | M-0.4 QA | — | Resolved (CO-1, APP-2). |
-| T-0.2.8 | — | Resolved in FX-1. Left: a look-alike name clash that exists before the daemon starts is found only when that folder next changes. |
-| M-R2 QA | later | (1) ErrorPaths: skip an object of "." (parse.go ~222). (2) Syncer: the engine goroutine's `done` send can leak after a state-machine crash (buffer it or select on ctx). (3) disable.go ~138: report the `moveWholeAside` error. |
+| T-0.2.8 | — | Resolved in FX-1 and CO-2 (start-up scan). |
+| M-R2 QA | — | Resolved in CO-2. |
 
 ## v0.2 Foundation
 

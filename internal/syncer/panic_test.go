@@ -2,12 +2,15 @@ package syncer
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/journal"
+	"github.com/bezon/cloudferry/internal/watcher"
 )
 
 // panicEngine panics on its first panicN calls, then returns OK.
@@ -88,4 +91,21 @@ func TestPanicInOnePairLeavesOthers(t *testing.T) {
 			t.Fatalf("healthy pair in state %s", st)
 		}
 	}
+}
+
+// The engine goroutine never blocks handing back its result, so it cannot leak
+// when the Run loop crashed and nobody reads done: the result waits in the
+// buffer. (Run is not started here, so nobody reads done.)
+func TestEngineResultDoesNotBlockWithoutReader(t *testing.T) {
+	j, err := journal.Open(filepath.Join(t.TempDir(), "j.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	s, err := New(baseCfg(), &fakeEngine{}, j, make(chan watcher.Event))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.startSync(context.Background(), true)
+	waitFor(t, "result buffered", 2*time.Second, func() bool { return len(s.done) == 1 })
 }

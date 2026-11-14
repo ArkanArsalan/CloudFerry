@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"sync"
+	"time"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -25,6 +28,10 @@ func findNameClashes(dir string) [][]string {
 	if err != nil {
 		return nil
 	}
+	return clashGroups(ents)
+}
+
+func clashGroups(ents []os.DirEntry) [][]string {
 	by := map[string][]string{}
 	for _, e := range ents {
 		k := norm.NFC.String(e.Name())
@@ -88,7 +95,12 @@ func (n *nameClashes) Check(rel string) {
 	if !had && !nonASCII(path.Base(rel)) {
 		return
 	}
-	groups := findNameClashes(filepath.Join(n.root, filepath.FromSlash(dir)))
+	n.apply(dir, findNameClashes(filepath.Join(n.root, filepath.FromSlash(dir))))
+}
+
+// apply records the clash groups found in the relative folder dir and reports
+// the new ones.
+func (n *nameClashes) apply(dir string, groups [][]string) {
 	var paths []string
 	var fresh []string
 	n.mu.Lock()
@@ -114,6 +126,45 @@ func (n *nameClashes) Check(rel string) {
 	}
 	if changed && n.onSet != nil {
 		n.onSet(n.Paths())
+	}
+}
+
+// Limits of the start-up scan: it is a courtesy for clashes that exist before
+// the daemon starts, never a reason to hold anything up.
+const (
+	scanMaxDirs = 20000
+	scanMaxTime = 30 * time.Second
+)
+
+// Scan walks the pair folder once, breadth first, and checks every folder for
+// clashes, stopping after maxDirs folders, maxTime or ctx. It follows the
+// watcher's rules: ignored names are skipped, symlinks are not followed and
+// folders on another file system are not entered. Call it in the background.
+func (n *nameClashes) Scan(ctx context.Context, ignore []string, maxDirs int, maxTime time.Duration) {
+	rootFi, err := os.Lstat(n.root)
+	if err != nil {
+		return
+	}
+	deadline := time.Now().Add(maxTime)
+	queue := []string{"."}
+	for seen := 0; len(queue) > 0 && seen < maxDirs && ctx.Err() == nil && time.Now().Before(deadline); seen++ {
+		dir := queue[0]
+		queue = queue[1:]
+		ents, err := os.ReadDir(filepath.Join(n.root, filepath.FromSlash(dir)))
+		if err != nil {
+			continue
+		}
+		n.apply(dir, clashGroups(ents))
+		for _, e := range ents {
+			child := path.Join(dir, e.Name())
+			if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() || watcher.Ignored(ignore, child) {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && !watcher.SameDevice(rootFi, fi) {
+				continue
+			}
+			queue = append(queue, child)
+		}
 	}
 }
 

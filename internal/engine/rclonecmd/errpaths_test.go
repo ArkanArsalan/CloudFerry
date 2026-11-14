@@ -18,6 +18,7 @@ func TestErrorPathsFromObject(t *testing.T) {
 		`{"level":"error","msg":"again","object":"sub/a.txt","objectType":"*local.Object"}`,                                                // duplicate
 		`{"level":"error","msg":"not deleting files","object":"Local file system at /r","objectType":"*local.Fs"}`,                         // not a file
 		`{"level":"error","msg":"x","object":"../up.txt","objectType":"*local.Object"}`,                                                    // escapes
+		`{"level":"error","msg":"x","object":".","objectType":"*local.Object"}`,                                                            // the root, not a file
 		`{"level":"error","msg":"x","object":"/abs.txt","objectType":"*local.Object"}`,                                                     // absolute
 		`{"level":"info","msg":"Copied (new)","object":"fine.txt"}`,                                                                        // not an error
 		`Failed to copy: plain text line without object`,

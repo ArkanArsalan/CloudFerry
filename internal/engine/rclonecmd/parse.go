@@ -219,7 +219,7 @@ func (st *logState) noteErrPath(object, objType string) {
 		return
 	}
 	p := path.Clean(object)
-	if p != object || !filepath.IsLocal(p) || st.seenErrPath[p] || len(st.errPaths) >= engine.MaxErrorPaths {
+	if p == "." || p != object || !filepath.IsLocal(p) || st.seenErrPath[p] || len(st.errPaths) >= engine.MaxErrorPaths {
 		return
 	}
 	st.seenErrPath[p] = true

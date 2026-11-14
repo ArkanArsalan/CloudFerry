@@ -122,6 +122,7 @@ type pairDaemon struct {
 
 	trashRoot string // the pair's local trash (API: list and restore)
 	ft        *filestatus.Tracker
+	clashes   *nameClashes // start-up scan for NFC/NFD name clashes
 }
 
 func (d *pairDaemon) close() {
@@ -223,6 +224,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		// The pair lock is held (above) while the syncer calls this.
 		cfg.Repair = func(context.Context) error { return a.eng().RepairListings(pp.WorkDir) }
 	}
+	pd.clashes = clashes
 	s, err := syncer.New(cfg, a.eng(), filestatus.Wrap(j, ft), clashes.tee(w.Events()))
 	if err != nil {
 		j.Close()
@@ -319,7 +321,15 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// runs calls it from an API handler; the server goroutine keeps wg above zero until then.
 	launch := func(d *pairDaemon) {
 		go be.seedConflicts(d)
-		wg.Add(2)
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			// Background and bounded: never delays the watcher or a sync.
+			_ = runRecovered(func() error {
+				d.clashes.Scan(ctx, d.pair.IgnorePatterns(), scanMaxDirs, scanMaxTime)
+				return nil
+			}, log, d.pair.Name, "name-clash scan")
+		}()
 		go func() {
 			defer wg.Done()
 			err := runRecovered(func() error { return d.w.Run(ctx) }, log, d.pair.Name, "watcher")

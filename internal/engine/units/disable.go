@@ -135,8 +135,11 @@ func (m *Manager) DisableFolders(ctx context.Context, pr engine.LinkRequest, inc
 	if err := os.Rename(filepath.Join(pr.WorkDir, "units"), dst); err != nil {
 		// Folder mode stays. Put the whole-pair listings aside again so that
 		// disabling can be tried again.
-		_, _ = moveWholeAside(pr.WorkDir, ts)
-		return out, fmt.Errorf("the whole-pair link worked but the folder-mode state could not be moved aside: %w. Folder mode was not changed; disabling again is safe", err)
+		msg := "Folder mode was not changed; disabling again is safe"
+		if _, aerr := moveWholeAside(pr.WorkDir, ts); aerr != nil {
+			msg = fmt.Sprintf("the whole-pair listings could not be put aside again either (%v). Folder mode was not changed; if disabling fails again, run a repair", aerr)
+		}
+		return out, fmt.Errorf("the whole-pair link worked but the folder-mode state could not be moved aside: %w. %s", err, msg)
 	}
 	out.Included = append(out.Included, include...)
 	sort.Strings(out.Included)
