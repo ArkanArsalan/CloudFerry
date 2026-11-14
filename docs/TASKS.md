@@ -106,6 +106,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | v0.4 / later | Per-file `error` state parses `<path>: ` from rclone messages: check against a real bisync error log; better to keep the JSON log `object` field in engine.Result. |
 | M-0.4 QA | later | Optional app `--view conflicts` flag for the Nautilus item (needs Wails second-instance hand-off). (Cache cap, try/except fixed in CO-1; Wrap seeding is correct as is.) |
+| T-0.2.8 | later | (1) Killed daemon orphans its rclone child → 30 s LockHeld wait after restart: set Pdeathsig on the child (Linux) or wait for the old run. (2) NFC/NFD same-name files side by side locally: one never syncs and sides never converge; detect and warn (or rename to a free name) — important with Apple clients. |
 
 ## v0.2 Foundation
 
@@ -118,7 +119,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.2.5 | Trash: index, `trash list/restore/empty`, retention purge | 9 | done in A2 |
 | T-0.2.6 | **Spike:** changed-paths sync without breaking bisync state. Output `docs/spikes/changed-paths.md` with a go/no-go | 13 | done (D-041) |
 | T-0.2.7 | Changed-paths sync per spike outcome (or re-scope with stakeholder) | 13 | done (re-scoped, D-041) |
-| T-0.2.8 | Fault-injection tests: kill mid-sync, torn journal, rclone failure matrix, case/unicode collisions | 3, 7, 11 | in-progress |
+| T-0.2.8 | Fault-injection tests: kill mid-sync, torn journal, rclone failure matrix, case/unicode collisions | 3, 7, 11 | done |
 | T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | done in A1 |
 | T-0.2.10 | **Spike:** folder toggles as per-folder sync units vs filter file, on real rclone with local dirs. Output `docs/spikes/folder-toggles.md` | 39 | done |
 | T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | done |
