@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: v0.1 complete (`docs/reports/M-0.1.md`). Bezon asked to continue without milestone stops until the desktop app runs (D-036). Following the fast path (D-037).**
+**Current gate: fast path A–C complete (`docs/reports/M-C.md`, 2026-11-14): the desktop app runs. WAITING for Bezon to try the app and the in-app setup on real iCloud, and to choose what comes next.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -17,7 +17,7 @@
 | C2 | Tray, status, activity feed, pause/resume, sync now | T-0.5.3, T-0.5.4, T-0.5.6 | done in C1 |
 | C3a | Conflict resolver (API + app), settings view (read-only + open config), open folder / open in iCloud | T-0.5.5, part of T-0.5.6 | done |
 | C3b | Onboarding in the app: Connect iCloud (form: Apple ID, password, 2FA through the API) and first link with preview through the API; re-login from the expiry notification. Webview cookie sign-in stays a later option (UNVERIFIED with rclone) | T-0.5.7, T-0.5.8, FR-40 | done |
-| M-C | Short QA pass over C; app runs | | in-progress |
+| M-C | Short QA pass over C; app runs | | done (APPROVE) |
 
 Deferred until the app runs: folder toggles (T-0.2.10–12, T-0.3.13, T-0.5.9), changed-paths (T-0.2.6–7), fault injection (T-0.2.8), multi-pair supervision polish (T-0.2.4), Nautilus (v0.4), packaging (v0.6).
 
