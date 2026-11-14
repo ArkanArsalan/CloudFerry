@@ -101,7 +101,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.1 review, #14, #16 | T-0.2.3 | Makefile `cross` target (darwin/windows vet); `*_linux.go` / build tags in `platform/linux`, untagged doc.go, `platform_linux.go` + `platform_other.go` in cmd. |
 | T-0.1.1 review, Later-5c | T-0.2.9 | Reconcile ARCHITECTURE §2 diagram (Syncer → Platform, History) with the §2 table and `syncer/doc.go`. |
 | T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
-| T-0.2.11 | later | One guard-blocked folder unit makes the whole pair blocked until confirmed or that folder is switched off (switch-off now unblocks without force). |
+| T-0.2.11 | — | Resolved in FT-2 (attention state). Left: pending count stays up for all folders while one is blocked; one confirm covers all guard-blocked folders. |
 | T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode (app and CLI now confirm, CO-1). Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
 | M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | v0.4 / later | Per-file `error` state parses `<path>: ` from rclone messages: check against a real bisync error log; better to keep the JSON log `object` field in engine.Result. |
