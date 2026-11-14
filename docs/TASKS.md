@@ -111,15 +111,15 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.2.1 | `Engine` interface, result types, fake engine, contract tests; rclone runner behind it | 17 | todo |
-| T-0.2.2 | `Provider` interface + registry; generic rclone provider; iCloud provider on top | 16 | todo |
-| T-0.2.3 | `Platform` interfaces; Linux implementation; stubs so darwin/windows build | 18 | todo |
+| T-0.2.1 | `Engine` interface, result types, fake engine, contract tests; rclone runner behind it | 17 | done in A1 |
+| T-0.2.2 | `Provider` interface + registry; generic rclone provider; iCloud provider on top | 16 | done in A1 |
+| T-0.2.3 | `Platform` interfaces; Linux implementation; stubs so darwin/windows build | 18 | done in A1 |
 | T-0.2.4 | Multi-pair: per-pair syncer supervision, overlap validation, per-pair state | 1 | todo |
-| T-0.2.5 | Trash: index, `trash list/restore/empty`, retention purge | 9 | todo |
-| T-0.2.6 | **Spike:** changed-paths sync without breaking bisync state. Output `docs/spikes/changed-paths.md` with a go/no-go | 13 | todo |
+| T-0.2.5 | Trash: index, `trash list/restore/empty`, retention purge | 9 | done in A2 |
+| T-0.2.6 | **Spike:** changed-paths sync without breaking bisync state. Output `docs/spikes/changed-paths.md` with a go/no-go | 13 | in-progress |
 | T-0.2.7 | Changed-paths sync per spike outcome (or re-scope with stakeholder) | 13 | todo |
 | T-0.2.8 | Fault-injection tests: kill mid-sync, torn journal, rclone failure matrix, case/unicode collisions | 3, 7, 11 | todo |
-| T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | todo |
+| T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | done in A1 |
 | T-0.2.10 | **Spike:** folder toggles as per-folder sync units vs filter file, on real rclone with local dirs. Output `docs/spikes/folder-toggles.md` | 39 | done |
 | T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | done |
 | T-0.2.12 | Toggle on/off flows (first link per folder, keep/remove local copy), new-folder rules, `cloudferry folders` CLI | 39 | done (with T-0.3.13) |
@@ -129,21 +129,21 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.3.1 | API contract: `docs/API.md`, request/response types, contract test harness | 19 | todo |
-| T-0.3.2 | IPC server on unix socket: status, pairs, sync now; single-instance guard | 19 | todo |
-| T-0.3.3 | Event stream | 19, 20 | todo |
+| T-0.3.1 | API contract: `docs/API.md`, request/response types, contract test harness | 19 | done in B1 |
+| T-0.3.2 | IPC server on unix socket: status, pairs, sync now; single-instance guard | 19 | done in B1 |
+| T-0.3.3 | Event stream | 19, 20 | done in B2 |
 | T-0.3.4 | Status store: per-file state, folder roll-up, single + batch lookup | 20 | done |
-| T-0.3.5 | Conflict registry: detect from results, list/resolve endpoints | 7, 19 | todo |
-| T-0.3.6 | Pause/resume, persisted | 24 | todo |
-| T-0.3.7 | CLI as IPC client: `status`, `sync`, `pause`, `resume`, `conflicts`, `trash` | 14 | todo |
-| T-0.3.8 | Notifications over D-Bus, rate limiting | 21 | todo |
-| T-0.3.9 | Auth: error classification, auth-required state, session age, expiry warning, `auth status` | 22 | todo |
+| T-0.3.5 | Conflict registry: detect from results, list/resolve endpoints | 7, 19 | done in B2 |
+| T-0.3.6 | Pause/resume, persisted | 24 | done in B1 |
+| T-0.3.7 | CLI as IPC client: `status`, `sync`, `pause`, `resume`, `conflicts`, `trash` | 14 | done in B3 |
+| T-0.3.8 | Notifications over D-Bus, rate limiting | 21 | done in B3 |
+| T-0.3.9 | Auth: error classification, auth-required state, session age, expiry warning, `auth status` | 22 | done in B3 |
 | T-0.3.10 | Credential storage: Secret Service, optional rclone config encryption | 23 | done |
 | T-0.3.13 | Folder endpoints: list folders with on/off, toggle | 39 | done in T-0.2.12 |
-| T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (Apple ID, password, 2FA code, or cookies + trust token) in a CloudFerry-owned rclone config; what Apple's current login requires. Output `docs/spikes/icloud-login.md` | 40 | todo |
-| T-0.3.15 | `cloudferry login [provider]`: create/refresh the remote in CloudFerry's own encrypted rclone config (key in libsecret); config default switches to the own config, existing remote stays an advanced option | 23, 40 | todo |
-| T-0.3.11 | Live transfer progress: parse rclone stats, emit on the event stream (not stored) | 37 | todo |
-| T-0.3.12 | History store: SQLite schema, record results, history endpoint (paging, filter, search), retention prune, corrupt-file recovery | 37 | todo |
+| T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (Apple ID, password, 2FA code, or cookies + trust token) in a CloudFerry-owned rclone config; what Apple's current login requires. Output `docs/spikes/icloud-login.md` | 40 | done in B3/B4 |
+| T-0.3.15 | `cloudferry login [provider]`: create/refresh the remote in CloudFerry's own encrypted rclone config (key in libsecret); config default switches to the own config, existing remote stays an advanced option | 23, 40 | done in B3/B4 |
+| T-0.3.11 | Live transfer progress: parse rclone stats, emit on the event stream (not stored) | 37 | done in B2 |
+| T-0.3.12 | History store: SQLite schema, record results, history endpoint (paging, filter, search), retention prune, corrupt-file recovery | 37 | done in B2 |
 | M-0.3 | Milestone report | | todo |
 
 ## v0.4 Nautilus integration
