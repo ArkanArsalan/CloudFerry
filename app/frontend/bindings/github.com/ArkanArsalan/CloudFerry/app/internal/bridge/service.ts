@@ -35,7 +35,7 @@ export function ConfirmDeletes(pair: string): $CancellablePromise<void> {
 }
 
 /**
- * DefaultFolder is the suggested local folder of the first-run flow: ~/CloudFerry.
+ * DefaultFolder is the suggested local folder of the first-run flow: ~/Fedora Link.
  */
 export function DefaultFolder(): $CancellablePromise<string> {
     return $Call.ByID(685980291);
@@ -110,6 +110,34 @@ export function GetStatus(): $CancellablePromise<api$0.Status> {
  */
 export function History(f: api$0.HistoryFilter): $CancellablePromise<$models.HistoryResult> {
     return $Call.ByID(3039815066, f);
+}
+
+/**
+ * HomeFolderApply switches a home folder on, with the token of the preview the user saw.
+ */
+export function HomeFolderApply(pair: string, folder: string, token: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(2897084531, pair, folder, token);
+}
+
+/**
+ * HomeFolderOff stops syncing a home folder; neither side is touched.
+ */
+export function HomeFolderOff(pair: string, folder: string): $CancellablePromise<api$0.FolderOffResult> {
+    return $Call.ByID(3995744914, pair, folder);
+}
+
+/**
+ * HomeFolderPreview shows what switching a home folder on would do.
+ */
+export function HomeFolderPreview(pair: string, folder: string): $CancellablePromise<api$0.LinkPreview> {
+    return $Call.ByID(1701336255, pair, folder);
+}
+
+/**
+ * HomeFolders lists the folders of the user's home folder that can be synced (D-046).
+ */
+export function HomeFolders(pair: string): $CancellablePromise<api$0.HomeFolderList> {
+    return $Call.ByID(2502289626, pair);
 }
 
 /**

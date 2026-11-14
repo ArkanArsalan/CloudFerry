@@ -29,7 +29,7 @@ export default function Setup(props: {
   const [msg, setMsg] = useState("");
 
   const [folder, setFolder] = useState("");
-  const [cloudName, setCloudName] = useState("CloudFerry");
+  const [cloudName, setCloudName] = useState("Fedora Link");
   const [appleId, setAppleId] = useState("");
   const [password, setPassword] = useState("");
   const [login, setLogin] = useState<LoginStep | null>(null);
@@ -122,6 +122,7 @@ export default function Setup(props: {
           <label>Name of the folder in iCloud Drive
             <input value={cloudName} onChange={(e) => setCloudName(e.target.value)} />
           </label>
+          <p className="muted">You can change the name. Only this folder in iCloud Drive is synced; the rest of your iCloud Drive is not touched.</p>
           <div className="buttons">
             <button type="submit" disabled={busy || !folder.trim() || !cloudName.trim()}>Next</button>
             <button type="button" disabled={busy} onClick={onCancel}>Not now</button>

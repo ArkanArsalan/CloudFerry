@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useState } from "react";
+import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
+import type { HomeFolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Home folders (D-046, FR-39 g/h): folders of the user's home folder (Documents,
+ * Pictures, ...) that sync in place with "<cloud folder>/<name>". Switching on
+ * shows the first-link preview and asks; switching off only stops syncing.
+ */
+export default function HomeFolders(props: {
+  pair: string; mode: string; busy: boolean; onChanged: () => void; onEnableFolders?: () => void;
+}) {
+  const { pair } = props;
+  const [list, setList] = useState<HomeFolderList | null>(null);
+  const [cloud, setCloud] = useState("Fedora Link");
+  const [working, setWorking] = useState("");
+  const [msg, setMsg] = useState("");
+  const [note, setNote] = useState("");
+  const [onFor, setOnFor] = useState<{ name: string; preview: LinkPreview } | null>(null);
+  const [offFor, setOffFor] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setList(await Service.HomeFolders(pair));
+    } catch (e) {
+      setMsg(errText(e));
+    }
+  }, [pair, props.mode]);
+
+  useEffect(() => {
+    load();
+    Service.GetConfig().then((c) => {
+      const r = c.pairs?.find((p) => p.name === pair)?.remote ?? "";
+      const name = r.slice(r.indexOf(":") + 1);
+      if (r && name) setCloud(name);
+    }, () => {});
+  }, [load, pair]);
+
+  const run = async (what: string, f: () => Promise<void>) => {
+    setWorking(what);
+    setMsg("");
+    try {
+      await f();
+    } catch (e) {
+      setMsg(errText(e));
+    } finally {
+      setWorking("");
+    }
+    await load();
+    props.onChanged();
+  };
+
+  const preview = (name: string) =>
+    run(`Syncing first, then checking ${name}. This can take a while…`, async () => {
+      setNote("");
+      setOnFor({ name, preview: await Service.HomeFolderPreview(pair, name) });
+    });
+
+  const apply = () =>
+    run(`Switching ${onFor!.name} on. This can take a while…`, async () => {
+      const name = onFor!.name;
+      await Service.HomeFolderApply(pair, name, onFor!.preview.token);
+      setOnFor(null);
+      setNote(`${name} is on now.`);
+    });
+
+  const off = () =>
+    run(`Switching ${offFor} off…`, async () => {
+      const name = offFor!;
+      await Service.HomeFolderOff(pair, name);
+      setOffFor(null);
+      setNote(`${name} is off. It stays on this computer and in iCloud; it just stops syncing.`);
+    });
+
+  const disabled = props.busy || !!working;
+  const folders = list?.folders ?? [];
+
+  return (
+    <div className="home-folders">
+      <h3>Home folders</h3>
+      <p className="muted">
+        Sync folders from your home folder, such as Documents or Pictures, with a folder of the same name in "{cloud}".
+        They stay where they are on this computer. Folders not switched on never leave this computer.
+      </p>
+      {msg && <p className="error" role="alert">{msg}</p>}
+      {note && <p className="ok" role="status">{note}</p>}
+      {working && <p className="working"><span className="spinner" aria-hidden="true" /> {working}</p>}
+      {props.onEnableFolders && (
+        <div className="buttons">
+          <button disabled={disabled} onClick={props.onEnableFolders}>Choose folders…</button>
+        </div>
+      )}
+      {list && folders.length === 0 && <p className="muted">There are no folders in your home folder to sync.</p>}
+      <ul className="folder-list">
+        {folders.map((f) => (
+          <li key={f.name} className={`folder ${f.state}`}>
+            <label>
+              <input type="checkbox" disabled={disabled || (f.state === "off" && !!f.reason)} checked={f.state === "on"}
+                onChange={() => { setNote(""); setMsg(""); if (f.state === "on") setOffFor(f.name); else preview(f.name); }} />
+              {" "}<strong>{f.name}</strong>
+            </label>
+            <span className="muted"> ~/{f.name} ↔ {cloud}/{f.name}</span>
+            {f.reason && <div className="muted">{f.reason}</div>}
+
+            {onFor?.name === f.name && (
+              <div className="confirm" role="alertdialog">
+                <p>Switching <strong>{f.name}</strong> on would:</p>
+                {onFor.preview.upload_count + onFor.preview.download_count + onFor.preview.rename_count === 0
+                  ? <p className="muted">Change nothing: both sides are already the same ({onFor.preview.identical} identical files).</p>
+                  : (
+                    <ul>
+                      <li><strong>{onFor.preview.upload_count}</strong> files to upload</li>
+                      <li><strong>{onFor.preview.download_count}</strong> files to download</li>
+                      <li><strong>{onFor.preview.rename_count}</strong> files that differ and will be kept as both versions</li>
+                    </ul>
+                  )}
+                <p className="muted">Nothing is deleted. The folder stays in your home folder.</p>
+                <div className="buttons">
+                  <button disabled={disabled} onClick={apply}>Switch on</button>
+                  <button disabled={disabled} onClick={() => setOnFor(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
+
+            {offFor === f.name && (
+              <div className="confirm" role="alertdialog">
+                <p>Switch <strong>{f.name}</strong> off? It stays on this computer and in iCloud; it just stops syncing.</p>
+                <div className="buttons">
+                  <button disabled={disabled} onClick={off}>Switch off</button>
+                  <button disabled={disabled} onClick={() => setOffFor(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
