@@ -9,7 +9,7 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: nautilus-test build test e2e race lint clean app-deps app app-dev
+.PHONY: nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm tarball rpm
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry
@@ -46,3 +46,20 @@ app-dev:
 	mkdir -p app/frontend/dist && touch app/frontend/dist/.keep
 	cd app/frontend && npm run dev -- --port 9245 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
 	cd app && FRONTEND_DEVSERVER_URL=http://127.0.0.1:9245 CGO_ENABLED=0 go run -tags purego .
+
+# Packaging (FR-32, docs/RELEASE.md). The version comes from the spec file.
+SPEC := packaging/rpm/cloudferry.spec
+PKG_VERSION := $(shell awk '/^Version:/{print $$2}' $(SPEC))
+
+# Source tarball: committed tree (git archive HEAD) + vendor/ + pre-built frontend. Needs network and npm.
+tarball:
+	packaging/make-tarball.sh $(PKG_VERSION)
+
+# Local RPM build in a throwaway _topdir (dist/rpmbuild). Never installs anything.
+rpm:
+	@command -v rpmbuild >/dev/null || { echo "rpmbuild not found. Install it with: sudo dnf install rpm-build"; exit 1; }
+	$(MAKE) tarball
+	rm -rf dist/rpmbuild && mkdir -p dist/rpmbuild/SOURCES
+	cp dist/cloudferry-$(PKG_VERSION).tar.gz dist/rpmbuild/SOURCES/
+	rpmbuild -ba --define "_topdir $(CURDIR)/dist/rpmbuild" $(SPEC)
+	@echo "RPMs: dist/rpmbuild/RPMS and dist/rpmbuild/SRPMS"
