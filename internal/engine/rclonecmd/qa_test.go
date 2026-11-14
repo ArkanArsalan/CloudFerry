@@ -166,3 +166,18 @@ func TestQARealEditedLocalDeletedRemoteKeepsEdit(t *testing.T) {
 		t.Fatalf("edit lost: local %q remote %q", e.read(e.local, "doc.txt"), e.read(e.remote, "doc.txt"))
 	}
 }
+
+// DEFECT (minor-major): sigKey patterns are matched against the whole line,
+// file names included, at any level, and sigKey wins over every other signal.
+// A file named like rclone's key error would turn an unrelated failure
+// (here a delete-guard stop) into KeyUnavailable, hiding the guard from the user.
+func TestQAFileNameDoesNotSetKeyUnavailable(t *testing.T) {
+	st := newLogState(nil)
+	st.add(lvl("error", "Failed to copy: permission denied: /home/u/unable to decrypt configuration.txt"))
+	st.add(lvl("error", "Safety abort: too many deletes"))
+	if got, _ := classify(7, false, st); got == engine.KeyUnavailable {
+		t.Fatalf("a file name made the run KeyUnavailable; want DeleteGuard")
+	} else if got != engine.DeleteGuard {
+		t.Fatalf("got %v, want DeleteGuard", got)
+	}
+}

@@ -50,3 +50,4 @@ One line per completed task, newest last.
 - 2026-11-14 FX-1: rclone stops with the daemon (Pdeathsig); NFC/NFD look-alike name warning.
 - 2026-11-14 FT-3: folder mode can be switched back to whole sync.
 - 2026-11-14 T-0.6.3: Flatpak spike; no Flatpak for now.
+- 2026-11-14 M-R1: milestone QA since M-0.4, APPROVE; KeyUnavailable misclassification fixed.

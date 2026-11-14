@@ -51,6 +51,7 @@ type logState struct {
 	first      [numSignals]int // 1-based sequence of first matching line, 0 = never
 
 	copied, deleted, renamed int
+	statsTransfers           int // highest transfer count seen in a stats line
 	statsDeletes             int // from the latest stats line; covers moves into the backup dir
 	conflicts, skipped       []string
 	wouldDelete              []string // "File was deleted" lines; only reported for a delete-guard abort
@@ -118,8 +119,18 @@ func (st *logState) add(raw string) {
 	if ll.Object != "" {
 		lowNoObj = strings.ReplaceAll(low, strings.ToLower(ll.Object), "")
 	}
+	// The key signal is only real when rclone stopped on the config before
+	// doing any work, on an error-level line, and not because of a file name.
+	keyOK := st.keyLine(level, low) && st.copied == 0 && st.deleted == 0 &&
+		st.statsTransfers == 0 && len(st.transfers) == 0
 	for _, p := range patterns {
 		hay := low
+		if p.sig == sigKey {
+			if !keyOK {
+				continue
+			}
+			hay = lowNoObj
+		}
 		if p.sig == sigOffline || p.sig == sigAuth {
 			hay = lowNoObj
 		}
@@ -140,6 +151,9 @@ func (st *logState) add(raw string) {
 		}
 		prog = &pr
 		st.statsDeletes = ll.Stats.Deletes
+		if ll.Stats.Transfers > st.statsTransfers {
+			st.statsTransfers = ll.Stats.Transfers
+		}
 	case strings.HasPrefix(ll.Msg, "Copied ("):
 		st.copied++
 	case ll.Msg == "Deleted":
@@ -189,6 +203,26 @@ func (st *logState) add(raw string) {
 	if prog != nil && cb != nil {
 		cb(*prog)
 	}
+}
+
+// keyLine reports whether a line can carry the key-unavailable signal: error,
+// critical or fatal level (plain-text lines carry the level in the text), and
+// it is rclone's own config-load failure, not a copy error that quotes a path.
+func (st *logState) keyLine(level, low string) bool {
+	if level == "" && strings.Contains(low, "enter configuration password") {
+		return true // the prompt rclone prints when it has no key and no terminal
+	}
+	if level == "" {
+		for _, m := range []string{"critical:", "error:", "fatal"} {
+			if strings.Contains(low, m) {
+				level = "error"
+			}
+		}
+	}
+	if level != "error" && level != "critical" && level != "fatal" {
+		return false
+	}
+	return strings.Contains(low, "failed to load config") || strings.Contains(low, "failed to read line")
 }
 
 var conflictCopyRe = regexp.MustCompile(`\.conflict\d+`)
