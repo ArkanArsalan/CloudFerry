@@ -54,3 +54,4 @@ One line per completed task, newest last.
 - 2026-11-14 HX-1: statfs check added to the sync-folder mount guard.
 - 2026-11-14 FS-2: per-file error state from rclone's JSON object field.
 - 2026-11-14 APP-2: Nautilus opens the app on the Conflicts view with the file highlighted.
+- 2026-11-14 T-0.2.4: multi-pair supervision (panic isolation, max 2 concurrent syncs).

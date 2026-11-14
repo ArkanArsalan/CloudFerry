@@ -115,7 +115,7 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.2.1 | `Engine` interface, result types, fake engine, contract tests; rclone runner behind it | 17 | done in A1 |
 | T-0.2.2 | `Provider` interface + registry; generic rclone provider; iCloud provider on top | 16 | done in A1 |
 | T-0.2.3 | `Platform` interfaces; Linux implementation; stubs so darwin/windows build | 18 | done in A1 |
-| T-0.2.4 | Multi-pair: per-pair syncer supervision, overlap validation, per-pair state | 1 | todo |
+| T-0.2.4 | Multi-pair: per-pair syncer supervision, overlap validation, per-pair state | 1 | done |
 | T-0.2.5 | Trash: index, `trash list/restore/empty`, retention purge | 9 | done in A2 |
 | T-0.2.6 | **Spike:** changed-paths sync without breaking bisync state. Output `docs/spikes/changed-paths.md` with a go/no-go | 13 | done (D-041) |
 | T-0.2.7 | Changed-paths sync per spike outcome (or re-scope with stakeholder) | 13 | done (re-scoped, D-041) |
