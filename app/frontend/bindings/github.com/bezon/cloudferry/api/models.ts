@@ -29,6 +29,13 @@ export interface ConfigDaemon {
      * "own" (CloudFerry's own rclone config) or "advanced" (rclone's)
      */
     "rclone_mode": string;
+
+    /**
+     * RcloneConfigEncrypted is set in own mode only: whether CloudFerry's rclone
+     * config is encrypted (key in the credential store). false also when the
+     * config does not exist yet or there is no keyring.
+     */
+    "rclone_config_encrypted"?: boolean | null;
 }
 
 /**

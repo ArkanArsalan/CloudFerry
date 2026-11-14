@@ -408,3 +408,22 @@ func TestConfirmForcesOnlyTheBlockedUnit(t *testing.T) {
 		t.Fatal("A should run again after an OK")
 	}
 }
+
+// A targeted run (Only) with a blocked unit: the blocked unit is never run,
+// is still reported, and the pair is not blocked (also when Only names only it).
+func TestOnlyWithBlockedUnit(t *testing.T) {
+	e := newEnv(t, "A", "B")
+	e.units(t, "", on("A", "DeleteGuard"), on("B", ""))
+	f := &fake{answer: guardAnswer}
+	e.req.Only = []string{"B"}
+	res, _ := New(f).Sync(context.Background(), e.req)
+	if _, hit := ran(f)["A"]; hit || res.Outcome != engine.PartlyBlocked || len(res.Blocked) != 1 {
+		t.Fatalf("Only B: ran A %v, %+v", hit, res)
+	}
+	f.reqs = nil
+	e.req.Only = []string{"A"} // the blocked folder is the only one with changes
+	res, _ = New(f).Sync(context.Background(), e.req)
+	if len(f.reqs) != 0 || res.Outcome != engine.PartlyBlocked {
+		t.Fatalf("Only A: %d runs, %v", len(f.reqs), res.Outcome)
+	}
+}

@@ -139,6 +139,9 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(w, "%s: %s \u2194 %s\n  not running: the daemon skipped this pair (see its log)\n\n", p.Name, p.Local, dest(p))
 		}
 		fmt.Fprintf(w, "daemon running (PID %d)\n", st.Daemon.PID)
+		if l := encryptionLine(s.cfg.Daemon.OwnConfig, s.cfg.Daemon.RcloneConfig); l != "" {
+			fmt.Fprintln(w, l)
+		}
 		if w.err != nil {
 			fmt.Fprintf(stderr, "cloudferry status: cannot write to standard output: %v\n", w.err)
 			return 1
@@ -213,6 +216,9 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(w, "a one-time %s is running (PID %d); the daemon is not running\n", otherRole, otherPID)
 	} else {
 		fmt.Fprintln(w, "daemon not running")
+	}
+	if l := encryptionLine(s.cfg.Daemon.OwnConfig, s.cfg.Daemon.RcloneConfig); l != "" {
+		fmt.Fprintln(w, l)
 	}
 	if w.err != nil {
 		fmt.Fprintf(stderr, "cloudferry status: cannot write to standard output: %v\n", w.err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,14 +48,23 @@ func TestFoldersThroughAPIAndCLI(t *testing.T) {
 	if _, err := cl.FolderApply("t", "A", "x"); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("switch-on in whole mode: %v", err)
 	}
-	if code, out, errs := cf("enable", "--off", "B", "t"); code != 0 || !strings.Contains(out, "on:  A") || !strings.Contains(out, "off: B") {
+	// Without --yes the answer is asked; "n" changes nothing.
+	defer func(o io.Reader) { stdin = o }(stdin)
+	stdin = strings.NewReader("n\n")
+	if code, out, _ := cf("enable", "t"); code != 1 || !strings.Contains(out, "[y/N]") || !strings.Contains(out, "still syncs as a whole") {
+		t.Fatalf("enable declined: %d %q", code, out)
+	}
+	if l, err := cl.Folders("t"); err != nil || l.Mode == "units" {
+		t.Fatalf("declined enable changed the mode: %+v %v", l, err)
+	}
+	if code, out, errs := cf("enable", "--yes", "--off", "B", "t"); code != 0 || !strings.Contains(out, "on:  A") || !strings.Contains(out, "off: B") {
 		t.Fatalf("enable: %d %q %q", code, out, errs)
 	}
 	l, err := cl.Folders("t")
 	if err != nil || l.Mode != "units" || len(l.Folders) != 2 || l.Folders[0].State != "on" || l.Folders[1].State != "off" {
 		t.Fatalf("list after enable: %+v %v", l, err)
 	}
-	if code, _, errs := cf("enable", "t"); code != 1 || !strings.Contains(errs, "already") {
+	if code, _, errs := cf("enable", "--yes", "t"); code != 1 || !strings.Contains(errs, "already") {
 		t.Fatalf("second enable: %d %q", code, errs)
 	}
 	if code, out, errs := cf("on", "--yes", "t", "B"); code != 0 || !strings.Contains(out, "identical on both sides") {

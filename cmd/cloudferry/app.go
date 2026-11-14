@@ -234,6 +234,11 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 		}
 	}
 	r := &rclonecmd.Runner{RclonePath: rpath, RcloneConfig: s.cfg.Daemon.RcloneConfig, InnerMounts: s.inner}
+	if s.cfg.Daemon.OwnConfig { // own-config mode only: advanced mode never gets the flag (D-035)
+		if r.PasswordCommand, err = ownPassCmd(); err != nil {
+			return nil, err
+		}
+	}
 	rc, err := r.ConfigFile(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("cannot ask rclone for its config file: %w", err)
@@ -337,6 +342,8 @@ func describeOutcome(o engine.Outcome, pair string, maxDelete int) string {
 		return "the cloud could not be reached (no network?); nothing was changed"
 	case engine.AuthRequired:
 		return "the cloud service wants you to sign in again; fix the rclone remote (\"rclone config reconnect <remote>:\") and sync again"
+	case engine.KeyUnavailable:
+		return rclonecmd.KeyUnavailableMessage
 	case engine.DeleteGuard:
 		return fmt.Sprintf("blocked: this sync would delete more than %d%% of the files. Nothing was deleted. If the deletions are intended, run \"cloudferry sync --confirm-deletes %s\"", maxDelete, pair)
 	case engine.PartlyBlocked:

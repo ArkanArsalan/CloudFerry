@@ -52,6 +52,12 @@ func cmdService(args []string, stdout, stderr io.Writer) int {
 }
 
 func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
+	if p := firstExisting(systemUnitPaths); p != "" {
+		fmt.Fprintf(stdout, "Not needed: the CloudFerry package already provides the user service (%s).\n", p)
+		fmt.Fprintln(stdout, "Start it with: systemctl --user enable --now cloudferry.service")
+		fmt.Fprintln(stdout, "(A per-user copy from an earlier \"service install\" would shadow it: remove that with \"cloudferry service uninstall\".)")
+		return 0
+	}
 	// The unit runs plain "cloudferry run", so it uses the default config.
 	s, code := loadSetup("service install", "", stderr)
 	if s == nil {
@@ -100,5 +106,8 @@ func serviceStatus(svc serviceOps, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprint(stdout, out)
+	if p := firstExisting(systemUnitPaths); p != "" {
+		fmt.Fprintf(stdout, "unit file: %s (provided by the package)\n", p)
+	}
 	return 0
 }

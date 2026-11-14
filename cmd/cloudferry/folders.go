@@ -78,7 +78,7 @@ func (b *daemonBackend) Folders(ctx context.Context, name string) (api.FolderLis
 
 // FoldersEnable turns a linked whole-mode pair into folder mode (D-040 (4)).
 func (b *daemonBackend) FoldersEnable(ctx context.Context, name string, req api.FoldersEnableRequest) (api.FoldersEnableResult, error) {
-	d, pr, m, pp, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.foldersTarget(name)
 	if err != nil {
 		return api.FoldersEnableResult{}, err
 	}
@@ -92,8 +92,8 @@ func (b *daemonBackend) FoldersEnable(ctx context.Context, name string, req api.
 		}
 		// (a) one normal, not forced, whole-pair sync; it must end OK.
 		syncWhole := func(c context.Context) error {
-			a := b.onb.a
-			r, err := a.eng().Sync(c, a.request(d.pair, pr.Local, pp))
+			// Through the syncer: journal ack, history and status as for any sync.
+			r, err := d.s.SyncHeld(c)
 			switch {
 			case err != nil:
 				return conflictErr("the normal sync before the change could not run: %v. Folder mode was not enabled", err)

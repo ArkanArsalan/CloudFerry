@@ -1,0 +1,19 @@
+files: local=21 remote=21 trash=0
+== --files-from (f01 + marker), with --max-delete 25 and backup-dir
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --max-delete 25 --backup-dir1 /proc/self/cwd/s2/trash --files-from /tmp/cf-cp-spike/out/ff.txt
+2026/11/14 15:23:25 ERROR : Safety abort: too many deletes (>25%, 19 of 21) on Path1 "/proc/self/cwd/s2/local/". Run with --force if desired.
+2026/11/14 15:23:25 NOTICE: Bisync aborted. Please try again.
+2026/11/14 15:23:25 NOTICE: Failed to bisync: too many deletes
+[exit 1]
+files: local=21 remote=21 trash=0
+== same, no --max-delete (to see what the guard was protecting)
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --backup-dir1 /proc/self/cwd/s3/trash --files-from /tmp/cf-cp-spike/out/ff.txt
+2026/11/14 15:23:25 ERROR : Safety abort: too many deletes (>50%, 19 of 21) on Path1 "/proc/self/cwd/s3/local/". Run with --force if desired.
+2026/11/14 15:23:25 NOTICE: Bisync aborted. Please try again.
+2026/11/14 15:23:25 NOTICE: Failed to bisync: too many deletes
+[exit 1]
+files: local=21 remote=21 trash=0
+== then the next full bisync
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --max-delete 25
+[exit 0]
+files: local=21 remote=21 trash=0

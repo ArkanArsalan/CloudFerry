@@ -141,7 +141,18 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		}
 	}
 
-	m := merger{}
+	// Only (D-041): a targeted run covers just these units. A forced run
+	// (I4) is always a full cycle, whatever the caller asked. The inner
+	// engine never sees Only.
+	var only map[string]bool
+	if len(req.Only) > 0 && !req.ForceDeletes {
+		only = make(map[string]bool, len(req.Only))
+		for _, n := range req.Only {
+			only[n] = true
+		}
+	}
+	req.Only = nil
+	m := merger{targeted: only != nil}
 	run := func(u *Unit, ur engine.Request) (stop bool, err error) {
 		label := unitLabel(*u)
 		last, hadLast := u.lastOutcome()
@@ -190,10 +201,14 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		if serr := store.Save(st); serr != nil {
 			return true, serr
 		}
-		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline, nil
+		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline || res.Outcome == engine.KeyUnavailable, nil
 	}
 
-	// Root first.
+	// Root first (unless a targeted run does not touch it).
+	if only != nil && !only[""] {
+		m.listBlocked(st.Root)
+		return e.runFolders(ctx, req, &st, folders, only, run, &m)
+	}
 	rr := req
 	rr.WorkDir = unitWorkDir(req.WorkDir, RootID)
 	rr.FiltersFile = unitFiltersPath(req.FiltersFile, RootID)
@@ -201,9 +216,19 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if err != nil || stop {
 		return m.result(), err
 	}
-	// Then the folders that are on and linked, by name. sortedOn returns
-	// copies, so the outcome is written back to the state's own entry.
+	return e.runFolders(ctx, req, &st, folders, only, run, &m)
+}
+
+// runFolders runs the folder units that are on and linked, by name, skipping
+// those a targeted run (only != nil) does not name. sortedOn returns copies,
+// so the outcome is written back to the state's own entry.
+func (e *Engine) runFolders(ctx context.Context, req engine.Request, st *State, folders []Unit, only map[string]bool,
+	run func(*Unit, engine.Request) (bool, error), m *merger) (engine.Result, error) {
 	for _, f := range folders {
+		if only != nil && !only[f.Folder] {
+			m.listBlocked(f) // not run, but still reported while it waits for the user
+			continue
+		}
 		if cerr := ctx.Err(); cerr != nil {
 			return m.result(), cerr
 		}
@@ -285,15 +310,16 @@ func isBlockedOutcome(o engine.Outcome) bool {
 
 // merger collects unit results into one engine.Result.
 type merger struct {
-	res     engine.Result
-	worst   engine.Outcome
-	have    bool
-	failed  []string
-	stopped bool
-	okRuns  int                  // units that finished OK
-	other   bool                 // a unit failed in a way that is not "blocked"
-	blocked []engine.BlockedUnit // units the guard or an access check stopped (run or skipped)
-	needs   []string             // "folder X needs you: why", same order
+	res      engine.Result
+	worst    engine.Outcome
+	have     bool
+	failed   []string
+	stopped  bool
+	targeted bool                 // a targeted run (Request.Only): units it does not name were not looked at
+	okRuns   int                  // units that finished OK
+	other    bool                 // a unit failed in a way that is not "blocked"
+	blocked  []engine.BlockedUnit // units the guard or an access check stopped (run or skipped)
+	needs    []string             // "folder X needs you: why", same order
 }
 
 // severity orders the outcomes by how much the user is needed (D-040).
@@ -333,6 +359,18 @@ func prefixAll(folder string, in []string) []string {
 	return out
 }
 
+// listBlocked reports a unit a targeted run leaves out, if it waits for the
+// user, so the pair keeps showing it. It does not touch the unit.
+func (m *merger) listBlocked(u Unit) {
+	if o, ok := u.lastOutcome(); ok && isBlockedOutcome(o) {
+		why := u.LastMessage
+		if why == "" {
+			why = "stopped earlier; press Sync now to try again"
+		}
+		m.add(u.Folder, unitLabel(u), engine.Result{Outcome: o, Message: why})
+	}
+}
+
 // add merges one unit's result. folder is "" for the root unit.
 func (m *merger) add(folder, label string, r engine.Result) {
 	t := &m.res
@@ -363,7 +401,7 @@ func (m *merger) add(folder, label string, r engine.Result) {
 	if r.TrashDir != "" {
 		t.TrashDir = r.TrashDir
 	}
-	if r.Outcome == engine.AuthRequired || r.Outcome == engine.Offline {
+	if r.Outcome == engine.AuthRequired || r.Outcome == engine.Offline || r.Outcome == engine.KeyUnavailable {
 		// The cloud is out of reach for every unit: this is the outcome.
 		m.stopped = true
 		t.Outcome, t.ExitCode, t.Message = r.Outcome, r.ExitCode, r.Message
@@ -403,9 +441,10 @@ func (m *merger) result() engine.Result {
 		t.Message = strings.Join(m.failed, "; ")
 	}
 	// Some units finished OK and the rest only wait for the user: the pair as
-	// a whole is not blocked. If no unit ran OK there is nothing to keep
-	// syncing, and the plain worst outcome (a blocked pair) stays.
-	if !m.other && len(m.blocked) > 0 && m.okRuns > 0 {
+	// a whole is not blocked. If no unit ran OK in a full cycle there is
+	// nothing to keep syncing, and the plain worst outcome (a blocked pair)
+	// stays. A targeted run only looked at some units: it never blocks the pair.
+	if !m.other && len(m.blocked) > 0 && (m.okRuns > 0 || m.targeted) {
 		t.Outcome, t.Blocked = engine.PartlyBlocked, m.blocked
 		t.Message = strings.Join(m.needs, "; ")
 	}

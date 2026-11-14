@@ -19,6 +19,8 @@ type Platform interface {
 	Notifier() Notifier
 	// FileManager installs the file-manager extension (status emblems, right-click actions).
 	FileManager() (FileManager, error)
+	// Secrets is the credential store (Secret Service on Linux).
+	Secrets() Secrets
 }
 
 // Urgency of a desktop notification.
@@ -87,6 +89,7 @@ func (unsupported) FSType(string) (string, error)        { return "", ErrUnsuppo
 func (unsupported) Service() (ServiceManager, error)     { return nil, ErrUnsupported }
 func (unsupported) Notifier() Notifier                   { return unsupportedNotifier{} }
 func (unsupported) FileManager() (FileManager, error)    { return nil, ErrUnsupported }
+func (unsupported) Secrets() Secrets                     { return unsupportedSecrets{} }
 
 type unsupportedNotifier struct{}
 

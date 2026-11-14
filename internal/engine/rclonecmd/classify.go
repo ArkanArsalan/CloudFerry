@@ -20,6 +20,7 @@ const (
 	sigListingErr
 	sigInterrupted
 	sigCritical
+	sigKey
 	numSignals
 )
 
@@ -57,6 +58,13 @@ var patterns = []pattern{
 	{sig: sigInterrupted, text: "attempting to gracefully shutdown"},
 	{sig: sigCritical, text: "bisync critical error", except: "cannot find prior"},
 	{sig: sigCritical, text: "failed to copy"},
+	// The own config is encrypted and its key could not be read (verified on
+	// rclone 1.75.2: a failing --password-command, a wrong key, or no key and no
+	// terminal each end with one of these lines and exit 1, before any work).
+	{sig: sigKey, text: "password command failed"},
+	{sig: sigKey, text: "unable to decrypt configuration"},
+	{sig: sigKey, text: "couldn't decrypt configuration"},
+	{sig: sigKey, text: "enter configuration password"},
 	// UNVERIFIED (offline):
 	{sig: sigOffline, text: "no such host", skipInfo: true},
 	{sig: sigOffline, text: "dial tcp", skipInfo: true},
@@ -87,6 +95,9 @@ var patterns = []pattern{
 	{sig: sigAuth, text: "two-factor", skipInfo: true},
 }
 
+// KeyUnavailableMessage is the reason shown for a config whose key cannot be read.
+const KeyUnavailableMessage = "CloudFerry's rclone config is encrypted and its key could not be read: unlock your keyring (log in to the desktop session or unlock the Secret Service), then it continues by itself. Nothing was changed or deleted"
+
 // classify decides the outcome from the exit code, whether this runner
 // interrupted the process, and the log signals (D-024 item 4). Priority is
 // the order of the checks below.
@@ -107,6 +118,9 @@ func classifyLog(exit int, st *logState) (engine.Outcome, string) {
 	switch {
 	case exit == 0:
 		return engine.OK, "sync completed"
+	case seen(sigKey):
+		// First after OK: rclone never got to read the config, so no other signal is real.
+		return engine.KeyUnavailable, KeyUnavailableMessage
 	case seen(sigDeleteGuard):
 		return engine.DeleteGuard, "too many deletes: sync stopped, nothing was deleted"
 	case seen(sigLock):

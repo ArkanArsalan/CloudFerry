@@ -37,6 +37,7 @@ EVENT_READ_TIMEOUT = 40.0  # the daemon sends a heartbeat every 15 s
 BACKOFF_MIN, BACKOFF_MAX = 1.0, 30.0
 MAX_INFOS = 4096  # bounded memory of FileInfo objects
 MAX_INFOS_PER_PATH = 4
+MAX_CACHE = 50000  # bounded memory of states; the oldest entries are dropped
 
 # state -> (emblem name or None, column text)
 VIEWS = {
@@ -136,7 +137,7 @@ class Core:
         self.pairs = {}  # name -> Pair dict (from /v1/status and state events)
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
-        self.cache = {}  # path -> [state, fresh]
+        self.cache = {}  # path -> [state, fresh]; insertion order, capped at MAX_CACHE
         self.pending = set()
         self.infos = collections.OrderedDict()  # path -> [FileInfo]
         self.connected = False
@@ -214,7 +215,10 @@ class Core:
                 if not isinstance(p, str) or not isinstance(st, str):
                     continue
                 old = self.cache.get(p)
+                self.cache.pop(p, None)  # re-insert: the newest answer is the last
                 self.cache[p] = [st, True]
+                while len(self.cache) > MAX_CACHE:
+                    del self.cache[next(iter(self.cache))]
                 if view_for(old[0] if old else None) != view_for(st):
                     changed.append(p)
         self._invalidate(changed)
@@ -428,10 +432,13 @@ class CloudFerryExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.Colum
         self.core.start()
 
     def update_file_info(self, file):
-        emblem, text = self.core.lookup(file)
-        if emblem:
-            file.add_emblem(emblem)
-        file.add_string_attribute(COLUMN_ATTR, text)
+        try:
+            emblem, text = self.core.lookup(file)
+            if emblem:
+                file.add_emblem(emblem)
+            file.add_string_attribute(COLUMN_ATTR, text)
+        except Exception as e:  # never into Nautilus
+            log.warning("cloudferry file info failed: %s", e)
         return Nautilus.OperationResult.COMPLETE
 
     def get_columns(self):
@@ -466,11 +473,19 @@ class CloudFerryExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.Colum
         self.core.perform(action, pair_name, web_url)
 
     def get_file_items(self, files):
-        paths = [uri_to_path(f.get_uri()) for f in files]
-        if any(p is None for p in paths):
+        try:
+            paths = [uri_to_path(f.get_uri()) for f in files]
+            if any(p is None for p in paths):
+                return []
+        except Exception as e:  # never into Nautilus
+            log.warning("cloudferry menu failed: %s", e)
             return []
         return self._menu(paths, False)
 
     def get_background_items(self, folder):
-        path = uri_to_path(folder.get_uri())
+        try:
+            path = uri_to_path(folder.get_uri())
+        except Exception as e:  # never into Nautilus
+            log.warning("cloudferry menu failed: %s", e)
+            return []
         return self._menu([path], True) if path else []

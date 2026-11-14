@@ -200,6 +200,20 @@ class TestExtension(Base):
             self.assertLess(dt, 0.05)
             self.assertEqual(info.emblems, [])
 
+    def test_cache_is_capped_and_errors_stay_inside(self):
+        old = cn.MAX_CACHE
+        cn.MAX_CACHE = 3
+        try:
+            self.daemon.status.update({"/s/%d" % i: "synced" for i in range(5)})
+            self.core._fetch(["/s/%d" % i for i in range(5)])
+            self.assertEqual(sorted(self.core.cache), ["/s/2", "/s/3", "/s/4"])
+        finally:
+            cn.MAX_CACHE = old
+        self.ext.core = None  # any failure inside must not reach Nautilus
+        self.assertEqual(self.ext.update_file_info(FakeInfo("/s/x")), "COMPLETE")
+        self.assertEqual(self.ext.get_file_items([FakeInfo("/s/x")]), [])
+        self.ext.core = self.core
+
     def test_miss_is_filled_and_invalidated(self):
         self.daemon.status["/s/a.txt"] = "synced"
         info, _ = self.ask("/s/a.txt")

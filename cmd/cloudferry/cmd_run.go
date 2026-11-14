@@ -229,6 +229,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
+	a.ensureEncrypted(ctx, func(msg string, kv ...any) { log.Warn(msg, kv...) })
 
 	ignoreSyncSignal() // never let a stray "sync now" kill us between steps
 	usr1, stopUsr1 := notifySync()

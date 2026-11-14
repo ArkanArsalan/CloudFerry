@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -248,6 +249,55 @@ func (s *Syncer) RunIdle(ctx context.Context, f func() error) error {
 	return f()
 }
 
+// SyncHeld runs one normal sync (the configured request, never forced: I4)
+// and waits for its result. It may only be called from inside a RunIdle
+// callback, so no other sync runs meanwhile (I5); otherwise it returns an
+// error. It records the result like a normal run: OnResult, events, status
+// and, on OK, the journal ack up to the mark taken before the call. It never
+// changes the state of a pair that did not end OK; RunIdle asks for a sync
+// afterwards.
+func (s *Syncer) SyncHeld(ctx context.Context) (engine.Result, error) {
+	s.mu.Lock()
+	held := s.hold
+	s.mu.Unlock()
+	if !held {
+		return engine.Result{}, errors.New("syncer: SyncHeld must run inside RunIdle")
+	}
+	m := s.j.Mark()
+	req := s.cfg.Request
+	req.ForceDeletes = false
+	req.OnProgress = s.throttledProgress(req.OnProgress)
+	res, err := s.eng.Sync(ctx, req)
+	outcome := "error"
+	if err == nil {
+		outcome = res.Outcome.String()
+	}
+	now := time.Now()
+	s.update(func(st *Status) { st.LastAttempt, st.Outcome = now, outcome })
+	reason := res.Message
+	if err != nil {
+		reason = err.Error()
+	}
+	if s.cfg.OnResult != nil {
+		s.cfg.OnResult(res, err)
+	}
+	s.emitRun(syncResult{mark: m, res: res, err: err}, reason)
+	if err == nil && res.Outcome == engine.OK {
+		ackErr := s.j.Ack(m)
+		s.update(func(st *Status) {
+			st.Failures, st.LastSync, st.NextRetry = 0, now, time.Time{}
+			st.Conflicts = append(st.Conflicts, res.Conflicts...)
+			if n := len(st.Conflicts); n > maxConflicts {
+				st.Conflicts = append([]string(nil), st.Conflicts[n-maxConflicts:]...)
+			}
+			if ackErr != nil {
+				st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr)
+			}
+		})
+	}
+	return res, err
+}
+
 // wakeLocked wakes the RunIdle callers that wait. s.mu must be held.
 func (s *Syncer) wakeLocked() {
 	close(s.idleWake)
@@ -484,7 +534,13 @@ func (s *Syncer) Run(ctx context.Context) error {
 				}
 			}
 		case <-timerC:
-			s.startSync(ctx, false)
+			// Only the debounce timer of a pending pair is "caused by local
+			// changes"; the poll, a backoff retry and every other start is a
+			// full cycle (D-041).
+			s.mu.Lock()
+			targeted := s.st.State == StatePending
+			s.mu.Unlock()
+			s.startSyncMode(ctx, false, targeted)
 		case r := <-s.done:
 			s.running = false
 			s.endActive()
@@ -565,6 +621,68 @@ func (s *Syncer) onChange() {
 // Only a run started from the SyncNow path (userStarted) can carry a pending
 // confirmation into ForceDeletes; the confirmation is cleared by any start.
 func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
+	s.startSyncMode(ctx, userStarted, false)
+}
+
+// snapshotter is the optional part of a Journal that lets a targeted run
+// find out which paths changed. Without it every run is a full cycle.
+type snapshotter interface {
+	Snapshot() (uint64, []journal.Entry)
+}
+
+// onlyFor returns Request.Only for a run that covers the journal up to mark:
+// the top-level folders ("" = root) named by ALL pending entries with
+// Seq <= mark, sorted. nil means a full cycle: no entries to go by, an
+// overflow entry, an entry without a path, or a journal that cannot be read.
+// Acking up to mark after the run is correct because every entry up to the
+// mark belongs to a unit in this set; the units engine runs a unit that is on
+// and linked, and one that is off or unknown is not synced by design.
+func onlyFor(j Journal, mark uint64) []string {
+	sn, ok := j.(snapshotter)
+	if !ok {
+		return nil
+	}
+	_, pending := sn.Snapshot()
+	set := map[string]bool{}
+	for _, e := range pending {
+		if e.Seq > mark {
+			continue
+		}
+		if e.Op == journal.OpOverflow || e.Path == "" {
+			return nil
+		}
+		for _, p := range []string{e.Path, e.OldPath} {
+			if p == "" {
+				continue
+			}
+			top, _, nested := strings.Cut(p, "/")
+			if nested {
+				set[top] = true
+				continue
+			}
+			// Directly in the root: a root file, or a top-level folder
+			// itself (created, removed, renamed; the type of a removed
+			// entry is unknown), which is its own unit as well.
+			set[""] = true
+			if e.IsDir || e.Op == journal.OpRemove || e.Op == journal.OpRename {
+				set[top] = true
+			}
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// startSyncMode is startSync; targeted asks for a run limited to the units
+// that contain changed paths. A user-started run is never targeted.
+func (s *Syncer) startSyncMode(ctx context.Context, userStarted, targeted bool) {
 	s.mu.Lock()
 	if s.paused || s.hold {
 		s.mu.Unlock()
@@ -574,12 +692,16 @@ func (s *Syncer) startSync(ctx context.Context, userStarted bool) {
 	s.mu.Unlock()
 	m := s.j.Mark()
 	req := s.cfg.Request
+	req.Only = nil // only a targeted start below may set it
 	req.OnProgress = s.throttledProgress(req.OnProgress)
 	s.mu.Lock()
 	req.ForceDeletes = userStarted && s.confirm && s.confirmableLocked()
 	req.UserStarted = userStarted // a user run retries stopped folders; see engine.Request
 	s.confirm = false
 	s.mu.Unlock()
+	if targeted && !userStarted && !req.ForceDeletes {
+		req.Only = onlyFor(s.j, m)
+	}
 
 	s.running = true
 	s.dirty, s.followUp = false, false
@@ -642,7 +764,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 			// only a count and a "pending" emblem: it starts no run, so it
 			// cannot loop.
 			s.succeeded(r, false)
-		case engine.Retryable, engine.LockHeld, engine.Fatal:
+		case engine.Retryable, engine.LockHeld, engine.Fatal, engine.KeyUnavailable:
 			// Fatal is an unrecognised rclone failure (D-034): retry with
 			// backoff and show rclone's text; the guards stay in force.
 			s.backoff(StateBackoff, reason)

@@ -1,6 +1,6 @@
 # CloudFerry: Tasks
 
-**Current gate: v0.4 Nautilus milestone complete (`docs/reports/M-0.4.md`, 2026-11-14), after folder toggles (`M-FT.md`) and the app (`M-C.md`). WAITING for Bezon: on-screen Nautilus check (needs `sudo dnf install nautilus-python`), app and folder-toggle tests on real iCloud, the two FR-39 questions, next priority.**
+**Current gate: v0.4 Nautilus milestone complete (`docs/reports/M-0.4.md`). Bezon: "continue this app" (2026-11-14): Planner started T-0.3.10 (keyring encryption of the own rclone config). Still open for Bezon: on-screen Nautilus check, app and folder-toggle tests on real iCloud, the two FR-39 questions.**
 
 ### Fast path to the desktop app (D-037)
 
@@ -102,24 +102,25 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 | T-0.1.1 review, Later-5c | T-0.2.9 | Reconcile ARCHITECTURE §2 diagram (Syncer → Platform, History) with the §2 table and `syncer/doc.go`. |
 | T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
 | T-0.2.11 | later | One guard-blocked folder unit makes the whole pair blocked until confirmed or that folder is switched off (switch-off now unblocks without force). |
-| T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode: the app must confirm before enabling; consider a y/N in the CLI. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
-| M-FT QA | later | (1) The whole-pair sync run by `folders enable` bypasses the syncer: no journal ack, history or status for it (files are safe on disk). (2) Switch-off with remove_local does not sync first: unsynced local edits go to the trash; the app text should say so. (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). |
+| T-0.2.12 | T-0.5.9 | `folders enable` has no way back to whole mode (app and CLI now confirm, CO-1). Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
+| M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
 | T-0.3.4 | v0.4 / later | Per-file `error` state parses `<path>: ` from rclone messages: check against a real bisync error log; better to keep the JSON log `object` field in engine.Result. |
-| M-0.4 QA | later | Extension: cap `Core.cache` (unbounded between disconnects, e.g. 50k); wrap `update_file_info` in try/except returning no view. `Wrap` could seed `Tracker.acked` from the Snapshot mark. Optional app `--view conflicts` flag for the Nautilus item. |
+| M-0.4 QA | later | Optional app `--view conflicts` flag for the Nautilus item (needs Wails second-instance hand-off). (Cache cap, try/except fixed in CO-1; Wrap seeding is correct as is.) |
+| T-0.2.8 | later | (1) Killed daemon orphans its rclone child → 30 s LockHeld wait after restart: set Pdeathsig on the child (Linux) or wait for the old run. (2) NFC/NFD same-name files side by side locally: one never syncs and sides never converge; detect and warn (or rename to a free name) — important with Apple clients. |
 
 ## v0.2 Foundation
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.2.1 | `Engine` interface, result types, fake engine, contract tests; rclone runner behind it | 17 | todo |
-| T-0.2.2 | `Provider` interface + registry; generic rclone provider; iCloud provider on top | 16 | todo |
-| T-0.2.3 | `Platform` interfaces; Linux implementation; stubs so darwin/windows build | 18 | todo |
+| T-0.2.1 | `Engine` interface, result types, fake engine, contract tests; rclone runner behind it | 17 | done in A1 |
+| T-0.2.2 | `Provider` interface + registry; generic rclone provider; iCloud provider on top | 16 | done in A1 |
+| T-0.2.3 | `Platform` interfaces; Linux implementation; stubs so darwin/windows build | 18 | done in A1 |
 | T-0.2.4 | Multi-pair: per-pair syncer supervision, overlap validation, per-pair state | 1 | todo |
-| T-0.2.5 | Trash: index, `trash list/restore/empty`, retention purge | 9 | todo |
-| T-0.2.6 | **Spike:** changed-paths sync without breaking bisync state. Output `docs/spikes/changed-paths.md` with a go/no-go | 13 | todo |
-| T-0.2.7 | Changed-paths sync per spike outcome (or re-scope with stakeholder) | 13 | todo |
-| T-0.2.8 | Fault-injection tests: kill mid-sync, torn journal, rclone failure matrix, case/unicode collisions | 3, 7, 11 | todo |
-| T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | todo |
+| T-0.2.5 | Trash: index, `trash list/restore/empty`, retention purge | 9 | done in A2 |
+| T-0.2.6 | **Spike:** changed-paths sync without breaking bisync state. Output `docs/spikes/changed-paths.md` with a go/no-go | 13 | done (D-041) |
+| T-0.2.7 | Changed-paths sync per spike outcome (or re-scope with stakeholder) | 13 | done (re-scoped, D-041) |
+| T-0.2.8 | Fault-injection tests: kill mid-sync, torn journal, rclone failure matrix, case/unicode collisions | 3, 7, 11 | done |
+| T-0.2.9 | Import-rule test enforcing package boundaries | 16–18 | done in A1 |
 | T-0.2.10 | **Spike:** folder toggles as per-folder sync units vs filter file, on real rclone with local dirs. Output `docs/spikes/folder-toggles.md` | 39 | done |
 | T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | done |
 | T-0.2.12 | Toggle on/off flows (first link per folder, keep/remove local copy), new-folder rules, `cloudferry folders` CLI | 39 | done (with T-0.3.13) |
@@ -129,21 +130,21 @@ Status values: `todo` / `in-progress` / `done`. Each task is at most about half 
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.3.1 | API contract: `docs/API.md`, request/response types, contract test harness | 19 | todo |
-| T-0.3.2 | IPC server on unix socket: status, pairs, sync now; single-instance guard | 19 | todo |
-| T-0.3.3 | Event stream | 19, 20 | todo |
+| T-0.3.1 | API contract: `docs/API.md`, request/response types, contract test harness | 19 | done in B1 |
+| T-0.3.2 | IPC server on unix socket: status, pairs, sync now; single-instance guard | 19 | done in B1 |
+| T-0.3.3 | Event stream | 19, 20 | done in B2 |
 | T-0.3.4 | Status store: per-file state, folder roll-up, single + batch lookup | 20 | done |
-| T-0.3.5 | Conflict registry: detect from results, list/resolve endpoints | 7, 19 | todo |
-| T-0.3.6 | Pause/resume, persisted | 24 | todo |
-| T-0.3.7 | CLI as IPC client: `status`, `sync`, `pause`, `resume`, `conflicts`, `trash` | 14 | todo |
-| T-0.3.8 | Notifications over D-Bus, rate limiting | 21 | todo |
-| T-0.3.9 | Auth: error classification, auth-required state, session age, expiry warning, `auth status` | 22 | todo |
-| T-0.3.10 | Credential storage: Secret Service, optional rclone config encryption | 23 | todo |
+| T-0.3.5 | Conflict registry: detect from results, list/resolve endpoints | 7, 19 | done in B2 |
+| T-0.3.6 | Pause/resume, persisted | 24 | done in B1 |
+| T-0.3.7 | CLI as IPC client: `status`, `sync`, `pause`, `resume`, `conflicts`, `trash` | 14 | done in B3 |
+| T-0.3.8 | Notifications over D-Bus, rate limiting | 21 | done in B3 |
+| T-0.3.9 | Auth: error classification, auth-required state, session age, expiry warning, `auth status` | 22 | done in B3 |
+| T-0.3.10 | Credential storage: Secret Service, optional rclone config encryption | 23 | done |
 | T-0.3.13 | Folder endpoints: list folders with on/off, toggle | 39 | done in T-0.2.12 |
-| T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (Apple ID, password, 2FA code, or cookies + trust token) in a CloudFerry-owned rclone config; what Apple's current login requires. Output `docs/spikes/icloud-login.md` | 40 | todo |
-| T-0.3.15 | `cloudferry login [provider]`: create/refresh the remote in CloudFerry's own encrypted rclone config (key in libsecret); config default switches to the own config, existing remote stays an advanced option | 23, 40 | todo |
-| T-0.3.11 | Live transfer progress: parse rclone stats, emit on the event stream (not stored) | 37 | todo |
-| T-0.3.12 | History store: SQLite schema, record results, history endpoint (paging, filter, search), retention prune, corrupt-file recovery | 37 | todo |
+| T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (Apple ID, password, 2FA code, or cookies + trust token) in a CloudFerry-owned rclone config; what Apple's current login requires. Output `docs/spikes/icloud-login.md` | 40 | done in B3/B4 |
+| T-0.3.15 | `cloudferry login [provider]`: create/refresh the remote in CloudFerry's own encrypted rclone config (key in libsecret); config default switches to the own config, existing remote stays an advanced option | 23, 40 | done in B3/B4 |
+| T-0.3.11 | Live transfer progress: parse rclone stats, emit on the event stream (not stored) | 37 | done in B2 |
+| T-0.3.12 | History store: SQLite schema, record results, history endpoint (paging, filter, search), retention prune, corrupt-file recovery | 37 | done in B2 |
 | M-0.3 | Milestone report | | todo |
 
 ## v0.4 Nautilus integration
@@ -182,8 +183,8 @@ Prerequisite: `sudo dnf install webkit2gtk4.1-devel nodejs npm`.
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency or bundled, so users never install it by hand (D-035) | 32, 40 | todo |
+| T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency or bundled, so users never install it by hand (D-035) | 32, 40 | done (RPM not built yet: rpm-build missing) |
 | T-0.6.2 | COPR project and build | 32 | todo |
 | T-0.6.3 | Flatpak feasibility + manifest for the desktop app | 32 | todo |
-| T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | todo |
+| T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | done |
 | M-0.6 | Milestone report | | todo |

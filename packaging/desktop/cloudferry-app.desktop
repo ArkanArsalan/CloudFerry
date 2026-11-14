@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CloudFerry
+GenericName=Cloud sync
+Comment=Carries your files between your cloud and your desktop, both ways
+Exec=cloudferry-app
+Icon=cloudferry
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=iCloud;sync;cloud;
+StartupNotify=false

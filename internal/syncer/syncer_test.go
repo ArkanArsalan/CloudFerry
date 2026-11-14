@@ -581,3 +581,47 @@ func TestUnblockNeverForces(t *testing.T) {
 		t.Fatal("Unblock on a healthy pair must do nothing")
 	}
 }
+
+// TestSyncHeld: a sync run inside the idle section goes through the syncer:
+// not forced, reported to OnResult, journal acked, status updated; outside
+// RunIdle it is refused.
+func TestSyncHeld(t *testing.T) {
+	eng := &fakeEngine{}
+	results := make(chan engine.Outcome, 4)
+	cfg := baseCfg()
+	cfg.OnResult = func(r engine.Result, _ error) { results <- r.Outcome }
+	r := newRig(t, cfg, eng)
+	waitFor(t, "start-up sync", 2*time.Second, func() bool { return r.s.Status().State == StateIdle && eng.count() >= 1 })
+	for len(results) > 0 {
+		<-results
+	}
+	if _, err := r.s.SyncHeld(context.Background()); err == nil {
+		t.Fatal("SyncHeld ran outside RunIdle")
+	}
+	if _, err := r.j.Append(journal.Entry{Time: time.Now(), Op: journal.OpWrite, Path: "a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	n := eng.count()
+	var res engine.Result
+	err := r.s.RunIdle(context.Background(), func() (err error) {
+		res, err = r.s.SyncHeld(context.Background())
+		return err
+	})
+	if err != nil || res.Outcome != engine.OK {
+		t.Fatalf("SyncHeld: %v %+v", err, res)
+	}
+	if eng.call(n).req.ForceDeletes {
+		t.Fatal("SyncHeld was forced")
+	}
+	select {
+	case <-results:
+	default:
+		t.Fatal("OnResult was not called")
+	}
+	if c := r.j.PendingCount(); c != 0 {
+		t.Fatalf("journal not acked: %d pending", c)
+	}
+	if st := r.s.Status(); st.LastSync.IsZero() || st.Outcome != "OK" {
+		t.Fatalf("status not updated: %+v", st)
+	}
+}

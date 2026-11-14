@@ -69,7 +69,13 @@ type Request struct {
 	// only such a run retries a unit the guard or an access check stopped;
 	// automatic runs skip it. It is NOT a resync and changes nothing else.
 	UserStarted bool
-	OnProgress  func(Progress)
+	// Only narrows a run in folder (units) mode to the top-level folders that
+	// contain local changes (D-041): folder names, "" for the files directly
+	// in the pair root. Empty means a full cycle: every unit. The units engine
+	// honours it only when ForceDeletes is false; whole mode and the rclone
+	// runner ignore it. It cannot express a resync or a link.
+	Only       []string
+	OnProgress func(Progress)
 }
 
 // Result is the typed result of a run that started.
@@ -161,6 +167,11 @@ const (
 	NeedsRepair
 	NeedsRelink
 	Fatal
+	// KeyUnavailable: CloudFerry's own rclone config is encrypted and rclone
+	// could not get its key (keyring locked, secret service gone, key changed).
+	// rclone could not even read the config, so nothing ran and nothing was
+	// deleted; it is not an empty cloud. It clears when the keyring is unlocked.
+	KeyUnavailable
 	// PartlyBlocked is a folder-mode result: some units finished OK and the
 	// rest (Result.Blocked) are stopped by the delete guard or a missing
 	// folder. Nothing else went wrong.
@@ -168,7 +179,7 @@ const (
 )
 
 var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
-	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "PartlyBlocked"}
+	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "KeyUnavailable", "PartlyBlocked"}
 
 func (o Outcome) String() string {
 	if o >= 0 && int(o) < len(outcomeNames) {

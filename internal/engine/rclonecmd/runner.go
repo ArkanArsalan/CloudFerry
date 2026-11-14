@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezon/cloudferry/internal/engine"
+	"github.com/bezon/cloudferry/internal/platform"
 )
 
 // DefaultStopTimeout is how long rclone gets after SIGTERM before it is
@@ -35,6 +36,11 @@ func permanent(err error) error { return &permanentError{err} }
 type Runner struct {
 	RclonePath   string // absolute path to rclone
 	RcloneConfig string // absolute path or ""; passed as --config when set
+	// PasswordCommand is the --password-command value, set only in own-config
+	// mode (D-035): rclone runs it to read the config key from the credential
+	// store. It is passed to every rclone call on that config; for a config
+	// that is not encrypted rclone never runs it. "" in advanced mode.
+	PasswordCommand string
 	// InnerMounts lists mount points strictly inside local. nil skips the check (tests).
 	InnerMounts func(local string) ([]string, error)
 	StopTimeout time.Duration // default 35 s
@@ -154,6 +160,19 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	return r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
 }
 
+// withKey adds --password-command to the arguments of a call on the own config.
+func (r *Runner) withKey(args []string) []string {
+	if r.PasswordCommand == "" || r.RcloneConfig == "" {
+		return args
+	}
+	return append(args[:len(args):len(args)], "--password-command", r.PasswordCommand)
+}
+
+// Crypt returns the config encryption helper for this runner's own config.
+func (r *Runner) Crypt(store platform.Secrets) ConfigCrypt {
+	return ConfigCrypt{RclonePath: r.RclonePath, Config: r.RcloneConfig, PassCmd: r.PasswordCommand, Store: store}
+}
+
 // execute runs rclone with args, feeds its log to the classifier and returns
 // the typed engine.Result. It is the only place that starts a bisync process.
 func (r *Runner) execute(ctx context.Context, args []string, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
@@ -161,7 +180,7 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	if stop <= 0 {
 		stop = DefaultStopTimeout
 	}
-	cmd := exec.Command(r.RclonePath, args...)
+	cmd := exec.Command(r.RclonePath, r.withKey(args)...)
 	cmd.Env = buildEnv(os.Environ())
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

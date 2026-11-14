@@ -1,0 +1,113 @@
+== flags mentioning paths/listing in bisync help
+      --check-sync string                    Controls comparison of final listings: true|false|only (default: 
+      --recover                              Automatically recover from interruptions without requiring --resy
+  -1, --resync                               Performs the resync run. Equivalent to --resync-mode path1. Consi
+      --resync-mode string                   During resync, prefer the version that is: path1, path2, newer, o
+      --files-from stringArray              Read list of source-file names from file (use - to read from stdin
+      --files-from-raw stringArray          Read list of source-file names from file without any processing of
+      --files-from0 stringArray             Read list of source-file names from file using NUL as separator (u
+      --include stringArray                 Include files matching pattern
+      --include-from stringArray            Read file include patterns from file (use - to read from stdin)
+      --max-age Duration                    Only transfer files younger than this in s or suffix ms|s|m|h|d|w|
+files: local=21 remote=21 trash=0
+== plain no-op run
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs
+[exit 0]
+== edit f01 locally, run with --files-from listing only f01.txt (dry-run FIRST: nothing deleted?)
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --files-from /tmp/cf-cp-spike/out/ff.txt --dry-run
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36m.cloudferry-marker[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[33mFile changed: [35msize (smaller)[0m, [35mtime (newer)[0m[0m[0m - [36mf01.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf02.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf03.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf04.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf05.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf06.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf07.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf08.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf09.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf10.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf11.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf12.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf13.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf14.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf15.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf16.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf17.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf18.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf19.txt[0m
+2026/11/14 15:23:18 NOTICE: - [36mPath1[0m    [35m[31mFile was deleted[0m[0m          - [36mf20.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36m.cloudferry-marker[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf02.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf03.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf04.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf05.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf06.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf07.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf08.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf09.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf10.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf11.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf12.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf13.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf14.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf15.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf16.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf17.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf18.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf19.txt[0m
+2026/11/14 15:23:18 NOTICE: - [34mPath2[0m    [35m[31mFile was deleted[0m[0m          - [36mf20.txt[0m
+2026/11/14 15:23:18 NOTICE: --check-access: [31mFailed to find any files named [36m.cloudferry-marker[0m
+ More info: [34mhttps://rclone.org/bisync/#check-access[0m[0m
+2026/11/14 15:23:18 ERROR : Access test failed: Path1 count 0, Path2 count 0 - .cloudferry-marker
+2026/11/14 15:23:18 ERROR : [31mBisync critical error: check file check failed[0m
+2026/11/14 15:23:18 ERROR : [31mBisync aborted. Must run --resync to recover.[0m
+2026/11/14 15:23:18 NOTICE: 
+Transferred:   	          0 B / 0 B, -, 0 B/s, ETA -
+Errors:                 1 (fatal error encountered)
+Checks:                 2 / 2, 100%, Listed 2
+Elapsed time:         0.0s
+
+2026/11/14 15:23:18 NOTICE: Failed to bisync: bisync aborted
+[exit 7]
+files: local=21 remote=21 trash=0
+== real run with --files-from
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --files-from /tmp/cf-cp-spike/out/ff.txt
+2026/11/14 15:23:18 NOTICE: --check-access: [31mFailed to find any files named [36m.cloudferry-marker[0m
+ More info: [34mhttps://rclone.org/bisync/#check-access[0m[0m
+2026/11/14 15:23:18 ERROR : Access test failed: Path1 count 0, Path2 count 0 - .cloudferry-marker
+2026/11/14 15:23:18 ERROR : [31mBisync critical error: check file check failed[0m
+2026/11/14 15:23:18 ERROR : [31mBisync aborted. Must run --resync to recover.[0m
+2026/11/14 15:23:18 NOTICE: Failed to bisync: bisync aborted
+[exit 7]
+files: local=21 remote=21 trash=0
+== next full bisync (no files-from)
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs
+2026/11/14 15:23:18 ERROR : [31mBisync critical error: cannot find prior Path1 or Path2 listings, likely due to critical error on prior run 
+[35mTip: here are the filenames we were looking for. Do they exist? 
+[0m[36mPath1: [94m/tmp/cf-cp-spike/work/s1/proc_self_cwd_s1_local..proc_self_cwd_s1_remote.path1.lst[0m
+[0m[36mPath2: [94m/tmp/cf-cp-spike/work/s1/proc_self_cwd_s1_local..proc_self_cwd_s1_remote.path2.lst[0m
+[0m[35mTry running this command to inspect the work dir: 
+[0m[96mrclone lsl "/tmp/cf-cp-spike/work/s1"[0m[0m
+2026/11/14 15:23:18 ERROR : [31mBisync aborted. Must run --resync to recover.[0m
+2026/11/14 15:23:18 NOTICE: Failed to bisync: bisync aborted
+[exit 7]
+files: local=21 remote=21 trash=0
+== --include f01.txt on a fresh edit: filters changed -> resync demanded?
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --include f02.txt
+2026/11/14 15:23:18 ERROR : [31mBisync critical error: cannot find prior Path1 or Path2 listings, likely due to critical error on prior run 
+[35mTip: here are the filenames we were looking for. Do they exist? 
+[0m[36mPath1: [94m/tmp/cf-cp-spike/work/s1/proc_self_cwd_s1_local..proc_self_cwd_s1_remote.path1.lst[0m
+[0m[36mPath2: [94m/tmp/cf-cp-spike/work/s1/proc_self_cwd_s1_local..proc_self_cwd_s1_remote.path2.lst[0m
+[0m[35mTry running this command to inspect the work dir: 
+[0m[96mrclone lsl "/tmp/cf-cp-spike/work/s1"[0m[0m
+2026/11/14 15:23:18 ERROR : [31mBisync aborted. Must run --resync to recover.[0m
+2026/11/14 15:23:18 NOTICE: Failed to bisync: bisync aborted
+[exit 7]
+files: local=21 remote=21 trash=0
+== filters-file changed between runs
+$ rclone bisync L R --check-access --check-filename .cloudferry-marker --create-empty-src-dirs --filters-file /tmp/cf-cp-spike/out/flt.txt
+2026/11/14 15:23:18 ERROR : [31mBisync critical error: filters file md5 hash not found (must run --resync): /tmp/cf-cp-spike/out/flt.txt[0m
+2026/11/14 15:23:18 ERROR : [31mBisync aborted. Must run --resync to recover.[0m
+2026/11/14 15:23:18 NOTICE: Failed to bisync: bisync aborted
+[exit 7]
+files: local=21 remote=21 trash=0

@@ -1,0 +1,36 @@
+== link whole pair
+exit 0  0.195 s  listed:   0 change lines
+== whole pair: no-op x3
+exit 0  0.080 s  listed:   0 change lines
+exit 0  0.075 s  listed:   0 change lines
+exit 0  0.075 s  listed:   0 change lines
+== whole pair: 1 file changed in d03 (x3, new change each time)
+exit 0  0.094 s  listed:   0 change lines
+exit 0  0.102 s  listed:   0 change lines
+exit 0  0.094 s  listed:   0 change lines
+== link 11 units (root + d01..d10)
+exit 0  0.036 s  listed:   0 change lines
+link all: 0.723 s
+== unit no-ops: all 11 serial (cost of a full unit cycle)
+exit 0  0.032 s  listed:   0 change lines
+      4 exit 0  0.038 s  listed:   0 change lines
+      1 exit 0  0.039 s  listed:   0 change lines
+      3 exit 0  0.040 s  listed:   0 change lines
+cycle: 0.494 s
+== 1 file changed in d03, ONLY unit d03 runs (x3)
+exit 0  0.050 s  listed:   0 change lines
+exit 0  0.047 s  listed:   0 change lines
+exit 0  0.050 s  listed:   0 change lines
+== correctness: other units still see nothing; remote has the change; full unit cycle clean
+d03/f6 identical both sides
+     10 exit 0
+== a change in a unit that does NOT run is not lost: edit d07, run only d03, then d07 on the 'poll timer'
+exit 0  0.042 s  listed:   0 change lines
+d07 not yet on remote (expected)
+exit 0  0.050 s  listed:   0 change lines
+d07 synced by its own run
+== a file at root while only d03 runs
+exit 0  0.037 s  listed:   0 change lines
+rootfile not touched by unit run (expected)
+exit 0  0.033 s  listed:   0 change lines
+root unit synced it
