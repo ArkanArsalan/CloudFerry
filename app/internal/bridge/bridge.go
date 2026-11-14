@@ -197,6 +197,30 @@ func (s *Service) FolderOff(pair, folder string, removeLocal bool) (api.FolderOf
 	return s.client.FolderOff(pair, folder, removeLocal)
 }
 
+// HomeFolders lists the folders of the user's home folder that can be synced (D-046).
+func (s *Service) HomeFolders(pair string) (api.HomeFolderList, error) {
+	l, err := s.client.HomeFolders(pair)
+	if l.Folders == nil {
+		l.Folders = []api.HomeFolderInfo{}
+	}
+	return l, err
+}
+
+// HomeFolderPreview shows what switching a home folder on would do.
+func (s *Service) HomeFolderPreview(pair, folder string) (api.LinkPreview, error) {
+	return s.client.HomeFolderPreview(pair, folder)
+}
+
+// HomeFolderApply switches a home folder on, with the token of the preview the user saw.
+func (s *Service) HomeFolderApply(pair, folder, token string) (api.Pair, error) {
+	return s.client.HomeFolderApply(pair, folder, token)
+}
+
+// HomeFolderOff stops syncing a home folder; neither side is touched.
+func (s *Service) HomeFolderOff(pair, folder string) (api.FolderOffResult, error) {
+	return s.client.HomeFolderOff(pair, folder)
+}
+
 // OpenFolder opens the pair's local folder in the file manager. The path comes
 // from the daemon and must be an existing directory.
 func (s *Service) OpenFolder(pair string) error {

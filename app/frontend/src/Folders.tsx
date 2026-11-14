@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
+import HomeFolders from "./HomeFolders";
 import type { FolderInfo, FolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -198,9 +199,9 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
             Only the folders switched on are synced. Files directly in the pair folder always sync; they cannot be switched off.
             Switching a folder off never deletes anything in iCloud.
           </p>
-          {(list.folders ?? []).length === 0 && <p className="muted">There are no folders here.</p>}
+          {(list.folders ?? []).filter((f) => !f.home).length === 0 && <p className="muted">There are no folders here.</p>}
           <ul className="folder-list">
-            {(list.folders ?? []).map((f) => (
+            {(list.folders ?? []).filter((f) => !f.home).map((f) => (
               <li key={f.id || f.name} className={`folder ${f.state}`}>
                 <label>
                   <input type="checkbox" disabled={!!busy} checked={f.state === "on" || f.state === "missing"} onChange={() => toggle(f)} />
@@ -273,6 +274,8 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
           )}
         </>
       )}
+      <HomeFolders pair={pair} mode={list.mode} busy={!!busy} onChanged={load}
+        onEnableFolders={list.mode !== "units" && !choosing ? startChoosing : undefined} />
     </section>
   );
 }

@@ -106,6 +106,11 @@ export interface FolderInfo {
      * result of the folder's last sync, "" if none
      */
     "outcome": string;
+
+    /**
+     * a home folder (D-046): synced in place from the user's home folder
+     */
+    "home"?: boolean;
 }
 
 /**
@@ -209,6 +214,39 @@ export interface HistoryFilter {
      * default 50, at most 500
      */
     "limit": number;
+}
+
+/**
+ * HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
+ */
+export interface HomeFolderInfo {
+    "name": string;
+
+    /**
+     * "on" or "off"
+     */
+    "state": string;
+
+    /**
+     * why an "off" folder cannot be switched on now, "" if it can
+     */
+    "reason": string;
+
+    /**
+     * result of the folder's last sync, "" if none
+     */
+    "outcome": string;
+}
+
+/**
+ * HomeFolderList is the answer of GET /v1/pairs/{name}/home-folders.
+ */
+export interface HomeFolderList {
+    /**
+     * "whole" or "units"; home folders need "units"
+     */
+    "mode": string;
+    "folders": HomeFolderInfo[] | null;
 }
 
 /**

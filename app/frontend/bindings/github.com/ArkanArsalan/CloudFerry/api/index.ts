@@ -15,6 +15,8 @@ export type {
     FoldersEnableResult,
     HistoryEntry,
     HistoryFilter,
+    HomeFolderInfo,
+    HomeFolderList,
     LinkPreview,
     LinkRename,
     LoginContinueRequest,

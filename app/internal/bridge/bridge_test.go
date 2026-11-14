@@ -196,3 +196,59 @@ func TestConfirmDeletesCallsDaemonAndKeepsItsMessage(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestHomeFolderBindingsReachTheDaemon(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		var b api.LinkApplyRequest
+		json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path+" "+b.Token)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/pairs/p/home-folders":
+			w.Write([]byte(`{"mode":"whole"}`))
+		case "/v1/pairs/p/home-folders/Pictures/preview":
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(`{"error":{"code":"conflict","message":"enable folder mode first"}}`))
+		default:
+			w.Write([]byte(`{}`))
+		}
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	s := New(sock, &rec{})
+	l, err := s.HomeFolders("p")
+	if err != nil || l.Mode != "whole" || l.Folders == nil {
+		t.Fatalf("home folders: %+v %v", l, err)
+	}
+	if _, err := s.HomeFolderPreview("p", "Pictures"); err == nil || !strings.Contains(err.Error(), "enable folder mode first") {
+		t.Fatalf("refusal not kept as is: %v", err)
+	}
+	if _, err := s.HomeFolderApply("p", "Documents", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HomeFolderOff("p", "Documents"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		"GET /v1/pairs/p/home-folders ",
+		"POST /v1/pairs/p/home-folders/Pictures/preview ",
+		"POST /v1/pairs/p/home-folders/Documents/apply tok",
+		"POST /v1/pairs/p/home-folders/Documents/off ",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
