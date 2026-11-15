@@ -392,3 +392,25 @@ func (c *Client) HomeFolderOff(name, folder string) (FolderOffResult, error) {
 	err := c.doBodyT(2*time.Minute, "POST", homePath(name, folder, "off"), nil, &r)
 	return r, err
 }
+
+// HomeFilesPreview shows what syncing the files directly in the home folder
+// would do (home mode, D-048); like LinkPreview.
+func (c *Client) HomeFilesPreview(name string) (LinkPreview, error) {
+	var pv LinkPreview
+	err := c.doBodyT(10*time.Minute, "POST", pairPath(name, "home-files/preview"), nil, &pv)
+	return pv, err
+}
+
+// HomeFilesApply starts syncing the files directly in the home folder with the token of a preview that was shown.
+func (c *Client) HomeFilesApply(name, token string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(0, "POST", pairPath(name, "home-files/apply"), LinkApplyRequest{Token: token}, &p)
+	return p, err
+}
+
+// HomeFilesOff stops syncing the files directly in the home folder; nothing is deleted.
+func (c *Client) HomeFilesOff(name string) (FolderOffResult, error) {
+	var r FolderOffResult
+	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "home-files/off"), nil, &r)
+	return r, err
+}

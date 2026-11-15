@@ -70,3 +70,4 @@ One line per completed task, newest last.
 - 2026-11-15 M-1.0 fixes (QA APPROVE with conditions): delete floor no longer lets a small folder be emptied without asking (D-047); Nautilus menu inside home folders; a new cloud folder named like a home folder is not switched on automatically.
 - 2026-11-15 M-1.0: milestone report, graphify; waiting for Arkan's tests and publishing.
 - 2026-11-15 V1-1 fix 1: 'cloudferry service install' works before setup (no config file yet) and points new users to the app; missing-config help no longer asks for an own rclone remote.
+- 2026-11-15 D-048: home mode (whole home folder <-> Fedora Link, toggles per top-level folder) and app redesign planned as V1-4, V1-5.

@@ -1,0 +1,456 @@
+// Package api is the public client side of the CloudFerry daemon API
+// (docs/API.md): the JSON types and a client for the unix socket. It uses only
+// the standard library so other programs (the desktop app) can import it.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+)
+
+// Pair states as written in Pair.State (docs/API.md).
+const (
+	StatePaused = "paused"
+)
+
+// Pair is one sync pair as the API shows it. JSON names are pinned by docs/API.md.
+type Pair struct {
+	Name        string     `json:"name"`
+	Local       string     `json:"local"`
+	Remote      string     `json:"remote"`
+	Provider    string     `json:"provider"`
+	Linked      bool       `json:"linked"`
+	Paused      bool       `json:"paused"`
+	State       string     `json:"state"`
+	Reason      string     `json:"reason"`
+	Outcome     string     `json:"outcome"`
+	LastSync    *time.Time `json:"last_sync"`
+	LastAttempt *time.Time `json:"last_attempt"`
+	NextRetry   *time.Time `json:"next_retry"`
+	Pending     int        `json:"pending"`
+	Conflicts   []string   `json:"conflicts"`
+	WouldDelete []string   `json:"would_delete"`
+	Skipped     []string   `json:"skipped"`
+	Unreadable  []string   `json:"unreadable"`
+	WebURL      string     `json:"web_url"`
+	AuthHelp    string     `json:"auth_help"`
+	// AuthAgeDays is the whole days since the cloud sign-in was last confirmed; null if unknown.
+	AuthAgeDays *int `json:"auth_age_days"`
+}
+
+// Normalize makes nil lists encode as [] instead of null.
+func (p *Pair) Normalize() {
+	for _, l := range []*[]string{&p.Conflicts, &p.WouldDelete, &p.Skipped, &p.Unreadable} {
+		if *l == nil {
+			*l = []string{}
+		}
+	}
+}
+
+// Data of the event kinds (docs/API.md). "state" carries a Pair.
+type (
+	// ProgressData is the data of a "progress" event.
+	ProgressData struct {
+		Bytes      int64  `json:"bytes"`
+		TotalBytes int64  `json:"total_bytes"`
+		Transfers  int    `json:"transfers"`
+		File       string `json:"file"`
+	}
+	// TransferData is the data of a "transfer" event.
+	TransferData struct {
+		Op   string `json:"op"`
+		Path string `json:"path"`
+	}
+	// ConflictData is the data of a "conflict" event.
+	ConflictData struct {
+		Path string `json:"path"`
+		Copy string `json:"copy"`
+	}
+	// ErrorData is the data of an "error" event.
+	ErrorData struct {
+		Message string `json:"message"`
+	}
+)
+
+// FileState is one answer of GET /v1/files/status.
+type FileState struct {
+	Path  string `json:"path"`
+	State string `json:"state"` // synced, syncing, pending, conflict, error, off, ignored, outside
+}
+
+// FilesData is the data of a "files" event: paths whose state may have
+// changed (with their parent folders up to the pair folder), absolute. All is
+// true, and Paths empty, when there are too many to list.
+type FilesData struct {
+	Pair  string   `json:"pair"`
+	Paths []string `json:"paths"`
+	All   bool     `json:"all,omitempty"`
+}
+
+// MaxFileStatusPaths is how many paths one GET /v1/files/status may ask for.
+const MaxFileStatusPaths = 1000
+
+// SocketPath is where the daemon listens inside the runtime directory.
+func SocketPath(runtimeDir string) string { return filepath.Join(runtimeDir, "daemon.sock") }
+
+// Event is one line of the event stream (docs/API.md). Data is the kind's JSON.
+type Event struct {
+	Seq  int64           `json:"seq"`
+	Time time.Time       `json:"time"`
+	Pair string          `json:"pair"`
+	Kind string          `json:"kind"`
+	Data json.RawMessage `json:"data"`
+}
+
+// HistoryEntry is one history row (docs/API.md).
+type HistoryEntry struct {
+	ID      int64     `json:"id"`
+	Time    time.Time `json:"time"`
+	Pair    string    `json:"pair"`
+	Kind    string    `json:"kind"`
+	Op      string    `json:"op"`
+	Path    string    `json:"path"`
+	Message string    `json:"message"`
+}
+
+// HistoryFilter selects history entries. Zero fields match everything.
+type HistoryFilter struct {
+	Pair   string `json:"pair"`
+	Kind   string `json:"kind"`
+	Q      string `json:"q"`      // case-insensitive (ASCII) substring of path or message
+	Before int64  `json:"before"` // only entries with id < Before (paging); 0 = from the newest
+	Limit  int    `json:"limit"`  // default 50, at most 500
+}
+
+// HistoryPage is the answer of GET /v1/history. NextBefore is null on the last page.
+type HistoryPage struct {
+	Entries    []HistoryEntry `json:"entries"`
+	NextBefore *int64         `json:"next_before"`
+}
+
+// Conflict is one conflict copy that still exists (GET /v1/conflicts). The
+// size and time fields describe the two files now; the times are null if the
+// original no longer exists.
+type Conflict struct {
+	Pair          string     `json:"pair"`
+	Path          string     `json:"path"`
+	Copy          string     `json:"copy"`
+	Time          time.Time  `json:"time"`
+	OriginalSize  int64      `json:"original_size"`
+	OriginalMTime *time.Time `json:"original_mtime"`
+	CopySize      int64      `json:"copy_size"`
+	CopyMTime     *time.Time `json:"copy_mtime"`
+}
+
+// Values of ResolveRequest.Keep.
+const (
+	KeepOriginal = "original"
+	KeepCopy     = "copy"
+	KeepBoth     = "both"
+)
+
+// ResolveRequest is the body of POST /v1/conflicts/resolve.
+type ResolveRequest struct {
+	Pair string `json:"pair"`
+	Path string `json:"path"`
+	Copy string `json:"copy"`
+	Keep string `json:"keep"`
+}
+
+// Config is the effective configuration (GET /v1/config). It holds no secrets.
+type Config struct {
+	ConfigPath string       `json:"config_path"`
+	Daemon     ConfigDaemon `json:"daemon"`
+	Pairs      []ConfigPair `json:"pairs"`
+}
+
+// ConfigDaemon is the daemon part of Config.
+type ConfigDaemon struct {
+	Notifications bool   `json:"notifications"`
+	RcloneMode    string `json:"rclone_mode"` // "own" (CloudFerry's own rclone config) or "advanced" (rclone's)
+	// RcloneConfigEncrypted is set in own mode only: whether CloudFerry's rclone
+	// config is encrypted (key in the credential store). false also when the
+	// config does not exist yet or there is no keyring.
+	RcloneConfigEncrypted *bool `json:"rclone_config_encrypted,omitempty"`
+}
+
+// ConfigPair is one pair of Config, with every default applied. Durations are
+// in seconds; TrashRetention is "forever" or like "30d".
+type ConfigPair struct {
+	Name             string   `json:"name"`
+	Local            string   `json:"local"`
+	Remote           string   `json:"remote"`
+	Provider         string   `json:"provider"`
+	Debounce         int      `json:"debounce"`
+	MaxWait          int      `json:"max_wait"`
+	PollInterval     int      `json:"poll_interval"`
+	MaxDeletePercent int      `json:"max_delete_percent"`
+	TrashRetention   string   `json:"trash_retention"`
+	Ignore           []string `json:"ignore"`
+}
+
+// TrashItem is one file in a pair's local trash (GET /v1/trash).
+type TrashItem struct {
+	Pair    string    `json:"pair"`
+	RunID   string    `json:"run_id"`
+	RunTime time.Time `json:"run_time"`
+	Path    string    `json:"path"`
+	Size    int64     `json:"size"`
+}
+
+// RestoreRequest is the body of POST /v1/trash/restore.
+type RestoreRequest struct {
+	Pair  string `json:"pair"`
+	RunID string `json:"run_id"`
+	Path  string `json:"path"`
+}
+
+// RestoreResult is its answer.
+type RestoreResult struct {
+	RestoredAs string `json:"restored_as"`
+}
+
+// Health is the answer of GET /v1/health.
+type Health struct {
+	Version string `json:"version"`
+	PID     int    `json:"pid"`
+}
+
+// DaemonInfo is the "daemon" part of Status.
+type DaemonInfo struct {
+	Version string    `json:"version"`
+	PID     int       `json:"pid"`
+	Started time.Time `json:"started"`
+}
+
+// Status is the answer of GET /v1/status.
+type Status struct {
+	Daemon DaemonInfo `json:"daemon"`
+	Pairs  []Pair     `json:"pairs"`
+	// SetupNeeded is true while no folder is configured: the app then starts
+	// its first-run flow.
+	SetupNeeded bool `json:"setup_needed"`
+}
+
+// AddPairRequest is the body of POST /v1/pairs (provider icloud, CloudFerry's own rclone config).
+type AddPairRequest struct {
+	Name       string `json:"name"`
+	Local      string `json:"local"`
+	RemotePath string `json:"remote_path"`
+	// HomeMode (D-048): the pair's local side is the user's home folder; Local
+	// must be empty. Folders are switched on one by one (home-folders), files
+	// directly in the home folder through home-files.
+	HomeMode bool `json:"home_mode,omitempty"`
+}
+
+// LoginStartRequest is the body of POST /v1/pairs/{name}/login/start. The
+// password is handed to rclone and never kept by the daemon.
+type LoginStartRequest struct {
+	AppleID  string `json:"apple_id"`
+	Password string `json:"password"`
+}
+
+// LoginContinueRequest is the body of POST /v1/pairs/{name}/login/continue:
+// the State of the previous answer and the user's answer to its Question.
+type LoginContinueRequest struct {
+	State  string `json:"state"`
+	Answer string `json:"answer"`
+}
+
+// LoginQuestion is a question rclone asks while signing in (for example the 2FA code).
+type LoginQuestion struct {
+	Name    string `json:"name"`
+	Help    string `json:"help"`
+	Secret  bool   `json:"secret"`
+	Default string `json:"default"`
+}
+
+// LoginStep is the answer of both login endpoints: either Done, or a Question
+// to answer through login/continue with this State. Error says why the
+// previous answer was not accepted (for example a wrong code).
+type LoginStep struct {
+	Done     bool           `json:"done"`
+	State    string         `json:"state,omitempty"`
+	Question *LoginQuestion `json:"question,omitempty"`
+	Error    string         `json:"error,omitempty"`
+}
+
+// LinkRename is one planned rename of the first link: the local copy of Path
+// becomes LocalBecomes (both versions are kept).
+type LinkRename struct {
+	Path         string `json:"path"`
+	LocalBecomes string `json:"local_becomes"`
+}
+
+// LinkPreview is the answer of POST /v1/pairs/{name}/link/preview. Each list
+// holds at most LinkListMax entries; the *_count fields are the real totals.
+type LinkPreview struct {
+	Local         string       `json:"local"`
+	Remote        string       `json:"remote"`
+	Uploads       []string     `json:"uploads"`
+	UploadCount   int          `json:"upload_count"`
+	Downloads     []string     `json:"downloads"`
+	DownloadCount int          `json:"download_count"`
+	Renames       []LinkRename `json:"renames"`
+	RenameCount   int          `json:"rename_count"`
+	Identical     int          `json:"identical"`
+	CreatedRemote bool         `json:"created_remote"`
+	SizeOnly      bool         `json:"size_only"`
+	Token         string       `json:"token"`
+}
+
+// LinkListMax caps each list of a LinkPreview.
+const LinkListMax = 200
+
+// LinkApplyRequest is the body of POST /v1/pairs/{name}/link/apply: the token of a preview that was shown.
+type LinkApplyRequest struct {
+	Token string `json:"token"`
+}
+
+// FolderInfo is one top-level folder of a pair (FR-39).
+type FolderInfo struct {
+	Name    string `json:"name"`
+	ID      string `json:"id"`
+	Where   string `json:"where"`          // "local", "cloud", "both" or "none" (only remembered)
+	State   string `json:"state"`          // "on", "off", "new" (not decided yet, not synced) or "missing" (on, but absent on one side)
+	Reason  string `json:"reason"`         // why, for "new" and "missing"
+	Outcome string `json:"outcome"`        // result of the folder's last sync, "" if none
+	Home    bool   `json:"home,omitempty"` // a home folder (D-046): synced in place from the user's home folder
+}
+
+// HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
+type HomeFolderInfo struct {
+	Name      string `json:"name"`
+	State     string `json:"state"`      // "on" or "off"
+	Reason    string `json:"reason"`     // why an "off" folder cannot be switched on now, "" if it can
+	Outcome   string `json:"outcome"`    // result of the folder's last sync, "" if none
+	Where     string `json:"where"`      // "local", "cloud" (made on another device) or "both" (D-048)
+	SizeBytes int64  `json:"size_bytes"` // size on this computer; -1 while still being counted (D-048)
+	Suggested bool   `json:"suggested"`  // pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
+}
+
+// HomeRootFiles is the state of the visible files directly in the home folder
+// (synced with the files directly in the cloud folder, D-048).
+type HomeRootFiles struct {
+	State     string `json:"state"` // "on" or "off"
+	Count     int    `json:"count"`
+	SizeBytes int64  `json:"size_bytes"`
+	Outcome   string `json:"outcome"`
+}
+
+// HomeFolderList is the answer of GET /v1/pairs/{name}/home-folders.
+type HomeFolderList struct {
+	Mode      string           `json:"mode"` // "whole" or "units"; home folders need "units"
+	HomeMode  bool             `json:"home_mode"`
+	Folders   []HomeFolderInfo `json:"folders"`
+	RootFiles *HomeRootFiles   `json:"root_files,omitempty"` // home mode only
+}
+
+// FolderList is the answer of GET /v1/pairs/{name}/folders.
+type FolderList struct {
+	Mode    string       `json:"mode"` // "whole" or "units"
+	Folders []FolderInfo `json:"folders"`
+}
+
+// FoldersEnableRequest is the body of POST /v1/pairs/{name}/folders/enable:
+// the folders to leave off; every other folder is switched on.
+type FoldersEnableRequest struct {
+	Off []string `json:"off"`
+}
+
+// FoldersEnableResult says what enabling folder mode did.
+type FoldersEnableResult struct {
+	Linked    []string `json:"linked"`     // folders that are on now
+	Off       []string `json:"off"`        // folders left off
+	WholeKept string   `json:"whole_kept"` // where the old whole-pair sync state was kept ("" if none)
+}
+
+// FoldersDisableRequest is the body of POST /v1/pairs/{name}/folders/disable:
+// every folder that is off or new must be named; it becomes part of the whole sync.
+type FoldersDisableRequest struct {
+	IncludeOff []string `json:"include_off"`
+}
+
+// FoldersDisableResult says what going back to a whole pair did.
+type FoldersDisableResult struct {
+	Included  []string `json:"included"`   // off or new folders that are part of the whole sync now
+	UnitsKept string   `json:"units_kept"` // where the folder-mode state was kept ("" if none)
+}
+
+// FolderOffRequest is the body of POST /v1/pairs/{name}/folders/{folder}/off.
+type FolderOffRequest struct {
+	RemoveLocal bool `json:"remove_local"`
+}
+
+// FolderOffResult says what switching a folder off did.
+type FolderOffResult struct {
+	RemovedLocal bool   `json:"removed_local"` // the local folder was moved into the pair's trash
+	TrashRun     string `json:"trash_run"`     // that trash run's id
+	Unblocked    bool   `json:"unblocked"`     // the pair was blocked by the delete guard because of this folder and is normal again
+	Warning      string `json:"warning"`
+}
+
+// Error is the body of every non-2xx answer.
+type Error struct {
+	Error ErrorBody `json:"error"`
+}
+
+// ErrorBody is {"code": ..., "message": ...}.
+type ErrorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Error codes.
+const (
+	CodeNotFound    = "not_found"
+	CodeBadRequest  = "bad_request"
+	CodeConflict    = "conflict"
+	CodeUnavailable = "unavailable"
+	CodeInternal    = "internal"
+)
+
+// Sentinel errors a Backend returns (wrapped with %w and a plain-English
+// message); the server maps them to API codes.
+var (
+	ErrNotFound   = errors.New("not found")
+	ErrConflict   = errors.New("conflict")
+	ErrBadRequest = errors.New("bad request")
+	// ErrUnavailable: the feature cannot be used right now (for example the history store).
+	ErrUnavailable = errors.New("unavailable")
+	// ErrNoDaemon is returned by Client when nobody answers on the socket.
+	ErrNoDaemon = errors.New("cloudferry is not running")
+)
+
+// APIError is an error answer seen by the Client. errors.Is matches it with
+// the sentinel of its code.
+type APIError struct {
+	HTTPStatus int
+	Code       string
+	Message    string
+}
+
+func (e *APIError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("%s (HTTP %d)", e.Code, e.HTTPStatus)
+	}
+	return e.Message
+}
+
+// Is lets errors.Is(err, ErrNotFound) work on a client error.
+func (e *APIError) Is(target error) bool {
+	switch target {
+	case ErrNotFound:
+		return e.Code == CodeNotFound
+	case ErrConflict:
+		return e.Code == CodeConflict
+	case ErrBadRequest:
+		return e.Code == CodeBadRequest
+	case ErrUnavailable:
+		return e.Code == CodeUnavailable
+	}
+	return false
+}

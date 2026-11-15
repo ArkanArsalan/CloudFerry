@@ -240,6 +240,10 @@ type AddPairRequest struct {
 	Name       string `json:"name"`
 	Local      string `json:"local"`
 	RemotePath string `json:"remote_path"`
+	// HomeMode (D-048): the pair's local side is the user's home folder; Local
+	// must be empty. Folders are switched on one by one (home-folders), files
+	// directly in the home folder through home-files.
+	HomeMode bool `json:"home_mode,omitempty"`
 }
 
 // LoginStartRequest is the body of POST /v1/pairs/{name}/login/start. The
@@ -319,16 +323,30 @@ type FolderInfo struct {
 
 // HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
 type HomeFolderInfo struct {
-	Name    string `json:"name"`
-	State   string `json:"state"`   // "on" or "off"
-	Reason  string `json:"reason"`  // why an "off" folder cannot be switched on now, "" if it can
-	Outcome string `json:"outcome"` // result of the folder's last sync, "" if none
+	Name      string `json:"name"`
+	State     string `json:"state"`      // "on" or "off"
+	Reason    string `json:"reason"`     // why an "off" folder cannot be switched on now, "" if it can
+	Outcome   string `json:"outcome"`    // result of the folder's last sync, "" if none
+	Where     string `json:"where"`      // "local", "cloud" (made on another device) or "both" (D-048)
+	SizeBytes int64  `json:"size_bytes"` // size on this computer; -1 while still being counted (D-048)
+	Suggested bool   `json:"suggested"`  // pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
+}
+
+// HomeRootFiles is the state of the visible files directly in the home folder
+// (synced with the files directly in the cloud folder, D-048).
+type HomeRootFiles struct {
+	State     string `json:"state"` // "on" or "off"
+	Count     int    `json:"count"`
+	SizeBytes int64  `json:"size_bytes"`
+	Outcome   string `json:"outcome"`
 }
 
 // HomeFolderList is the answer of GET /v1/pairs/{name}/home-folders.
 type HomeFolderList struct {
-	Mode    string           `json:"mode"` // "whole" or "units"; home folders need "units"
-	Folders []HomeFolderInfo `json:"folders"`
+	Mode      string           `json:"mode"` // "whole" or "units"; home folders need "units"
+	HomeMode  bool             `json:"home_mode"`
+	Folders   []HomeFolderInfo `json:"folders"`
+	RootFiles *HomeRootFiles   `json:"root_files,omitempty"` // home mode only
 }
 
 // FolderList is the answer of GET /v1/pairs/{name}/folders.
