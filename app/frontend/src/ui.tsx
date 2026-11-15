@@ -1,0 +1,99 @@
+// Small shared building blocks: dialog, toggle, progress bar, skeleton, empty state, file list.
+import { ReactNode, useEffect, useId, useRef } from "react";
+import { Icon } from "./icons";
+
+export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A modal dialog on the native <dialog> element: focus stays inside, Escape closes it. */
+export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => { if (d?.open) d.close(); };
+  }, []);
+  return (
+    <dialog ref={ref} className={props.wide ? "dialog wide" : "dialog"} aria-labelledby={id}
+      onCancel={(e) => { e.preventDefault(); props.onClose(); }}
+      onClick={(e) => { if (e.target === ref.current) props.onClose(); }}>
+      <div className="dialog-body">
+        <h2 id={id}>{props.title}</h2>
+        {props.children}
+      </div>
+    </dialog>
+  );
+}
+
+export function Toggle(props: { checked: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <label className="switch">
+      <input type="checkbox" role="switch" aria-label={props.label} checked={props.checked} disabled={props.disabled}
+        onChange={(e) => props.onChange(e.target.checked)} />
+      <span className="track" aria-hidden="true" />
+    </label>
+  );
+}
+
+/** A progress bar; `value` null means "working, no percentage yet". */
+export function Bar(props: { value: number | null; label: string }) {
+  const { value, label } = props;
+  return (
+    <div className={value === null ? "bar indeterminate" : "bar"} role="progressbar" aria-label={label}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={value ?? undefined}>
+      <span style={value === null ? undefined : { width: `${value}%` }} />
+    </div>
+  );
+}
+
+export function Spinner() {
+  return <span className="spinner" aria-hidden="true" />;
+}
+
+/** Grey placeholder rows while a list loads. */
+export function Skeleton(props: { rows?: number; label?: string }) {
+  return (
+    <div className="skeleton" role="status" aria-label={props.label ?? "Loading"}>
+      {Array.from({ length: props.rows ?? 3 }, (_, i) => (
+        <div key={i} className="skel-row"><span className="skel round" /><span className="skel line" style={{ width: `${70 - i * 12}%` }} /><span className="skel short" /></div>
+      ))}
+    </div>
+  );
+}
+
+export function Empty(props: { icon: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      <span className="empty-icon"><Icon name={props.icon} size={28} /></span>
+      <p className="empty-title">{props.title}</p>
+      {props.children && <p className="muted">{props.children}</p>}
+    </div>
+  );
+}
+
+export function Notice(props: { tone: "ok" | "bad" | "warn" | "info"; children: ReactNode; onClose?: () => void }) {
+  const icon = props.tone === "ok" ? "check-circle" : props.tone === "info" ? "info" : "alert";
+  return (
+    <div className={`notice ${props.tone}`} role={props.tone === "bad" ? "alert" : "status"}>
+      <Icon name={icon} size={18} />
+      <span>{props.children}</span>
+      {props.onClose && <button className="icon-btn" onClick={props.onClose} aria-label="Dismiss"><Icon name="x" size={16} /></button>}
+    </div>
+  );
+}
+
+/** At most `max` names in an expandable list, then "…and N more". */
+export function FileList(props: { title: string; names: string[]; total: number; max?: number; render?: (n: string) => ReactNode }) {
+  const { title, names, total, max = 200, render } = props;
+  if (total === 0) return null;
+  const shown = names.slice(0, max);
+  return (
+    <details className="filelist">
+      <summary>{title} <span className="count">{total}</span></summary>
+      <ul>
+        {shown.map((n) => <li key={n}>{render ? render(n) : n}</li>)}
+        {total > shown.length && <li className="muted">…and {total - shown.length} more</li>}
+      </ul>
+    </details>
+  );
+}

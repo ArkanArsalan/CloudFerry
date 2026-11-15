@@ -27,5 +27,6 @@ export type {
     Pair,
     ProgressData,
     ResolveRequest,
-    Status
+    Status,
+    TrashItem
 } from "./models.js";

@@ -1,0 +1,189 @@
+// Plain helpers of the new screens: banner wording, activity items, dates (V1-6).
+import {
+  DaemonEvent, Pair, Progress, deleteCountText, guardFolders, guardStopped, relativeTime,
+} from "./model";
+
+export type Tone = "ok" | "info" | "warn" | "bad";
+export type BannerKind =
+  | "ok" | "syncing" | "pending" | "paused" | "offline" | "retrying" | "keyring" | "signin" | "needs-you" | "error";
+
+export interface Banner {
+  kind: BannerKind;
+  tone: Tone;
+  title: string;
+  detail?: string;
+  /** The main action next to Sync now / Pause. */
+  action?: "signin" | "review";
+  progress?: Progress;
+  linking?: boolean;
+}
+
+function priority(p: Pair): number {
+  if (p.state === "auth-required") return 100;
+  if (guardStopped(p)) return 90;
+  if (p.state === "error" || p.state === "blocked" || p.state === "attention" || p.state === "unlinked") return 85;
+  if (p.state === "backoff") return 70;
+  if (p.state === "offline") return 60;
+  if (p.paused || p.state === "paused") return 50;
+  if (p.state === "syncing") return 40;
+  if (p.state === "pending") return 30;
+  return 0;
+}
+
+/** The pair that decides the banner: the one that needs the user most. */
+export function worstPair(pairs: Pair[]): Pair | undefined {
+  return [...pairs].sort((a, b) => priority(b) - priority(a))[0];
+}
+
+function inMinutes(iso: string | null | undefined, now: number): string {
+  if (!iso) return "a moment";
+  const m = Math.ceil((Date.parse(iso) - now) / 60000);
+  return m <= 1 ? "a minute" : `${m} minutes`;
+}
+
+/** One line for the top of the main window. `linking` names a folder that is being set up. */
+export function bannerFor(
+  pairs: Pair[], progress: Record<string, Progress>, linking: { name: string; waiting: number } | null, now: number,
+): Banner {
+  const p = worstPair(pairs);
+  if (!p) return { kind: "ok", tone: "ok", title: "Nothing is set up yet." };
+  const prog = progress[p.name];
+  if (p.state === "auth-required") {
+    return { kind: "signin", tone: "bad", title: "Your iCloud sign-in expired.", detail: "Sign in again to continue. Nothing was lost.", action: "signin" };
+  }
+  if (guardStopped(p)) {
+    const names = p.would_delete ?? [];
+    const folders = guardFolders(names);
+    const count = deleteCountText(names.length);
+    const title = folders.length === 1 ? `${folders[0]} needs you: ${count} would be deleted.`
+      : folders.length > 1 ? `${folders.length} folders need you: ${count} would be deleted.`
+      : `Your files need you: ${count} would be deleted.`;
+    return { kind: "needs-you", tone: "bad", title, detail: "CloudFerry stopped this sync. Nothing has been deleted.", action: "review" };
+  }
+  if (p.state === "attention" || p.state === "blocked" || p.state === "unlinked") {
+    return { kind: "error", tone: "bad", title: p.reason || "A folder needs you.", detail: "Nothing was lost." };
+  }
+  if (p.state === "error") {
+    return { kind: "error", tone: "bad", title: "Something went wrong.", detail: p.reason || "Nothing was lost." };
+  }
+  if (p.state === "backoff" && p.outcome === "KeyUnavailable") {
+    return { kind: "keyring", tone: "warn", title: "Unlock your keyring so CloudFerry can reach iCloud.", detail: "Nothing is lost. CloudFerry tries again by itself." };
+  }
+  if (p.state === "backoff") {
+    return { kind: "retrying", tone: "warn", title: `Something went wrong. Trying again in ${inMinutes(p.next_retry, now)}.`, detail: p.reason || undefined };
+  }
+  if (p.state === "offline") {
+    return { kind: "offline", tone: "warn", title: "Offline. CloudFerry will sync when you are back online." };
+  }
+  if (p.paused || p.state === "paused") {
+    return { kind: "paused", tone: "warn", title: "Paused. Changes are remembered and sync when you resume." };
+  }
+  if (p.state === "syncing") {
+    if (linking) {
+      return {
+        kind: "syncing", tone: "info", title: `Setting up ${linking.name}…`, linking: true, progress: prog,
+        detail: linking.waiting > 0 ? `${linking.waiting} more waiting for their turn` : undefined,
+      };
+    }
+    const n = prog?.transfers ?? 0;
+    return { kind: "syncing", tone: "info", title: n > 0 ? `Syncing ${n} file${n === 1 ? "" : "s"}…` : "Syncing…", progress: prog };
+  }
+  if (p.state === "pending") {
+    return { kind: "pending", tone: "warn", title: `${p.pending} change${p.pending === 1 ? "" : "s"} waiting to sync.` };
+  }
+  return { kind: "ok", tone: "ok", title: `Everything is up to date. Last sync ${relativeTime(p.last_sync, now)}.` };
+}
+
+export type ActKind = "upload" | "download" | "trash" | "cloud-trash" | "conflict" | "error";
+
+export interface Act {
+  key: string;
+  time: string;
+  kind: ActKind;
+  path: string;
+  text: string;
+}
+
+const TRANSFER: Record<string, { kind: ActKind; text: string }> = {
+  upload: { kind: "upload", text: "Uploaded to iCloud" },
+  download: { kind: "download", text: "Downloaded to this computer" },
+  "delete-local": { kind: "trash", text: "Moved to the CloudFerry trash" },
+  "delete-remote": { kind: "cloud-trash", text: "Moved to Recently Deleted in iCloud" },
+};
+
+export function actFromHistory(e: { id: number; time: string; kind: string; op: string; path: string; message: string }): Act | null {
+  const base = { key: `h${e.id}`, time: e.time, path: e.path };
+  if (e.kind === "transfer") {
+    const t = TRANSFER[e.op];
+    return t ? { ...base, ...t } : { ...base, kind: "upload", text: e.op };
+  }
+  if (e.kind === "conflict") {
+    return { ...base, kind: "conflict", text: e.op === "resolved" ? `Conflict resolved: ${e.message}` : `Both versions kept (${e.message})` };
+  }
+  if (e.kind === "error") return { ...base, kind: "error", text: e.message || "Something went wrong" };
+  return null; // "sync" summaries are not shown
+}
+
+export function actFromEvent(ev: DaemonEvent): Act | null {
+  const base = { key: `e${ev.seq}`, time: ev.time };
+  const d = ev.data ?? {};
+  if (ev.kind === "transfer") {
+    const t = TRANSFER[d.op];
+    return t ? { ...base, ...t, path: d.path ?? "" } : null;
+  }
+  if (ev.kind === "conflict") return { ...base, kind: "conflict", path: d.path ?? "", text: `Both versions kept (${d.copy})` };
+  if (ev.kind === "error") return { ...base, kind: "error", path: "", text: d.message ?? "Something went wrong" };
+  return null;
+}
+
+export const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "upload", label: "Uploads" },
+  { id: "download", label: "Downloads" },
+  { id: "delete", label: "Deletes" },
+  { id: "conflict", label: "Conflicts" },
+  { id: "error", label: "Errors" },
+] as const;
+export type FilterId = (typeof FILTERS)[number]["id"];
+
+/** The daemon filters history by kind only, so uploads/downloads/deletes ask for "transfer" and narrow here. */
+export function filterKind(f: FilterId): string {
+  return f === "all" ? "" : f === "conflict" || f === "error" ? f : "transfer";
+}
+
+export function filterMatches(f: FilterId, a: Act): boolean {
+  switch (f) {
+    case "all": return true;
+    case "upload": return a.kind === "upload";
+    case "download": return a.kind === "download";
+    case "delete": return a.kind === "trash" || a.kind === "cloud-trash";
+    case "conflict": return a.kind === "conflict";
+    case "error": return a.kind === "error";
+  }
+}
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+/** "today 14:02", "yesterday 09:30" or "12 Nov 09:30". */
+export function whenText(iso: string | null | undefined, now: number): string {
+  if (!iso) return "unknown";
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (sameDay(d, new Date(now))) return `today ${t}`;
+  if (sameDay(d, new Date(now - 86400000))) return `yesterday ${t}`;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${t}`;
+}
+
+/** Heading of a trash group: Today, Yesterday or a date. */
+export function dayLabel(iso: string, now: number): string {
+  const d = new Date(iso);
+  if (sameDay(d, new Date(now))) return "Today";
+  if (sameDay(d, new Date(now - 86400000))) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+}
+
+/** "30d" -> 30; "forever" -> null. */
+export function retentionDays(r: string | undefined): number | null {
+  const m = /^(\d+)d$/.exec(r ?? "");
+  return m ? Number(m[1]) : null;
+}

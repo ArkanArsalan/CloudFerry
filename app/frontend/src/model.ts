@@ -31,6 +31,9 @@ export interface Activity {
 
 export const ACTIVITY_LIMIT = 50;
 
+/** Key of the "files directly in your home folder" row (not a valid folder name). */
+export const ROOT_KEY = "/";
+
 const STATE_TEXT: Record<string, string> = {
   unlinked: "Not linked yet",
   idle: "Up to date",

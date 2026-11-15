@@ -1,49 +1,79 @@
-import { useEffect, useState } from "react";
-import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
-import type { Config } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
+import { ReactNode, useState } from "react";
+import { api } from "./api";
+import { Notice, Skeleton } from "./ui";
+import { Icon } from "./icons";
+import { SignInDialog } from "./SignIn";
+import { retentionDays } from "./view";
+import { Store } from "./store";
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+function Row(props: { label: string; children: ReactNode }) {
+  return <div className="setting"><span>{props.label}</span><span className="value">{props.children}</span></div>;
+}
 
-const seconds = (n: number) => (n % 60 === 0 && n >= 60 ? `${n / 60} min` : `${n} s`);
+/**
+ * Settings. The daemon has no endpoint to change settings (docs/API.md: "Not in v1"), so values that
+ * live in the config file are shown, not edited; "Sign in again" and the links do work.
+ * Left out on purpose: Apple ID (the daemon does not give it out), Disconnect, rename of the cloud folder.
+ */
+export default function Settings(props: { store: Store }) {
+  const { store } = props;
+  const { config } = store;
+  const [signIn, setSignIn] = useState(false);
+  const p = store.pairs.find((x) => x.home_mode) ?? store.pairs[0];
+  const cp = config?.pairs?.find((x) => x.name === p?.name) ?? config?.pairs?.[0];
+  const cloud = p?.remote.includes(":") ? p.remote.slice(p.remote.indexOf(":") + 1) : p?.remote ?? "";
+  const days = retentionDays(cp?.trash_retention);
+  const age = p?.auth_age_days;
 
-/** Read-only view of the config. Changes are made in the file. */
-export default function Settings(props: { setError: (m: string) => void }) {
-  const { setError } = props;
-  const [cfg, setCfg] = useState<Config | null>(null);
-
-  useEffect(() => {
-    Service.GetConfig().then(setCfg, (e) => setError(errText(e)));
-  }, [setError]);
-
-  if (!cfg) return <p className="muted">Loading…</p>;
   return (
-    <section>
-      <article className="card">
-        <h2>General</h2>
-        <dl>
-          <dt>Config file</dt><dd>{cfg.config_path}</dd>
-          <dt>Notifications</dt><dd>{cfg.daemon.notifications ? "on" : "off"}</dd>
-          <dt>rclone setup</dt><dd>{cfg.daemon.rclone_mode === "own" ? "CloudFerry's own" : "advanced (your rclone config)"}</dd>
-        </dl>
-      </article>
-      {(cfg.pairs ?? []).map((p) => (
-        <article className="card" key={p.name}>
-          <h2>{p.name}</h2>
-          <dl>
-            <dt>Local folder</dt><dd>{p.local}</dd>
-            <dt>Cloud folder</dt><dd>{p.remote} ({p.provider})</dd>
-            <dt>Wait after a change</dt><dd>{seconds(p.debounce)} (at most {seconds(p.max_wait)})</dd>
-            <dt>Check the cloud every</dt><dd>{seconds(p.poll_interval)}</dd>
-            <dt>Stop if more than this share would be deleted</dt><dd>{p.max_delete_percent}%</dd>
-            <dt>Keep trash for</dt><dd>{p.trash_retention === "forever" ? "forever" : p.trash_retention.replace(/d$/, " days")}</dd>
-            <dt>Ignored names</dt><dd>{(p.ignore ?? []).join("  ")}</dd>
-          </dl>
-        </article>
-      ))}
-      <div className="buttons">
-        <button onClick={() => Service.OpenConfigFile().catch((e) => setError(errText(e)))}>Edit config file</button>
+    <section aria-labelledby="settings-h">
+      <h1 id="settings-h" className="page-title">Settings</h1>
+      {store.error && <Notice tone="bad" onClose={() => store.setError("")}>{store.error}</Notice>}
+
+      <div className="card">
+        <h2>Account</h2>
+        <Row label="iCloud">{age === null || age === undefined ? "Signed in" : age === 0 ? "Signed in today" : age === 1 ? "Signed in yesterday" : `Signed in ${age} days ago`}</Row>
+        <div className="buttons"><button disabled={!p} onClick={() => setSignIn(true)}><Icon name="user" size={16} /> Sign in again</button></div>
       </div>
-      <p className="muted">Restart CloudFerry after editing (<code>systemctl --user restart cloudferry</code>).</p>
+
+      <div className="card">
+        <h2>Cloud folder</h2>
+        <Row label="Folder in iCloud Drive">{cloud || "…"}</Row>
+        <p className="muted">CloudFerry only uses this folder. The name is chosen when you connect; changing it means checking everything again, so it cannot be changed here yet.</p>
+      </div>
+
+      <div className="card">
+        <h2>Safety and notifications</h2>
+        {!config ? <Skeleton rows={3} /> : (
+          <>
+            <Row label="Notifications">{config.daemon.notifications ? "On" : "Off"}</Row>
+            <Row label="Delete guard">Ask before deleting more than {cp?.max_delete_percent ?? 25}% of a folder</Row>
+            <Row label="Trash">{days ? `Kept for ${days} days` : "Kept until you remove it"}</Row>
+            <p className="muted">These come from the settings file. To change one, open the file under Advanced and restart CloudFerry.</p>
+          </>
+        )}
+      </div>
+
+      <details className="card advanced">
+        <summary><h2>Advanced</h2></summary>
+        <Row label="Settings file"><code>{config?.config_path ?? "…"}</code></Row>
+        <div className="buttons"><button disabled={!config} onClick={() => store.act(() => api.openConfigFile())}><Icon name="external" size={16} /> Open</button></div>
+        <Row label="Keyring">
+          {config?.daemon.rclone_mode === "advanced" ? "Advanced setup (managed by you)"
+            : config?.daemon.rclone_config_encrypted ? "Encrypted" : "Not encrypted (no keyring found)"}
+        </Row>
+      </details>
+
+      <div className="card">
+        <h2>About</h2>
+        <Row label="Version">{store.version || "unknown"}</Row>
+        <p className="muted">Carries your files between your cloud and your desktop, both ways.</p>
+        <div className="buttons"><button onClick={() => store.act(() => api.openProjectPage())}><Icon name="external" size={16} /> CloudFerry on GitHub</button></div>
+      </div>
+
+      {signIn && p && (
+        <SignInDialog pair={p.name} onClose={() => setSignIn(false)} onSignedIn={() => { setSignIn(false); store.refresh(); }} />
+      )}
     </section>
   );
 }

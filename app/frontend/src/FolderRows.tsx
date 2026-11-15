@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import type { HomeFolderInfo, HomeRootFiles, ProgressData } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { formatBytes } from "./model";
 
-/** Key of the "files directly in your home folder" row (not a valid folder name). */
-export const ROOT_KEY = "/";
+import { ROOT_KEY } from "./model";
+export { ROOT_KEY };
 
 /** "counting…" while the daemon is still measuring (size_bytes is -1). */
 export function sizeText(n: number): string {
