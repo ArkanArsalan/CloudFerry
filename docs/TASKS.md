@@ -7,7 +7,7 @@
 - **Waiting for Arkan:**
   1. Real-iCloud and on-screen tests: the app (`docs/reports/M-C.md`), folder toggles (`M-FT.md`), Nautilus (`docs/TESTING-v0.4.md`), keyring.
   2. The four questions at the end of `docs/reports/M-R2.md`: new folders in folder mode, small-folder delete guard, fast single-file upload, license + COPR name.
-- **Status 2026-11-15:** V1-2a–d and the V1-3 preparation are done, QA APPROVE (`docs/reports/M-1.0.md`). Arkan's first test led to D-048 (home mode + app redesign): V1-4 and V1-5 in progress, then a QA pass on them. **WAITING for Arkan:** the real-iCloud and on-screen tests in M-1.0.md (they become V1-1), then publishing (COPR account name, tag, GitHub release). V1-1 (fixes from Arkan's tests) when results arrive. Then V1-3.
+- **Status 2026-11-16:** everything buildable for v1.0 is done and reviewed (V1-2a–d, V1-4…V1-7, V1-3 preparation; `docs/reports/M-1.0.md` + addendum). **WAITING for Arkan:** `make selftest`, then the real-iCloud checklist in `docs/TESTING-v1.0.md` (findings become more V1-1 fixes), then publishing (Fedora account for COPR, tag, GitHub release).
 - **v2.0 (later):** download on click (D-046).
 
 ## How this file works
@@ -149,6 +149,7 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 | V1-4 | **Home mode, daemon (D-048):** home folder ↔ `Fedora Link`, top-level files, folder sizes and suggested folders for the tree, new cloud folders created in `~` | 38, 39, 40 | done |
 | V1-5 | **App redesign (D-048):** welcome screen with Connect to iCloud, sign-in with 2FA step, cloud folder name, home folder list with toggles and sizes, preview, Start, live main screen | 27–31, 39 | done |
 | V1-6 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
+| V1-7 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
 | V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 

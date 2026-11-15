@@ -78,3 +78,4 @@ One line per completed task, newest last.
 - 2026-11-15 V1-1 fix 3: switching a folder on runs in the background, one at a time per pair, with live progress, Cancel (nothing deleted) and a clear note on failure; the app can be closed meanwhile.
 - 2026-11-16 Pre-release review (CHANGES REQUIRED → fixed): 'cloudferry link'/whole-pair runs refused on home-mode pairs (fail-closed guard), a switched-off folder never comes back by itself, at most 3 new cloud folders switch on automatically per look, history.db 0600, damaged pair state recovery steps, preview tokens cleared, INSTALL + config example updated.
 - 2026-11-16 V1-6: app UI rebuilt per UI-PROMPT (onboarding with steps, tabs, status banner, folder chips with progress and Cancel, delete guard panel, Activity/Conflicts/Trash/Settings, light/dark, demo data only with ?mock=).
+- 2026-11-16 V1-7: sandbox self-test (make selftest, 23 pass / 1 skip), docs/TESTING-v1.0.md; M-1.0 addendum.
