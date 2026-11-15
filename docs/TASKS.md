@@ -148,6 +148,7 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 | V1-2c | **App:** setup default `Fedora Link`, Home folders screen (switch on/off with preview) | 30, 39 | done |
 | V1-4 | **Home mode, daemon (D-048):** home folder ↔ `Fedora Link`, top-level files, folder sizes and suggested folders for the tree, new cloud folders created in `~` | 38, 39, 40 | done |
 | V1-5 | **App redesign (D-048):** welcome screen with Connect to iCloud, sign-in with 2FA step, cloud folder name, home folder list with toggles and sizes, preview, Start, live main screen | 27–31, 39 | done |
+| V1-6 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
 | V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
