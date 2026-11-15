@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,8 +76,8 @@ func TestHomeModeEndToEndOnlyChosenDataMoves(t *testing.T) {
 	if _, err := cl.HomeFolderApply("t", "Documents", "bogus"); err == nil {
 		t.Fatal("apply with a wrong token accepted")
 	}
-	if _, err := cl.HomeFolderApply("t", "Documents", pv.Token); err != nil {
-		t.Fatal(err)
+	if note := applyHome(t, cl, "Documents", pv.Token); note != "" {
+		t.Fatal(note)
 	}
 	fpv, err := cl.HomeFilesPreview("t")
 	if err != nil {
@@ -84,6 +85,9 @@ func TestHomeModeEndToEndOnlyChosenDataMoves(t *testing.T) {
 	}
 	if _, err := cl.HomeFilesApply("t", fpv.Token); err != nil {
 		t.Fatal(err)
+	}
+	if st, note := waitLinkEnd(t, cl, ""); st != "on" {
+		t.Fatalf("files: %s %s", st, note)
 	}
 	e.put(t, filepath.Join(e.home, "Documents"), "new.txt", "n")
 	e.put(t, filepath.Join(e.home, "Other"), "x.txt", "x")
@@ -160,12 +164,13 @@ func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = cl.HomeFolderApply("t", "Documents", pv.Token)
-	if err == nil {
+	note := applyHome(t, cl, "Documents", pv.Token)
+	if note == "" {
 		t.Fatal("the link of a folder with an unreadable file succeeded")
 	}
+	err = errors.New(note)
 	for _, want := range []string{"rclone said", "permission denied", "locked.txt", "No file was deleted"} {
-		if !strings.Contains(err.Error(), want) {
+		if !strings.Contains(note, want) {
 			t.Errorf("message lacks %q: %v", want, err)
 		}
 	}
@@ -209,10 +214,50 @@ func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.HomeFolderApply("t", "Documents", pv.Token); err != nil {
-		t.Fatal(err)
+	if note := applyHome(t, cl, "Documents", pv.Token); note != "" {
+		t.Fatal(note)
 	}
 	if !exists(filepath.Join(cloud, "Documents", "locked.txt")) || !exists(filepath.Join(cloud, "Documents", "a.txt")) {
 		t.Error("files missing in the cloud after the retry")
 	}
+}
+
+// waitLinkEnd waits until the first link of a home folder ("" = the files in
+// the home folder) is neither queued nor linking and returns its state and note.
+func waitLinkEnd(t *testing.T, cl *api.Client, folder string) (state, note string) {
+	t.Helper()
+	waitCond(t, "the link of "+folder+" to end", func() bool {
+		l, err := cl.HomeFolders("t")
+		if err != nil {
+			return false
+		}
+		state, note = "", ""
+		if folder == "" && l.RootFiles != nil {
+			state, note = l.RootFiles.State, l.RootFiles.Note
+		}
+		for _, f := range l.Folders {
+			if folder != "" && f.Name == folder {
+				state, note = f.State, f.Note
+			}
+		}
+		return state == "on" || state == "off"
+	})
+	return state, note
+}
+
+// applyHome posts the apply and waits for the background link; "" if it ended on.
+func applyHome(t *testing.T, cl *api.Client, folder, token string) string {
+	t.Helper()
+	if _, err := cl.HomeFolderApply("t", folder, token); err != nil {
+		t.Fatal(err)
+	}
+	st, note := waitLinkEnd(t, cl, folder)
+	if st == "on" {
+		return ""
+	}
+	if note == "" {
+		l, _ := cl.HomeFolders("t")
+		note = fmt.Sprintf("off without a note: %+v", l)
+	}
+	return note
 }

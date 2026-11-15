@@ -1,8 +1,8 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import type { HomeFolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
-import FolderRows, { ROOT_KEY, counting } from "./FolderRows";
-import { OVERALL_TEXT, Overall, Pair, Progress, formatBytes, overall, pairDetail, percent, relativeTime } from "./model";
+import FolderRows, { ROOT_KEY, counting, progressText, settingUp } from "./FolderRows";
+import { OVERALL_TEXT, Overall, Pair, Progress, overall, pairDetail, percent, relativeTime } from "./model";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -18,22 +18,51 @@ export default function Home(props: {
 }) {
   const { pair: p, progress, busy, now, act, conflicts, showConflicts, openSetup } = props;
   const state = overall(true, [p]);
-  const pct = percent(progress);
   const detail = pairDetail(p);
+
+  // The folder list lives here: the hero and the folder rows both show first links that run in the daemon.
+  const [list, setList] = useState<HomeFolderList | null>(null);
+  const [listErr, setListErr] = useState("");
+  const load = useCallback(async () => {
+    try {
+      setList(await Service.HomeFolders(p.name));
+      setListErr("");
+    } catch (e) {
+      setListErr(errText(e));
+    }
+  }, [p.name]);
+  // Reload when the pair changes state (a sync or a link finished, a folder was added elsewhere).
+  useEffect(() => { load(); }, [load, p.state, p.last_sync]);
+  const folders = list?.folders ?? [];
+  const root = list?.root_files ?? null;
+  const unknownSizes = counting(folders);
+  const queue = [...(root ? [{ key: ROOT_KEY, name: "the files in your home folder", state: root.state, progress: root.progress }] : []),
+    ...folders.map((f) => ({ key: f.name, name: f.name, state: f.state, progress: f.progress }))].filter((i) => settingUp(i.state));
+  const linking = queue.find((i) => i.state === "linking") ?? queue[0];
+  const linkProgress: Progress | undefined = linking
+    ? (progress?.phase === "link" && (progress.folder || ROOT_KEY) === linking.key ? progress : linking.progress ?? undefined)
+    : undefined;
+  // Sizes still being counted, or a link running: ask again every few seconds.
+  useEffect(() => {
+    if (!unknownSizes && queue.length === 0) return;
+    const t = setInterval(load, queue.length > 0 ? 2000 : 5000);
+    return () => clearInterval(t);
+  }, [unknownSizes, queue.length, load]);
+  const pct = percent(linking ? linkProgress : progress);
+  const heroText = linking ? `Setting up ${linking.name}…` : HERO_TEXT[state] ?? OVERALL_TEXT[state];
 
   return (
     <>
       <section className={`hero ${state}`} aria-live="polite">
         <div className="hero-icon" aria-hidden="true">{HERO_ICON[state]}</div>
         <div className="hero-text">
-          <h1>{HERO_TEXT[state] ?? OVERALL_TEXT[state]}</h1>
+          <h1>{heroText}</h1>
           {p.state === "syncing" ? (
             <div className="progress">
-              <progress max={100} value={pct ?? undefined} aria-label="Sync progress" />
+              <progress max={100} value={pct ?? undefined} aria-label={linking ? "Setup progress" : "Sync progress"} />
               <span className="muted">
-                {progress
-                  ? `${pct === null ? "" : pct + "% · "}${formatBytes(progress.bytes)}${progress.total_bytes > 0 ? " of " + formatBytes(progress.total_bytes) : ""}${progress.file ? " · " + progress.file : ""}`
-                  : "Starting…"}
+                {progressText(linking ? linkProgress : progress)}
+                {linking && queue.length > 1 ? ` · ${queue.length - 1} more waiting` : ""}
               </span>
             </div>
           ) : (
@@ -53,15 +82,14 @@ export default function Home(props: {
         </div>
       </section>
       {props.children}
-      {p.linked && <HomeFolderSwitches pair={p} />}
+      {p.linked && <HomeFolderSwitches pair={p} list={list} load={load} loadErr={listErr} />}
     </>
   );
 }
 
 /** Switch on = preview + confirm; switch off = confirm that nothing is deleted. */
-function HomeFolderSwitches(props: { pair: Pair }) {
-  const { pair } = props;
-  const [list, setList] = useState<HomeFolderList | null>(null);
+function HomeFolderSwitches(props: { pair: Pair; list: HomeFolderList | null; load: () => Promise<void>; loadErr: string }) {
+  const { pair, list, load } = props;
   const [msg, setMsg] = useState("");
   const [note, setNote] = useState("");
   const [working, setWorking] = useState("");
@@ -69,29 +97,12 @@ function HomeFolderSwitches(props: { pair: Pair }) {
   const [offFor, setOffFor] = useState<string | null>(null);
   const [cloud, setCloud] = useState("Fedora Link");
 
-  const load = useCallback(async () => {
-    try {
-      setList(await Service.HomeFolders(pair.name));
-    } catch (e) {
-      setMsg(errText(e));
-    }
-  }, [pair.name]);
-
-  // Reload when the pair changes state (a sync finished, a folder was added elsewhere).
-  useEffect(() => { load(); }, [load, pair.state, pair.last_sync]);
   useEffect(() => {
     const r = pair.remote;
     if (r && r.indexOf(":") >= 0) setCloud(r.slice(r.indexOf(":") + 1));
   }, [pair.remote]);
-  // Sizes still being counted: ask again every few seconds.
   const folders = list?.folders ?? [];
   const root = list?.root_files ?? null;
-  const unknownSizes = counting(folders);
-  useEffect(() => {
-    if (!unknownSizes) return;
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, [unknownSizes, load]);
 
   const label = (k: string) => (k === ROOT_KEY ? "the files in your home folder" : k);
   const isOn = (k: string) => (k === ROOT_KEY ? root?.state === "on" : folders.find((f) => f.name === k)?.state === "on");
@@ -117,12 +128,19 @@ function HomeFolderSwitches(props: { pair: Pair }) {
     });
 
   const apply = () =>
-    run(`Switching on ${label(onFor!.key)}. This can take a while…`, async () => {
+    run(`Starting ${label(onFor!.key)}…`, async () => {
       const { key, preview: pv } = onFor!;
       if (key === ROOT_KEY) await Service.HomeFilesApply(pair.name, pv.token);
       else await Service.HomeFolderApply(pair.name, key, pv.token);
       setOnFor(null);
-      setNote(`Now syncing ${label(key)}.`);
+      setNote(`Setting up ${label(key)} in the background. You can close this window; it keeps going.`);
+    });
+
+  const cancel = (k: string) =>
+    run(`Stopping ${label(k)}…`, async () => {
+      if (k === ROOT_KEY) await Service.HomeFilesCancel(pair.name);
+      else await Service.HomeFolderCancel(pair.name, k);
+      setNote(`Stopped setting up ${label(k)}. Nothing was deleted; switching it on again continues safely.`);
     });
 
   const off = () =>
@@ -174,11 +192,11 @@ function HomeFolderSwitches(props: { pair: Pair }) {
     <section className="folders-card">
       <h2>Folders</h2>
       <p className="muted">Folders in your home folder synced with "{cloud}" in iCloud Drive. Switch one off at any time; nothing is deleted.</p>
-      {msg && <p className="error" role="alert">{msg}</p>}
+      {(msg || props.loadErr) && <p className="error" role="alert">{msg || props.loadErr}</p>}
       {note && <p className="ok" role="status">{note}</p>}
       {working && <p className="working"><span className="spinner" aria-hidden="true" /> {working}</p>}
       <FolderRows folders={folders} root={root} isOn={(k) => !!isOn(k)} disabled={(k) => (k === ROOT_KEY ? disabled : lockedFolder(k))}
-        extra={extra}
+        extra={extra} onCancel={cancel}
         onToggle={(k, next) => { setNote(""); setMsg(""); setOnFor(null); setOffFor(null); if (next) preview(k); else setOffFor(k); }} />
       {list && folders.length === 0 && !root && <p className="muted">There are no folders in your home folder to sync.</p>}
     </section>

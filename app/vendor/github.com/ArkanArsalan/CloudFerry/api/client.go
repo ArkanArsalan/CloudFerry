@@ -379,10 +379,19 @@ func (c *Client) HomeFolderPreview(name, folder string) (LinkPreview, error) {
 	return pv, err
 }
 
-// HomeFolderApply switches a home folder on with the token of a preview that was shown.
+// HomeFolderApply queues the first link of a home folder with the token of a
+// preview that was shown and returns at once; the link runs in the daemon (see
+// HomeFolders for its state and progress, HomeFolderCancel to stop it).
 func (c *Client) HomeFolderApply(name, folder, token string) (Pair, error) {
 	var p Pair
-	err := c.doBodyT(0, "POST", homePath(name, folder, "apply"), LinkApplyRequest{Token: token}, &p)
+	err := c.doBodyT(2*time.Minute, "POST", homePath(name, folder, "apply"), LinkApplyRequest{Token: token}, &p)
+	return p, err
+}
+
+// HomeFolderCancel drops a queued first link or stops the running one. Nothing is deleted.
+func (c *Client) HomeFolderCancel(name, folder string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(2*time.Minute, "POST", homePath(name, folder, "cancel"), nil, &p)
 	return p, err
 }
 
@@ -401,10 +410,18 @@ func (c *Client) HomeFilesPreview(name string) (LinkPreview, error) {
 	return pv, err
 }
 
-// HomeFilesApply starts syncing the files directly in the home folder with the token of a preview that was shown.
+// HomeFilesApply queues the first link of the files directly in the home folder
+// with the token of a preview that was shown; like HomeFolderApply it returns at once.
 func (c *Client) HomeFilesApply(name, token string) (Pair, error) {
 	var p Pair
-	err := c.doBodyT(0, "POST", pairPath(name, "home-files/apply"), LinkApplyRequest{Token: token}, &p)
+	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "home-files/apply"), LinkApplyRequest{Token: token}, &p)
+	return p, err
+}
+
+// HomeFilesCancel drops the queued first link of the files directly in the home folder or stops the running one.
+func (c *Client) HomeFilesCancel(name string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "home-files/cancel"), nil, &p)
 	return p, err
 }
 

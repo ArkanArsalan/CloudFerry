@@ -242,8 +242,11 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeF
 	if err != nil {
 		return api.HomeFolderList{}, err
 	}
+	snap := d.links.snapshot() // before the store is read, see snapshot
 	if d.pair.HomeMode {
-		return b.homeModeList(ctx, d, pr, m)
+		l, err := b.homeModeList(ctx, d, pr, m)
+		decorate(&l, snap)
+		return l, err
 	}
 	mode, hf, err := m.ListHome(pr)
 	if err != nil {
@@ -255,6 +258,7 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeF
 		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome,
 			Where: "local", SizeBytes: b.sizeOf(filepath.Join(home, f.Name)), Suggested: suggestedNames(home)[f.Name]})
 	}
+	decorate(&out, snap)
 	return out, nil
 }
 
@@ -275,23 +279,20 @@ func (b *daemonBackend) HomeFolderPreview(ctx context.Context, name, folder stri
 		}
 		return api.LinkPreview{}, fmt.Errorf("could not preview switching ~/%s on: %v. Nothing was uploaded, downloaded, renamed or deleted", folder, err)
 	}
+	d.links.rememberToken(folder, pv.Token)
 	out := apiPreview(d.pair, filepath.Join(b.onb.a.env.Dirs.Home, folder), pv)
 	out.Remote = dest(d.pair) + "/" + folder
 	return out, nil
 }
 
-// HomeFolderApply switches a home folder on with the token of its preview (I1).
+// HomeFolderApply queues the first link of a home folder with the token of its
+// preview (I1) and returns at once; the link runs in the background (linkjobs.go).
 func (b *daemonBackend) HomeFolderApply(ctx context.Context, name, folder, token string) (api.Pair, error) {
 	d, pr, m, _, err := b.foldersTarget(name)
 	if err != nil {
 		return api.Pair{}, err
 	}
-	err = b.idle(ctx, d, func(c context.Context) error {
-		_, err := m.HomeApply(c, pr, folder, token)
-		return err
-	})
-	b.noteLinkFailure(name, folder, err)
-	if err != nil {
+	if err := b.enqueueLink(d, pr, m, folder, token); err != nil {
 		return api.Pair{}, err
 	}
 	return b.pair(d), nil

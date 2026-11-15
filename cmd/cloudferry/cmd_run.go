@@ -129,6 +129,7 @@ type pairDaemon struct {
 	homes     *homeMounts  // switched-on home folders (D-046)
 	hw        *homeWatch   // watchers of the home folders
 	dirs      dirsCache    // the cloud top-level listing of a home mode pair (D-048)
+	links     linkQueue    // first links of home folders, run in the background (linkjobs.go)
 }
 
 func (d *pairDaemon) close() {
@@ -350,7 +351,12 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	launch := func(d *pairDaemon) {
 		go be.seedConflicts(d)
 		d.hw.begin(ctx)
-		wg.Add(3)
+		wg.Add(4)
+		go func() {
+			defer wg.Done()
+			<-ctx.Done()
+			d.links.wait() // a running first link is stopped with the context; rclone gets SIGTERM
+		}()
 		go func() {
 			defer wg.Done()
 			// Background and bounded: never delays the watcher or a sync.

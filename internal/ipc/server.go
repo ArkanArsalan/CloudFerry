@@ -75,7 +75,9 @@ type Folders interface {
 // of a home mode pair (D-048).
 type HomeFiles interface {
 	HomeFilesPreview(ctx context.Context, name string) (api.LinkPreview, error)
+	// HomeFilesApply queues the first link and returns at once; the link runs in the background.
 	HomeFilesApply(ctx context.Context, name, token string) (api.Pair, error)
+	HomeFilesCancel(ctx context.Context, name string) (api.Pair, error)
 	HomeFilesOff(ctx context.Context, name string) (api.FolderOffResult, error)
 }
 
@@ -83,7 +85,9 @@ type HomeFiles interface {
 type HomeFolders interface {
 	HomeFolders(ctx context.Context, name string) (api.HomeFolderList, error)
 	HomeFolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error)
+	// HomeFolderApply queues the first link and returns at once; the link runs in the background.
 	HomeFolderApply(ctx context.Context, name, folder, token string) (api.Pair, error)
+	HomeFolderCancel(ctx context.Context, name, folder string) (api.Pair, error)
 	HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error)
 }
 
@@ -573,6 +577,15 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 		p.Normalize()
 		writeJSON(w, http.StatusOK, p)
 	})
+	handle("POST /v1/pairs/{name}/home-folders/{folder}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		p, err := hb.HomeFolderCancel(r.Context(), r.PathValue("name"), r.PathValue("folder"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
 	handle("POST /v1/pairs/{name}/home-folders/{folder}/off", func(w http.ResponseWriter, r *http.Request) {
 		res, err := hb.HomeFolderOff(r.Context(), r.PathValue("name"), r.PathValue("folder"))
 		if err != nil {
@@ -607,6 +620,15 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 			return
 		}
 		p, err := fb.HomeFilesApply(r.Context(), r.PathValue("name"), req.Token)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	files("POST /v1/pairs/{name}/home-files/cancel", func(w http.ResponseWriter, r *http.Request) {
+		p, err := fb.HomeFilesCancel(r.Context(), r.PathValue("name"))
 		if err != nil {
 			writeErr(w, err)
 			return

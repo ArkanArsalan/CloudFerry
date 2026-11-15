@@ -238,6 +238,9 @@ func TestHomeFolderBindingsReachTheDaemon(t *testing.T) {
 	if _, err := s.HomeFolderApply("p", "Documents", "tok"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.HomeFolderCancel("p", "Documents"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.HomeFolderOff("p", "Documents"); err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +250,7 @@ func TestHomeFolderBindingsReachTheDaemon(t *testing.T) {
 		"GET /v1/pairs/p/home-folders ",
 		"POST /v1/pairs/p/home-folders/Pictures/preview ",
 		"POST /v1/pairs/p/home-folders/Documents/apply tok",
+		"POST /v1/pairs/p/home-folders/Documents/cancel ",
 		"POST /v1/pairs/p/home-folders/Documents/off ",
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
@@ -289,14 +293,17 @@ func TestHomeFilesAndHomeModeAddPairReachTheDaemon(t *testing.T) {
 	if _, err := s.HomeFilesApply("p", "t1"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.HomeFilesCancel("p"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.HomeFilesOff("p"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 4 || !strings.Contains(got[0], `"home_mode":true`) ||
+	if len(got) != 5 || !strings.Contains(got[0], `"home_mode":true`) ||
 		!strings.HasPrefix(got[2], "POST /v1/pairs/p/home-files/apply") || !strings.Contains(got[2], "t1") ||
-		!strings.HasPrefix(got[3], "POST /v1/pairs/p/home-files/off") {
+		!strings.HasPrefix(got[3], "POST /v1/pairs/p/home-files/cancel") || !strings.HasPrefix(got[4], "POST /v1/pairs/p/home-files/off") {
 		t.Fatalf("got %q", got)
 	}
 }

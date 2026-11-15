@@ -211,9 +211,15 @@ func (s *Service) HomeFolderPreview(pair, folder string) (api.LinkPreview, error
 	return s.client.HomeFolderPreview(pair, folder)
 }
 
-// HomeFolderApply switches a home folder on, with the token of the preview the user saw.
+// HomeFolderApply queues the first link of a home folder, with the token of the preview the user saw, and
+// returns at once; the link runs in the daemon (see HomeFolders for its state and progress).
 func (s *Service) HomeFolderApply(pair, folder, token string) (api.Pair, error) {
 	return s.client.HomeFolderApply(pair, folder, token)
+}
+
+// HomeFolderCancel drops a queued first link or stops the running one; nothing is deleted.
+func (s *Service) HomeFolderCancel(pair, folder string) (api.Pair, error) {
+	return s.client.HomeFolderCancel(pair, folder)
 }
 
 // HomeFolderOff stops syncing a home folder; neither side is touched.
@@ -229,6 +235,11 @@ func (s *Service) HomeFilesPreview(pair string) (api.LinkPreview, error) {
 // HomeFilesApply starts syncing the files directly in the home folder, with the token of the preview the user saw.
 func (s *Service) HomeFilesApply(pair, token string) (api.Pair, error) {
 	return s.client.HomeFilesApply(pair, token)
+}
+
+// HomeFilesCancel drops the queued first link of the files directly in the home folder or stops the running one.
+func (s *Service) HomeFilesCancel(pair string) (api.Pair, error) {
+	return s.client.HomeFilesCancel(pair)
 }
 
 // HomeFilesOff stops syncing the files directly in the home folder; neither side is touched.

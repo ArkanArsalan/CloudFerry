@@ -169,3 +169,5 @@ main.wide { max-width: 640px; min-height: 100vh; display: flex; align-items: cen
 .folders-card h2 { font-size: 18px; }
 .empty { text-align: center; padding: 40px 0; display: grid; gap: 12px; justify-items: center; }
 @media (prefers-reduced-motion: reduce) { .hero.syncing .hero-icon, .size.counting, .setup-card { animation: none; } }
+.frow-link { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.frow-link .progress { flex: 1; margin: 0; min-width: 0; }

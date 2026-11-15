@@ -25,6 +25,7 @@ export type {
     LoginStartRequest,
     LoginStep,
     Pair,
+    ProgressData,
     ResolveRequest,
     Status
 } from "./models.js";

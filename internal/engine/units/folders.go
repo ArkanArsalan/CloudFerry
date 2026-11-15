@@ -34,6 +34,8 @@ type Manager struct {
 	// HomeCheck does every path check and returns the resolved path.
 	HomeDir   string
 	HomeCheck func(pairWorkDir, name string) (string, error)
+	// LinkProgress, if set, gets the progress of a home folder's first link.
+	LinkProgress func(engine.Progress)
 }
 
 // Refusal is an error that was refused for a reason the user can act on. Its

@@ -186,6 +186,9 @@ type Progress struct {
 type LinkRequest struct {
 	Local, Dest, WorkDir, TrashRoot, FiltersFile string
 	TopLevelOnly                                 bool // see Request.TopLevelOnly
+	// OnProgress, if set, gets rclone's progress during ApplyLink (the stats
+	// of the resync); the preview and the comparison do not report any.
+	OnProgress func(Progress)
 }
 
 // Preview is the read-only picture of what a first link will do (FR-10).

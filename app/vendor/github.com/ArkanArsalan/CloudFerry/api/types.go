@@ -59,6 +59,11 @@ type (
 		TotalBytes int64  `json:"total_bytes"`
 		Transfers  int    `json:"transfers"`
 		File       string `json:"file"`
+		// Folder and Phase are set while a home folder is first linked in the
+		// background (Phase "link"): Folder is the home folder, "" for the files
+		// directly in the home folder. Both are empty for a normal sync.
+		Folder string `json:"folder,omitempty"`
+		Phase  string `json:"phase,omitempty"`
 	}
 	// TransferData is the data of a "transfer" event.
 	TransferData struct {
@@ -325,22 +330,26 @@ type FolderInfo struct {
 // HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
 type HomeFolderInfo struct {
 	Name      string `json:"name"`
-	State     string `json:"state"`          // "on" or "off"
+	State     string `json:"state"`          // "on", "off", "queued" or "linking" (the first link runs in the background)
 	Reason    string `json:"reason"`         // why an "off" folder cannot be switched on now, "" if it can (hard refusal only)
 	Note      string `json:"note,omitempty"` // a soft hint; the folder can still be switched on (D-048)
 	Outcome   string `json:"outcome"`        // result of the folder's last sync, "" if none
 	Where     string `json:"where"`          // "local", "cloud" (made on another device) or "both" (D-048)
 	SizeBytes int64  `json:"size_bytes"`     // size on this computer; -1 while still being counted (D-048)
 	Suggested bool   `json:"suggested"`      // pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
+	// Progress is the last known progress of the first link while State is "linking".
+	Progress *ProgressData `json:"progress,omitempty"`
 }
 
 // HomeRootFiles is the state of the visible files directly in the home folder
 // (synced with the files directly in the cloud folder, D-048).
 type HomeRootFiles struct {
-	State     string `json:"state"` // "on" or "off"
-	Count     int    `json:"count"`
-	SizeBytes int64  `json:"size_bytes"`
-	Outcome   string `json:"outcome"`
+	State     string        `json:"state"` // "on", "off", "queued" or "linking"
+	Count     int           `json:"count"`
+	SizeBytes int64         `json:"size_bytes"`
+	Outcome   string        `json:"outcome"`
+	Note      string        `json:"note,omitempty"`     // why the last attempt to switch it on ended (failed or stopped)
+	Progress  *ProgressData `json:"progress,omitempty"` // while State is "linking"
 }
 
 // HomeFolderList is the answer of GET /v1/pairs/{name}/home-folders.

@@ -74,6 +74,9 @@ func pairOf(d *pairDaemon) api.Pair {
 	if watchFail != "" {
 		st.Reason = watchFail
 	}
+	if msg := d.links.summary(); msg != "" { // a first link is queued or runs (linkjobs.go)
+		st.State, st.Reason = syncer.StateSyncing, msg
+	}
 	var webURL string
 	if pr, ok := provider.Get(d.pair.Provider); ok {
 		webURL = pr.WebURL(d.pair.RemotePath)

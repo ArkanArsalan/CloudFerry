@@ -186,6 +186,7 @@ func (m *Manager) HomeApply(ctx context.Context, pr engine.LinkRequest, name, to
 	if err != nil {
 		return engine.Result{}, err
 	}
+	req.OnProgress = m.LinkProgress
 	return m.applyUnit(ctx, pr, req, name, token, req.Local)
 }
 
@@ -351,6 +352,7 @@ func (m *Manager) RootApply(ctx context.Context, pr engine.LinkRequest, token st
 	if err != nil {
 		return engine.Result{}, err
 	}
+	req.OnProgress = m.LinkProgress
 	res, err := m.Inner.ApplyLink(ctx, req, engine.Preview{Token: token})
 	if err != nil || res.Outcome != engine.OK {
 		return res, linkFailed("the files in your home folder", res, err)

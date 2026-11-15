@@ -258,7 +258,7 @@ func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest) (engine
 		return engine.Result{}, err
 	}
 	defer os.Remove(trash)
-	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), trash, nil)
+	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), trash, req.OnProgress)
 }
 
 // compareResult is the parsed `rclone check --combined` output.

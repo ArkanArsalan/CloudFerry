@@ -16,6 +16,9 @@ export interface Progress {
   total_bytes: number;
   transfers: number;
   file: string;
+  /** Set while a home folder is first linked in the background: the folder ("" = files directly in home) and "link". */
+  folder?: string;
+  phase?: string;
 }
 
 export interface Activity {

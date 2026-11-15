@@ -230,7 +230,7 @@ export interface HomeFolderInfo {
     "name": string;
 
     /**
-     * "on" or "off"
+     * "on", "off", "queued" or "linking" (the first link runs in the background)
      */
     "state": string;
 
@@ -263,6 +263,11 @@ export interface HomeFolderInfo {
      * pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
      */
     "suggested": boolean;
+
+    /**
+     * Progress is the last known progress of the first link while State is "linking".
+     */
+    "progress"?: ProgressData | null;
 }
 
 /**
@@ -288,12 +293,22 @@ export interface HomeFolderList {
  */
 export interface HomeRootFiles {
     /**
-     * "on" or "off"
+     * "on", "off", "queued" or "linking"
      */
     "state": string;
     "count": number;
     "size_bytes": number;
     "outcome": string;
+
+    /**
+     * why the last attempt to switch it on ended (failed or stopped)
+     */
+    "note"?: string;
+
+    /**
+     * while State is "linking"
+     */
+    "progress"?: ProgressData | null;
 }
 
 /**
@@ -397,6 +412,26 @@ export interface Pair {
      * AuthAgeDays is the whole days since the cloud sign-in was last confirmed; null if unknown.
      */
     "auth_age_days": number | null;
+}
+
+/**
+ * Data of the event kinds (docs/API.md). "state" carries a Pair.
+ *
+ * ProgressData is the data of a "progress" event.
+ */
+export interface ProgressData {
+    "bytes": number;
+    "total_bytes": number;
+    "transfers": number;
+    "file": string;
+
+    /**
+     * Folder and Phase are set while a home folder is first linked in the
+     * background (Phase "link"): Folder is the home folder, "" for the files
+     * directly in the home folder. Both are empty for a normal sync.
+     */
+    "folder"?: string;
+    "phase"?: string;
 }
 
 /**

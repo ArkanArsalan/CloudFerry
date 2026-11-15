@@ -120,6 +120,13 @@ export function HomeFilesApply(pair: string, token: string): $CancellablePromise
 }
 
 /**
+ * HomeFilesCancel drops the queued first link of the files directly in the home folder or stops the running one.
+ */
+export function HomeFilesCancel(pair: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(1078714586, pair);
+}
+
+/**
  * HomeFilesOff stops syncing the files directly in the home folder; neither side is touched.
  */
 export function HomeFilesOff(pair: string): $CancellablePromise<api$0.FolderOffResult> {
@@ -134,10 +141,18 @@ export function HomeFilesPreview(pair: string): $CancellablePromise<api$0.LinkPr
 }
 
 /**
- * HomeFolderApply switches a home folder on, with the token of the preview the user saw.
+ * HomeFolderApply queues the first link of a home folder, with the token of the preview the user saw, and
+ * returns at once; the link runs in the daemon (see HomeFolders for its state and progress).
  */
 export function HomeFolderApply(pair: string, folder: string, token: string): $CancellablePromise<api$0.Pair> {
     return $Call.ByID(2897084531, pair, folder, token);
+}
+
+/**
+ * HomeFolderCancel drops a queued first link or stops the running one; nothing is deleted.
+ */
+export function HomeFolderCancel(pair: string, folder: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(1392727331, pair, folder);
 }
 
 /**

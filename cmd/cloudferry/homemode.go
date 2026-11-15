@@ -255,22 +255,18 @@ func (b *daemonBackend) HomeFilesPreview(ctx context.Context, name string) (api.
 		}
 		return api.LinkPreview{}, fmt.Errorf("could not preview the files in your home folder: %v. Nothing was uploaded, downloaded, renamed or deleted", err)
 	}
+	d.links.rememberToken("", pv.Token)
 	return apiPreview(d.pair, pr.Local, pv), nil
 }
 
-// HomeFilesApply switches the files directly in the home folder on with the
-// token of the preview (I1).
+// HomeFilesApply queues the first link of the files directly in the home
+// folder with the token of the preview (I1) and returns at once.
 func (b *daemonBackend) HomeFilesApply(ctx context.Context, name, token string) (api.Pair, error) {
 	d, pr, m, err := b.homeFilesTarget(name)
 	if err != nil {
 		return api.Pair{}, err
 	}
-	err = b.idle(ctx, d, func(c context.Context) error {
-		_, err := m.RootApply(c, pr, token)
-		return err
-	})
-	b.noteLinkFailure(name, "", err)
-	if err != nil {
+	if err := b.enqueueLink(d, pr, m, "", token); err != nil {
 		return api.Pair{}, err
 	}
 	return b.pair(d), nil

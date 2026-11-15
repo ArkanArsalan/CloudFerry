@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
@@ -364,6 +365,10 @@ func homeOn(args []string, stdout, stderr io.Writer) int {
 	if _, err := cl.HomeFolderApply(p.Name, folder, pv.Token); err != nil {
 		return foldersFail("folders home on", err, stderr)
 	}
+	fmt.Fprintf(stdout, "Setting up ~/%s in the background (first sync); you can stop waiting with Ctrl-C, the daemon carries on.\n", folder)
+	if err := waitLink(cl, p.Name, folder); err != nil {
+		return foldersFail("folders home on", err, stderr)
+	}
 	fmt.Fprintf(stdout, "~/%s is on; the pair syncs it now.\n", folder)
 	return 0
 }
@@ -421,6 +426,40 @@ func homeFiles(on bool, args []string, stdout, stderr io.Writer) int {
 	if _, err := cl.HomeFilesApply(p.Name, pv.Token); err != nil {
 		return foldersFail("folders home files", err, stderr)
 	}
+	fmt.Fprintln(stdout, "Setting up the files in your home folder in the background (first sync); you can stop waiting with Ctrl-C, the daemon carries on.")
+	if err := waitLink(cl, p.Name, ""); err != nil {
+		return foldersFail("folders home files", err, stderr)
+	}
 	fmt.Fprintln(stdout, "The files in your home folder are on; the pair syncs them now.")
 	return 0
+}
+
+// waitLink waits until the first link of a home folder ("" = the files directly
+// in the home folder) has ended: nil if it is on, otherwise the note why not.
+func waitLink(cl *api.Client, pair, folder string) error {
+	for {
+		l, err := cl.HomeFolders(pair)
+		if err != nil {
+			return err
+		}
+		state, note := "off", ""
+		if folder == "" && l.RootFiles != nil {
+			state, note = l.RootFiles.State, l.RootFiles.Note
+		}
+		for _, f := range l.Folders {
+			if folder != "" && f.Name == folder {
+				state, note = f.State, f.Note
+			}
+		}
+		switch state {
+		case "on":
+			return nil
+		case "off":
+			if note == "" {
+				note = "it was not switched on"
+			}
+			return errors.New(note)
+		}
+		time.Sleep(time.Second)
+	}
 }

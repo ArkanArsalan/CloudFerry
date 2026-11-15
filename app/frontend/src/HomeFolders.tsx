@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
+import { LinkState } from "./FolderRows";
 import type { HomeFolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -38,6 +39,20 @@ export default function HomeFolders(props: {
     }, () => {});
   }, [load, pair]);
 
+  // A first link runs in the daemon: read its state again every 2 s until it ends.
+  const active = (list?.folders ?? []).some((f) => f.state === "queued" || f.state === "linking");
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(load, 2000);
+    return () => clearInterval(t);
+  }, [active, load]);
+
+  const cancel = (name: string) =>
+    run(`Stopping ${name}…`, async () => {
+      await Service.HomeFolderCancel(pair, name);
+      setNote(`Stopped setting up ${name}. Nothing was deleted; switching it on again continues safely.`);
+    });
+
   const run = async (what: string, f: () => Promise<void>) => {
     setWorking(what);
     setMsg("");
@@ -59,11 +74,11 @@ export default function HomeFolders(props: {
     });
 
   const apply = () =>
-    run(`Switching ${onFor!.name} on. This can take a while…`, async () => {
+    run(`Starting ${onFor!.name}…`, async () => {
       const name = onFor!.name;
       await Service.HomeFolderApply(pair, name, onFor!.preview.token);
       setOnFor(null);
-      setNote(`${name} is on now.`);
+      setNote(`Setting up ${name} in the background (first sync). You can close this window; it keeps going.`);
     });
 
   const off = () =>
@@ -97,12 +112,19 @@ export default function HomeFolders(props: {
         {folders.map((f) => (
           <li key={f.name} className={`folder ${f.state}`}>
             <label>
-              <input type="checkbox" disabled={disabled || (f.state === "off" && !!f.reason)} checked={f.state === "on"}
+              <input type="checkbox" disabled={disabled || f.state === "queued" || f.state === "linking" || (f.state === "off" && !!f.reason)} checked={f.state === "on"}
                 onChange={() => { setNote(""); setMsg(""); if (f.state === "on") setOffFor(f.name); else preview(f.name); }} />
               {" "}<strong>{f.name}</strong>
             </label>
             <span className="muted"> ~/{f.name} ↔ {cloud}/{f.name}</span>
             {f.reason && <div className="muted">{f.reason}</div>}
+            {f.state === "off" && f.note && <div className="note">{f.note}</div>}
+            {(f.state === "queued" || f.state === "linking") && (
+              <div className="frow-link">
+                <LinkState state={f.state} progress={f.progress} label={f.name} />
+                <button disabled={!!working} onClick={() => cancel(f.name)}>Cancel</button>
+              </div>
+            )}
 
             {onFor?.name === f.name && (
               <div className="confirm" role="alertdialog">

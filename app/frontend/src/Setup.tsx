@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import type { HomeFolderList, LinkPreview, LoginStep } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
-import FolderRows, { ROOT_KEY, counting } from "./FolderRows";
+import FolderRows, { LinkState, ROOT_KEY, counting, settingUp } from "./FolderRows";
 import { formatBytes } from "./model";
 
 type Step = "welcome" | "cloud" | "signin" | "choose" | "preview" | "start" | "legacy";
@@ -22,6 +22,7 @@ interface Item {
   key: string;
   label: string;
   preview?: LinkPreview;
+  // "done" = queued in the daemon; its live state then comes from the folder list
   status: "checking" | "ready" | "failed" | "applying" | "done";
   error?: string;
 }
@@ -52,6 +53,7 @@ export default function Setup(props: {
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const seen = useRef(new Set<string>());
   const [items, setItems] = useState<Item[]>([]);
+  const [fresh, setFresh] = useState(false); // the list was read again after the last apply
   const [legacy, setLegacy] = useState<LinkPreview | null>(null);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -177,9 +179,11 @@ export default function Setup(props: {
     }
   };
 
-  // Apply the previewed items one after the other, with the token each preview gave.
+  // Post every previewed item (the daemon queues them and runs them one at a time,
+  // each with the token its preview gave), then follow them in the folder list.
   const startSyncing = async () => {
     setStep("start");
+    setFresh(false);
     for (const it of items.filter((i) => i.status === "ready")) {
       if (!alive.current) return;
       setItem(it.key, { status: "applying" });
@@ -191,8 +195,24 @@ export default function Setup(props: {
         setItem(it.key, { status: "failed", error: errText(e) });
       }
     }
+    try {
+      await fetchList();
+    } catch (e) {
+      setMsg(errText(e));
+    }
+    if (alive.current) setFresh(true);
   };
-  const applying = step === "start" && items.some((i) => i.status === "applying" || i.status === "ready");
+  const linkOf = (k: string) => (k === ROOT_KEY ? root : folders.find((f) => f.name === k));
+  const posting = step === "start" && items.some((i) => i.status === "applying" || i.status === "ready");
+  const running = step === "start" && (posting || !fresh && items.some((i) => i.status === "done") ||
+    items.some((i) => i.status === "done" && settingUp(linkOf(i.key)?.state)));
+  const failedLink = (i: Item) => i.status === "failed" || (i.status === "done" && fresh && !posting && linkOf(i.key)?.state === "off");
+  // While links run in the daemon, read their state and progress every 1.5 s.
+  useEffect(() => {
+    if (!running || posting) return;
+    const t = setInterval(() => { fetchList().catch(() => {}); }, 1500);
+    return () => clearInterval(t);
+  }, [running, posting, fetchList]);
 
   const sum = (f: (p: LinkPreview) => number) => items.reduce((n, i) => n + (i.preview ? f(i.preview) : 0), 0);
   const checking = items.some((i) => i.status === "checking");
@@ -360,29 +380,39 @@ export default function Setup(props: {
 
         {step === "start" && (
           <div>
-            <h2>{applying ? "Starting…" : items.some((i) => i.status === "failed") ? "Started, with problems" : "You are all set"}</h2>
+            <h2>{running ? "Setting up…" : items.some(failedLink) ? "Finished, with problems" : "You are all set"}</h2>
             {items.length > 0 && (
               <ul className="items">
-                {items.filter((i) => i.status !== "checking").map((i) => (
-                  <li key={i.key} className={i.status}>
-                    <strong>{i.label}</strong>
-                    <span className="muted">
-                      {i.status === "ready" && "waiting…"}
-                      {i.status === "applying" && <><span className="spinner" aria-hidden="true" /> syncing…</>}
-                      {i.status === "done" && "✓ on"}
-                      {i.status === "failed" && <span className="bad">not started: {i.error}</span>}
-                    </span>
-                  </li>
-                ))}
+                {items.filter((i) => i.status !== "checking").map((i) => {
+                  const l = linkOf(i.key);
+                  return (
+                    <li key={i.key} className={i.status}>
+                      <strong>{i.label}</strong>
+                      <span className="muted">
+                        {i.status === "ready" && "waiting…"}
+                        {i.status === "applying" && <><span className="spinner" aria-hidden="true" /> starting…</>}
+                        {i.status === "done" && (!fresh || !l || l.state === "queued") && "waiting for its turn…"}
+                        {i.status === "done" && fresh && l?.state === "linking" && <LinkState state="linking" progress={l.progress} label={i.label} />}
+                        {i.status === "done" && fresh && l?.state === "on" && "✓ on"}
+                        {i.status === "done" && fresh && l?.state === "off" && <span className="bad">not switched on: {l.note || "it did not start"}</span>}
+                        {i.status === "failed" && <span className="bad">not started: {i.error}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            {!applying && (
+            {running ? (
+              <>
+                <p className="muted">The first sync can take a while for big folders. It runs in the background, so you do not have to wait here: nothing is lost if you close this window or the app.</p>
+                <div className="buttons"><button onClick={onClose}>Continue in the background</button></div>
+              </>
+            ) : (
               <>
                 <p>{items.length === 0 ? "Your folder and iCloud Drive are now kept in sync, both ways." : "Your files are kept in sync with iCloud Drive, both ways. You can switch folders on or off on the main screen."}</p>
                 <div className="buttons"><button className="primary" onClick={onClose}>Open CloudFerry</button></div>
               </>
             )}
-            {applying && <p className="muted">The first sync can take a while for big folders. You can close this window; it keeps going.</p>}
           </div>
         )}
       </div>
