@@ -44,6 +44,9 @@ func (m *Manager) disablePlan(ctx context.Context, pr engine.LinkRequest, includ
 	if err != nil {
 		return err
 	}
+	if st.HomeMode {
+		return refuse(errHomeModePair)
+	}
 	if st.Mode != ModeUnits {
 		return refuse("this pair already syncs as a whole")
 	}

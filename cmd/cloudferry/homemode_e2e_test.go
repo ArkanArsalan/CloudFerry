@@ -1,0 +1,140 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/api"
+)
+
+// SAFETY: fake HOME and a local-directory "cloud" behind a private alias remote.
+func homeModeEnv(t *testing.T) (e *testEnv, cloud string) {
+	e = newTestEnv(t)
+	e.needRclone(t)
+	body := fmt.Sprintf("[daemon]\nrclone_config = %q\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n", e.rc)
+	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cloud = filepath.Join(e.remote, "CF")
+	h := e.home
+	for _, f := range []string{"Documents/a.txt", "Other/o.txt", "Other/.hid", ".ssh/id", ".bashrc", "top.txt", "Pictures/p.jpg"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(h, f)), 0o755)
+		os.WriteFile(filepath.Join(h, f), []byte("L:"+f), 0o644)
+	}
+	os.MkdirAll(filepath.Join(cloud, "Documents"), 0o755)
+	os.WriteFile(filepath.Join(cloud, "Documents", "c.txt"), []byte("cloud"), 0o644)
+	os.MkdirAll(filepath.Join(cloud, "Trips"), 0o755)
+	os.WriteFile(filepath.Join(cloud, "Trips", "t.txt"), []byte("trip"), 0o644)
+	return e, cloud
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// End to end through the API: only the chosen folder and the top-level files move.
+func TestHomeModeEndToEndOnlyChosenDataMoves(t *testing.T) {
+	e, cloud := homeModeEnv(t)
+	stop, sock := e.startDaemon(t)
+	defer stop()
+	cl := &api.Client{SocketPath: sock}
+	// before anything is switched on, a sync moves nothing
+	if err := cl.Sync("t"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	for _, p := range []string{filepath.Join(cloud, "Other"), filepath.Join(cloud, "top.txt"), filepath.Join(cloud, ".ssh"), filepath.Join(e.home, "Trips")} {
+		if exists(p) {
+			t.Fatalf("%s moved before the user chose anything", p)
+		}
+	}
+	l, err := cl.HomeFolders("t")
+	if err != nil || !l.HomeMode {
+		t.Fatalf("%+v %v", l, err)
+	}
+	for _, f := range l.Folders {
+		if strings.HasPrefix(f.Name, ".") || f.State != "off" {
+			t.Fatalf("listed %+v", f)
+		}
+	}
+	// hidden / bogus names are refused
+	for _, n := range []string{".ssh", "..", "a/b", ".local"} {
+		if _, err := cl.HomeFolderPreview("t", n); err == nil {
+			t.Errorf("preview of %q accepted", n)
+		}
+	}
+	pv, err := cl.HomeFolderPreview("t", "Documents")
+	if err != nil || pv.Token == "" {
+		t.Fatalf("preview: %+v %v", pv, err)
+	}
+	if exists(filepath.Join(e.home, "Documents", "c.txt")) || exists(filepath.Join(cloud, "Documents", "a.txt")) {
+		t.Fatal("preview moved files")
+	}
+	if _, err := cl.HomeFolderApply("t", "Documents", "bogus"); err == nil {
+		t.Fatal("apply with a wrong token accepted")
+	}
+	if _, err := cl.HomeFolderApply("t", "Documents", pv.Token); err != nil {
+		t.Fatal(err)
+	}
+	fpv, err := cl.HomeFilesPreview("t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.HomeFilesApply("t", fpv.Token); err != nil {
+		t.Fatal(err)
+	}
+	e.put(t, filepath.Join(e.home, "Documents"), "new.txt", "n")
+	e.put(t, filepath.Join(e.home, "Other"), "x.txt", "x")
+	if err := cl.Sync("t"); err != nil {
+		t.Fatal(err)
+	}
+	waitCond(t, "new.txt in the cloud", func() bool { return exists(filepath.Join(cloud, "Documents", "new.txt")) })
+	for _, c := range []struct {
+		p    string
+		want bool
+	}{
+		{filepath.Join(cloud, "Documents", "a.txt"), true}, {filepath.Join(e.home, "Documents", "c.txt"), true},
+		{filepath.Join(cloud, "top.txt"), true},
+		{filepath.Join(cloud, "Other"), false}, {filepath.Join(cloud, "Pictures"), false}, {filepath.Join(cloud, ".ssh"), false},
+		{filepath.Join(cloud, ".bashrc"), false}, {filepath.Join(e.home, "Trips"), false},
+	} {
+		if exists(c.p) != c.want {
+			t.Errorf("%s exists=%v want %v", c.p, !c.want, c.want)
+		}
+	}
+	// the generic whole-pair / folder-mode endpoints must not work on a home mode pair
+	if _, err := cl.LinkPreview("t"); err == nil {
+		t.Error("whole-pair link preview of ~ accepted")
+	}
+	if _, err := cl.FoldersDisable("t", []string{"Other", "Pictures", "Trips"}); err == nil {
+		t.Error("FoldersDisable (turn into a whole pair of ~) accepted on a home mode pair")
+	}
+	if st, err := cl.Pair("t"); err != nil || !st.HomeMode {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(e.home, "Other", "x.txt")) || !exists(filepath.Join(e.home, ".ssh", "id")) {
+		t.Error("local data lost")
+	}
+}
+
+// The generic folder-mode endpoints (D-040) must refuse a home mode pair: they
+// switch on ~/<X> without the per-run home checks (Home == ""), and FolderOff
+// with remove_local would move the user's ~/<X> into the trash.
+// KNOWN FAILING until the daemon refuses them (QA V1-4/V1-5, finding 1).
+func TestHomeModeRefusesGenericFolderAPI(t *testing.T) {
+	e, _ := homeModeEnv(t)
+	stop, sock := e.startDaemon(t)
+	defer stop()
+	cl := &api.Client{SocketPath: sock}
+	pv, err := cl.FolderPreview("t", "Pictures")
+	if err != nil {
+		return // refused: good
+	}
+	if _, err := cl.FolderApply("t", "Pictures", pv.Token); err != nil {
+		return
+	}
+	_, offErr := cl.FolderOff("t", "Pictures", true)
+	t.Errorf("generic folders switch-on accepted on a home mode pair; remove-local err=%v, ~/Pictures still there=%v", offErr, exists(filepath.Join(e.home, "Pictures")))
+}

@@ -160,7 +160,7 @@ func TestHomeModeNewFolders(t *testing.T) {
 	for _, f := range l.Folders {
 		switch f.Name {
 		case "Clash":
-			if f.State != "off" || f.Reason == "" {
+			if f.State != "off" || f.Note == "" || f.Reason != "" {
 				t.Errorf("Clash should ask the user: %+v", f)
 			}
 		case "Mine", "Old":

@@ -290,6 +290,7 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 		return "", []string{fmt.Sprintf("the local path %s is not a folder", real)}
 	}
 	problems = a.localProblems(real, p.Name)
+	problems = append(problems, a.homeFolderOverlaps(real, p.Name)...) // not in localProblems: checkHome uses that for the home folders themselves
 	if len(problems) > 0 {
 		return "", problems
 	}
@@ -339,6 +340,40 @@ func (a *app) localProblems(real, self string) (problems []string) {
 			problems = append(problems, fmt.Sprintf("cannot read the mount table: %v", err))
 		} else if len(mounts) > 0 {
 			problems = append(problems, fmt.Sprintf("a mount point lies inside the local folder (%s): if it went away, its files would look deleted", strings.Join(mounts, ", ")))
+		}
+	}
+	return problems
+}
+
+// within reports whether path p is dir or lies inside it.
+func within(dir, p string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// homeFolderOverlaps refuses an ordinary pair whose local folder is equal to,
+// inside or around a home folder that a home mode pair has switched on (D-048):
+// both pairs would sync the same files.
+func (a *app) homeFolderOverlaps(real, self string) (problems []string) {
+	cfg := a.resolved()
+	if cfg == nil {
+		return nil
+	}
+	for _, o := range cfg.Pairs {
+		if !o.HomeMode || o.Name == self {
+			continue
+		}
+		st, err := (units.Store{Dir: a.paths(o.Name).WorkDir}).Load()
+		if err != nil {
+			continue
+		}
+		for _, u := range st.Units {
+			if !u.On || u.Home == "" {
+				continue
+			}
+			if within(u.Home, real) || within(real, u.Home) {
+				problems = append(problems, fmt.Sprintf("%s overlaps the home folder %s that pair %q syncs: switch that folder off first", real, u.Home, o.Name))
+			}
 		}
 	}
 	return problems

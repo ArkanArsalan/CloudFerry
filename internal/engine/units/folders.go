@@ -42,6 +42,9 @@ type Refusal string
 
 func (r Refusal) Error() string { return string(r) }
 
+// errHomeModePair is the refusal of the generic folder operations on a home mode pair.
+const errHomeModePair = "this pair syncs your home folder; use home-folders"
+
 func refuse(format string, a ...any) error { return Refusal(fmt.Sprintf(format, a...)) }
 
 // Folder is one top-level folder as List shows it.
@@ -327,6 +330,9 @@ func (m *Manager) EnableFolders(ctx context.Context, pr engine.LinkRequest, off 
 	if err != nil {
 		return out, err
 	}
+	if st.HomeMode { // D-048: a home mode pair has its own switches
+		return out, refuse(errHomeModePair)
+	}
 	if st.Mode == ModeUnits {
 		return out, refuse("this pair already syncs folder by folder")
 	}
@@ -466,6 +472,9 @@ func (m *Manager) switchOnJob(ctx context.Context, pr engine.LinkRequest, folder
 	if err != nil {
 		return engine.LinkRequest{}, err
 	}
+	if st.HomeMode { // the generic switch makes a unit without the per-run home checks (D-048)
+		return engine.LinkRequest{}, refuse(errHomeModePair)
+	}
 	if st.Mode != ModeUnits {
 		return engine.LinkRequest{}, refuse("this pair syncs as a whole; enable folder mode first")
 	}
@@ -600,7 +609,7 @@ func (m *Manager) SwitchOff(pr engine.LinkRequest, folder string, removeLocal bo
 	if i < 0 || !st.Units[i].On {
 		return out, refuse("folder %q is not switched on", folder)
 	}
-	if removeLocal && st.Units[i].Home != "" {
+	if removeLocal && (st.HomeMode || st.Units[i].Home != "") {
 		return out, refuse("folder %s is a home folder: CloudFerry never removes it from your computer. Switch it off without removing it", folder)
 	}
 	localDir := filepath.Join(pr.Local, folder)

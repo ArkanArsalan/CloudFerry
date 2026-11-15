@@ -325,12 +325,13 @@ type FolderInfo struct {
 // HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
 type HomeFolderInfo struct {
 	Name      string `json:"name"`
-	State     string `json:"state"`      // "on" or "off"
-	Reason    string `json:"reason"`     // why an "off" folder cannot be switched on now, "" if it can
-	Outcome   string `json:"outcome"`    // result of the folder's last sync, "" if none
-	Where     string `json:"where"`      // "local", "cloud" (made on another device) or "both" (D-048)
-	SizeBytes int64  `json:"size_bytes"` // size on this computer; -1 while still being counted (D-048)
-	Suggested bool   `json:"suggested"`  // pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
+	State     string `json:"state"`          // "on" or "off"
+	Reason    string `json:"reason"`         // why an "off" folder cannot be switched on now, "" if it can (hard refusal only)
+	Note      string `json:"note,omitempty"` // a soft hint; the folder can still be switched on (D-048)
+	Outcome   string `json:"outcome"`        // result of the folder's last sync, "" if none
+	Where     string `json:"where"`          // "local", "cloud" (made on another device) or "both" (D-048)
+	SizeBytes int64  `json:"size_bytes"`     // size on this computer; -1 while still being counted (D-048)
+	Suggested bool   `json:"suggested"`      // pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
 }
 
 // HomeRootFiles is the state of the visible files directly in the home folder

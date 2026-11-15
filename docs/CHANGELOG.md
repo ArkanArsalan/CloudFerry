@@ -73,3 +73,4 @@ One line per completed task, newest last.
 - 2026-11-15 D-048: home mode (whole home folder <-> Fedora Link, toggles per top-level folder) and app redesign planned as V1-4, V1-5.
 - 2026-11-15 V1-4: home mode daemon (home folder <-> Fedora Link, top-level files only via strict filters, sizes + suggested folders, new cloud folders created in ~, Pair.home_mode).
 - 2026-11-15 V1-5: app redesign (welcome, cloud folder name, sign-in + 2FA, choose folders with sizes, preview, start with per-folder progress, live main screen).
+- 2026-11-15 V1-4/5 QA (CHANGES REQUIRED → fixed): generic folder API refused on home-mode pairs (could trash ~/Pictures), soft notes no longer lock toggles, empty created folders cleaned up, old-pair overlap with home folders refused, cloud listing cached 30 s for polling.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,4 +94,53 @@ func TestSizeCacheCountsInBackground(t *testing.T) {
 		t.Fatal("first answer should be -1")
 	}
 	waitCond(t, "the size", func() bool { return c.Get(d) == 7 })
+}
+
+type countLister struct{ n int }
+
+func (c *countLister) ListDirs(context.Context, string) ([]string, error) {
+	c.n++
+	return []string{"A"}, nil
+}
+
+// The cloud listing is reused for polling, and dropped on a switch or a sync.
+func TestCloudDirsCache(t *testing.T) {
+	var c dirsCache
+	inner := &countLister{}
+	attempt := time.Unix(1, 0)
+	l := cachedLister{c: &c, attempt: func() time.Time { return attempt }, inner: inner}
+	for i := 0; i < 3; i++ {
+		l.ListDirs(context.Background(), "d")
+	}
+	if inner.n != 1 {
+		t.Fatalf("polling listed %d times", inner.n)
+	}
+	c.bump()
+	l.ListDirs(context.Background(), "d")
+	attempt = time.Unix(2, 0)
+	l.ListDirs(context.Background(), "d")
+	if inner.n != 3 {
+		t.Fatalf("after a switch and a sync: %d lists", inner.n)
+	}
+}
+
+// An ordinary pair around or inside a home folder that a home mode pair has on is refused.
+func TestHomeFolderOverlapRefused(t *testing.T) {
+	root := t.TempDir()
+	env := config.Env{Dirs: config.Dirs{Home: filepath.Join(root, "h"), State: filepath.Join(root, "s")}}
+	a := &app{setup: &setup{env: env}, resolvedCfg: &config.Config{Pairs: []config.Pair{{Name: "hm", HomeMode: true}, {Name: "old"}}}}
+	docs := filepath.Join(env.Dirs.Home, "Documents")
+	st := units.State{Mode: units.ModeUnits, HomeMode: true, Units: []units.Unit{{ID: units.FolderID("Documents"), Folder: "Documents", Home: docs, On: true, Linked: true}}}
+	if err := os.MkdirAll(a.paths("hm").WorkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (units.Store{Dir: a.paths("hm").WorkDir}).Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if p := a.homeFolderOverlaps(filepath.Join(docs, "sub"), "old"); len(p) != 1 {
+		t.Errorf("inside: %v", p)
+	}
+	if p := a.homeFolderOverlaps(filepath.Join(env.Dirs.Home, "Other"), "old"); len(p) != 0 {
+		t.Errorf("sibling refused: %v", p)
+	}
 }

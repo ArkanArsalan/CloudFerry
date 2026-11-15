@@ -110,7 +110,7 @@ function HomeFolderSwitches(props: { pair: Pair }) {
   };
 
   const preview = (k: string) =>
-    run(`Syncing first, then checking ${label(k)}. This can take a while…`, async () => {
+    run(`Checking ${label(k)} against iCloud. Nothing is copied yet; you confirm next.`, async () => {
       setNote("");
       const pv = k === ROOT_KEY ? await Service.HomeFilesPreview(pair.name) : await Service.HomeFolderPreview(pair.name, k);
       setOnFor({ key: k, preview: pv });

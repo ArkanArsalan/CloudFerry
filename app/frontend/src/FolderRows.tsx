@@ -53,7 +53,7 @@ export default function FolderRows(props: {
       {root && row(ROOT_KEY, "Files directly in your home folder",
         `${root.count} file${root.count === 1 ? "" : "s"}, not inside any folder`, sizeText(root.size_bytes), "", disabled(ROOT_KEY))}
       {folders.map((f) => row(f.name, f.name, `~/${f.name}`, sizeText(f.size_bytes),
-        f.reason || (f.where === "cloud" ? "Only in iCloud so far. It will be downloaded to your home folder." : ""),
+        f.reason || f.note || (f.where === "cloud" ? "Only in iCloud so far. It will be downloaded to your home folder." : ""),
         disabled(f.name)))}
     </ul>
   );

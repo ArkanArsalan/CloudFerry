@@ -235,9 +235,14 @@ export interface HomeFolderInfo {
     "state": string;
 
     /**
-     * why an "off" folder cannot be switched on now, "" if it can
+     * why an "off" folder cannot be switched on now, "" if it can (hard refusal only)
      */
     "reason": string;
+
+    /**
+     * a soft hint; the folder can still be switched on (D-048)
+     */
+    "note"?: string;
 
     /**
      * result of the folder's last sync, "" if none
@@ -368,6 +373,11 @@ export interface Pair {
     "remote": string;
     "provider": string;
     "linked": boolean;
+
+    /**
+     * the local side is the user's home folder (D-048)
+     */
+    "home_mode"?: boolean;
     "paused": boolean;
     "state": string;
     "reason": string;

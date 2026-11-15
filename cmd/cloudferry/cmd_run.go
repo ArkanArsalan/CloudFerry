@@ -128,6 +128,7 @@ type pairDaemon struct {
 	workDir   string       // the pair's state directory (folder switches)
 	homes     *homeMounts  // switched-on home folders (D-046)
 	hw        *homeWatch   // watchers of the home folders
+	dirs      dirsCache    // the cloud top-level listing of a home mode pair (D-048)
 }
 
 func (d *pairDaemon) close() {

@@ -25,6 +25,7 @@ type HomeFolder struct {
 	Where   string // "local", "cloud" or "both"; home mode only (D-048)
 	State   string // "on" or "off"
 	Reason  string // why an "off" folder cannot be switched on now, "" if it can
+	Note    string // a soft hint; the folder can still be switched on (home mode)
 	Outcome string // outcome of the unit's last sync, "" if none
 }
 
@@ -141,11 +142,40 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 // HomePreview is the read-only first step of switching a home folder on. It
 // adds the markers on both sides and compares them, like SwitchOnPreview.
 func (m *Manager) HomePreview(ctx context.Context, pr engine.LinkRequest, name string) (engine.Preview, error) {
+	_, lerr := os.Lstat(filepath.Join(m.HomeDir, name))
+	existed := lerr == nil || !errors.Is(lerr, fs.ErrNotExist)
 	req, err := m.homeJob(ctx, pr, name, false, true)
 	if err != nil {
+		if !existed {
+			removeCreated(m.HomeDir, name)
+		}
 		return engine.Preview{}, err
 	}
-	return m.Inner.PreviewLink(ctx, req)
+	pv, err := m.Inner.PreviewLink(ctx, req)
+	if err != nil && !existed {
+		removeCreated(m.HomeDir, name)
+	}
+	return pv, err
+}
+
+// removeCreated removes ~/<name>, which the preview made for a folder that
+// exists only in the cloud, when it holds nothing but our own marker file. It
+// is os.Remove only: a folder with anything else in it stays.
+func removeCreated(home, name string) {
+	if home == "" || checkFolder(name) != nil {
+		return
+	}
+	dir := filepath.Join(home, name)
+	ents, err := os.ReadDir(dir)
+	if err != nil || len(ents) > 1 || len(ents) == 1 && ents[0].Name() != ".cloudferry-marker" {
+		return
+	}
+	if len(ents) == 1 {
+		if os.Remove(filepath.Join(dir, ents[0].Name())) != nil {
+			return
+		}
+	}
+	_ = os.Remove(dir)
 }
 
 // HomeApply performs the fresh first link of a previewed home folder (the
@@ -252,7 +282,7 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 			if _, err := m.homeJob(ctx, pr, n, true, false); err != nil {
 				hf.Reason = err.Error()
 			} else if hf.Where == "both" && st.Baselined && !seen[n] {
-				hf.Reason = "new in the cloud, but a folder with this name is already on this computer: switch it on to compare both (both versions are kept)"
+				hf.Note = "new in the cloud, but a folder with this name is already on this computer: switch it on to compare both (both versions are kept)"
 			}
 		}
 		out.Folders = append(out.Folders, hf)
@@ -411,7 +441,11 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 			continue // something of that name is there: the user decides
 		}
 		pv, err := m.HomePreview(ctx, pr, n)
-		if err != nil || len(pv.Differ) > 0 || len(pv.OnlyLocal) > 0 {
+		if err != nil {
+			continue // HomePreview has removed what it made
+		}
+		if len(pv.Differ) > 0 || len(pv.OnlyLocal) > 0 {
+			removeCreated(e.HomeDir, n) // backing off: the folder was made for this preview
 			continue
 		}
 		_, _ = m.HomeApply(ctx, pr, n, pv.Token)

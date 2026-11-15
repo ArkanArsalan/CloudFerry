@@ -146,9 +146,61 @@ func (b *daemonBackend) sizeOf(dir string) int64 {
 	return c.Get(dir)
 }
 
+// cloudDirsTTL is how long the cloud top-level listing of a home mode pair is
+// reused: the app polls the list every few seconds while sizes are counted.
+const cloudDirsTTL = 30 * time.Second
+
+// dirsCache keeps the last cloud listing. It is dropped when a folder is
+// switched on or off (bump) and after any sync (the syncer's last attempt
+// changed), so it never shows a stale cloud for long.
+type dirsCache struct {
+	mu      sync.Mutex
+	gen     int
+	at      time.Time
+	dest    string
+	attempt time.Time
+	gotGen  int
+	names   []string
+}
+
+func (c *dirsCache) bump() {
+	c.mu.Lock()
+	c.gen++
+	c.mu.Unlock()
+}
+
+// cachedLister is a units.DirLister that reuses the listing of d for cloudDirsTTL.
+type cachedLister struct {
+	c       *dirsCache
+	attempt func() time.Time // the syncer's last attempt: a newer one drops the cache
+	inner   units.DirLister
+}
+
+func (l cachedLister) ListDirs(ctx context.Context, dest string) ([]string, error) {
+	c, attempt := l.c, l.attempt()
+	c.mu.Lock()
+	if c.names != nil && c.dest == dest && c.gotGen == c.gen && c.attempt.Equal(attempt) && time.Since(c.at) < cloudDirsTTL {
+		out := append([]string(nil), c.names...)
+		c.mu.Unlock()
+		return out, nil
+	}
+	gen := c.gen
+	c.mu.Unlock()
+	names, err := l.inner.ListDirs(ctx, dest)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.names, c.dest, c.attempt, c.gotGen, c.at = append([]string{}, names...), dest, attempt, gen, time.Now()
+	c.mu.Unlock()
+	return names, nil
+}
+
 // homeModeList answers GET home-folders for a pair in home mode.
 func (b *daemonBackend) homeModeList(ctx context.Context, d *pairDaemon, pr engine.LinkRequest, m *units.Manager) (api.HomeFolderList, error) {
-	hl, err := m.ListHomeMode(ctx, pr)
+	mc := *m
+	mc.Lister = cachedLister{c: &d.dirs, attempt: func() time.Time { return d.s.Status().LastAttempt }, inner: m.Lister}
+	hl, err := mc.ListHomeMode(ctx, pr)
 	if err != nil {
 		return api.HomeFolderList{}, foldersErr(err)
 	}
@@ -156,7 +208,7 @@ func (b *daemonBackend) homeModeList(ctx context.Context, d *pairDaemon, pr engi
 	sug := suggestedNames(home)
 	out := api.HomeFolderList{Mode: units.ModeUnits, HomeMode: true, Folders: []api.HomeFolderInfo{}}
 	for _, f := range hl.Folders {
-		fi := api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome, Where: f.Where, Suggested: sug[f.Name]}
+		fi := api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Note: f.Note, Outcome: f.Outcome, Where: f.Where, Suggested: sug[f.Name]}
 		if f.Where == "cloud" {
 			fi.SizeBytes = 0 // nothing on this computer yet
 		} else {

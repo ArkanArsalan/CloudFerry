@@ -41,6 +41,20 @@ func (b *daemonBackend) foldersTarget(name string) (*pairDaemon, engine.LinkRequ
 	return d, pr, &units.Manager{Inner: a.runner, Lister: a.runner, HomeDir: a.env.Dirs.Home, HomeCheck: a.checkHome}, pp, nil
 }
 
+// genericTarget is foldersTarget for the generic folder-mode operations of
+// D-040. A home mode pair (D-048) has its own switches (home-folders), so
+// these are refused before anything is looked at, previewed or written.
+func (b *daemonBackend) genericTarget(name string) (*pairDaemon, engine.LinkRequest, *units.Manager, pairPaths, error) {
+	d, err := b.lookup(name)
+	if err != nil {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, err
+	}
+	if d.pair.HomeMode {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, conflictErr("this pair syncs your home folder; use home-folders")
+	}
+	return b.foldersTarget(name)
+}
+
 // foldersErr maps a manager error to an API error: a refusal is a conflict.
 func foldersErr(err error) error {
 	var rf units.Refusal
@@ -55,6 +69,7 @@ func foldersErr(err error) error {
 func (b *daemonBackend) idle(ctx context.Context, d *pairDaemon, f func(c context.Context) error) error {
 	var ferr error
 	err := d.s.RunIdle(ctx, func() error { ferr = f(b.onb.ctx); return nil })
+	d.dirs.bump()
 	d.homesChanged() // home folders may have been switched on or off: watch and show them accordingly
 	if err != nil {
 		return fmt.Errorf("%w: waited too long for a running sync: %v", api.ErrUnavailable, err)
@@ -64,7 +79,7 @@ func (b *daemonBackend) idle(ctx context.Context, d *pairDaemon, f func(c contex
 
 // Folders lists the top-level folders of a pair from both sides.
 func (b *daemonBackend) Folders(ctx context.Context, name string) (api.FolderList, error) {
-	_, pr, m, _, err := b.foldersTarget(name)
+	_, pr, m, _, err := b.genericTarget(name)
 	if err != nil {
 		return api.FolderList{}, err
 	}
@@ -81,7 +96,7 @@ func (b *daemonBackend) Folders(ctx context.Context, name string) (api.FolderLis
 
 // FoldersEnable turns a linked whole-mode pair into folder mode (D-040 (4)).
 func (b *daemonBackend) FoldersEnable(ctx context.Context, name string, req api.FoldersEnableRequest) (api.FoldersEnableResult, error) {
-	d, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.genericTarget(name)
 	if err != nil {
 		return api.FoldersEnableResult{}, err
 	}
@@ -129,7 +144,7 @@ func (b *daemonBackend) syncHeldOK(d *pairDaemon, name, after string) func(conte
 // sync after a first-link comparison that keeps both versions of differing
 // files. User-started only (I1).
 func (b *daemonBackend) FoldersDisable(ctx context.Context, name string, req api.FoldersDisableRequest) (api.FoldersDisableResult, error) {
-	d, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.genericTarget(name)
 	if err != nil {
 		return api.FoldersDisableResult{}, err
 	}
@@ -153,7 +168,7 @@ func (b *daemonBackend) FoldersDisable(ctx context.Context, name string, req api
 
 // FolderPreview shows what switching a folder on would do (like LinkPreview).
 func (b *daemonBackend) FolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error) {
-	d, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.genericTarget(name)
 	if err != nil {
 		return api.LinkPreview{}, err
 	}
@@ -176,7 +191,7 @@ func (b *daemonBackend) FolderPreview(ctx context.Context, name, folder string) 
 // FolderApply switches a folder on: a fresh first link of that folder with
 // the token of the preview (I1: user-started, token checked by the engine).
 func (b *daemonBackend) FolderApply(ctx context.Context, name, folder, token string) (api.Pair, error) {
-	d, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.genericTarget(name)
 	if err != nil {
 		return api.Pair{}, err
 	}
@@ -194,10 +209,16 @@ func (b *daemonBackend) FolderApply(ctx context.Context, name, folder, token str
 // guard blocked the pair only because of this folder, the pair is normal
 // again and one normal (never forced) sync follows.
 func (b *daemonBackend) FolderOff(ctx context.Context, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error) {
-	d, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.genericTarget(name)
 	if err != nil {
 		return api.FolderOffResult{}, err
 	}
+	return b.folderOff(ctx, d, pr, m, name, folder, req)
+}
+
+// folderOff does the work of FolderOff (also used by HomeFolderOff).
+func (b *daemonBackend) folderOff(ctx context.Context, d *pairDaemon, pr engine.LinkRequest, m *units.Manager, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error) {
+	var err error
 	var res units.OffResult
 	unblocked := false
 	err = b.idle(ctx, d, func(context.Context) (err error) {
@@ -277,7 +298,7 @@ func (b *daemonBackend) HomeFolderApply(ctx context.Context, name, folder, token
 // HomeFolderOff switches a home folder off. Neither the cloud nor the home
 // folder is touched: there is no remove-local option for a home folder.
 func (b *daemonBackend) HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error) {
-	_, pr, _, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.foldersTarget(name)
 	if err != nil {
 		return api.FolderOffResult{}, err
 	}
@@ -286,5 +307,5 @@ func (b *daemonBackend) HomeFolderOff(ctx context.Context, name, folder string) 
 			return api.FolderOffResult{}, conflictErr("%s is not a switched-on home folder", folder)
 		}
 	}
-	return b.FolderOff(ctx, name, folder, api.FolderOffRequest{})
+	return b.folderOff(ctx, d, pr, m, name, folder, api.FolderOffRequest{})
 }
