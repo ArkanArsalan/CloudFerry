@@ -457,3 +457,14 @@ export interface Status {
      */
     "setup_needed": boolean;
 }
+
+/**
+ * TrashItem is one file in a pair's local trash (GET /v1/trash).
+ */
+export interface TrashItem {
+    "pair": string;
+    "run_id": string;
+    "run_time": string;
+    "path": string;
+    "size": number;
+}

@@ -1,0 +1,169 @@
+// App state: what the daemon says (status, folders, conflicts, recent activity) kept fresh by events.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, Config, Conflict, HomeFolderList, Pair } from "./api";
+import { DaemonEvent, Progress } from "./model";
+import { Act, actFromEvent, actFromHistory } from "./view";
+import { errText } from "./ui";
+
+export const RECENT = 10;
+
+export interface Store {
+  up: boolean | null;
+  loaded: boolean;
+  pairs: Pair[];
+  home: Pair | undefined;
+  legacy: Pair[];
+  version: string;
+  progress: Record<string, Progress>;
+  recent: Act[];
+  conflicts: Conflict[];
+  list: HomeFolderList | null;
+  listErr: string;
+  config: Config | null;
+  now: number;
+  epoch: number;
+  error: string;
+  setError: (m: string) => void;
+  notice: string;
+  setNotice: (m: string) => void;
+  busy: boolean;
+  nav: { view: string; path: string; n: number };
+  refresh: () => Promise<void>;
+  reloadFolders: () => Promise<void>;
+  reloadConflicts: () => Promise<void>;
+  /** Runs an action: one at a time per call site, errors shown as the page error. */
+  act: (f: () => Promise<unknown>) => Promise<boolean>;
+}
+
+export function useStore(): Store {
+  const [up, setUp] = useState<boolean | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [pairs, setPairs] = useState<Pair[]>([]);
+  const [version, setVersion] = useState("");
+  const [progress, setProgress] = useState<Record<string, Progress>>({});
+  const [recent, setRecent] = useState<Act[]>([]);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [list, setList] = useState<HomeFolderList | null>(null);
+  const [listErr, setListErr] = useState("");
+  const [config, setConfig] = useState<Config | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [epoch, setEpoch] = useState(0);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [nav, setNav] = useState({ view: "", path: "", n: 0 });
+  const homeName = useRef("");
+
+  const home = pairs.find((p) => p.home_mode && p.linked);
+  const legacy = pairs.filter((p) => !p.home_mode);
+  homeName.current = home?.name ?? "";
+
+  const reloadConflicts = useCallback(async () => {
+    try { setConflicts(await api.listConflicts()); } catch (e) { setError(errText(e)); }
+  }, []);
+
+  const reloadFolders = useCallback(async () => {
+    if (!homeName.current) return;
+    try {
+      setList(await api.listFolders(homeName.current));
+      setListErr("");
+    } catch (e) {
+      setListErr(errText(e));
+    }
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const st = await api.getStatus();
+      setPairs(st.pairs ?? []);
+      setVersion(st.daemon?.version ?? "");
+      setUp(true);
+      setLoaded(true);
+      api.listConflicts().then(setConflicts, () => {});
+      api.getConfig().then(setConfig, () => {});
+      api.listHistory({ pair: "", kind: "", q: "", before: 0, limit: RECENT + 10 }).then((pg) => {
+        const items = pg.entries.map(actFromHistory).filter((a): a is Act => a !== null);
+        setRecent((cur) => [...cur.filter((a) => a.key.startsWith("e")), ...items].slice(0, RECENT));
+      }, () => {});
+    } catch {
+      setUp(false);
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    const off = api.subscribe({
+      onDaemon(isUp) {
+        setUp(isUp);
+        if (isUp) refresh();
+        else setProgress({});
+      },
+      onEvent(ev: DaemonEvent) {
+        if (ev.kind === "state") {
+          const p = ev.data as Pair;
+          setPairs((cur) => (cur.some((x) => x.name === p.name) ? cur.map((x) => (x.name === p.name ? p : x)) : [...cur, p]));
+          if (p.state !== "syncing") setProgress(({ [p.name]: _, ...rest }) => rest);
+          if ((p.conflicts?.length ?? 0) > 0 && p.state !== "syncing") api.listConflicts().then(setConflicts, () => {});
+        } else if (ev.kind === "progress") {
+          setProgress((cur) => ({ ...cur, [ev.pair]: ev.data as Progress }));
+        } else {
+          const a = actFromEvent(ev);
+          if (a) setRecent((cur) => [a, ...cur].slice(0, RECENT));
+        }
+      },
+      onNavigate(view, path) {
+        setError("");
+        setNav((n) => ({ view, path, n: n.n + 1 }));
+        refresh();
+      },
+      onReset() {
+        setLoaded(false);
+        setUp(null);
+        setPairs([]);
+        setList(null);
+        setProgress({});
+        setRecent([]);
+        setConflicts([]);
+        setError("");
+        setNotice("");
+        setEpoch((n) => n + 1);
+        refresh();
+      },
+    });
+    refresh();
+    const tick = setInterval(() => setNow(Date.now()), 15000);
+    return () => { off(); clearInterval(tick); };
+  }, [refresh]);
+
+  // The folder list follows the home pair: read it again when the pair changes state or finishes a sync.
+  const key = home ? `${home.name}|${home.state}|${home.last_sync}` : "";
+  useEffect(() => { if (key) reloadFolders(); else setList(null); }, [key, reloadFolders, epoch]);
+
+  // While a first link runs, or sizes are still counted, ask again every few seconds.
+  const settingUp = !!list && [...(list.folders ?? []), ...(list.root_files ? [list.root_files] : [])].some((f) => f.state === "queued" || f.state === "linking");
+  const counting = !!list && (list.folders ?? []).some((f) => f.size_bytes < 0);
+  useEffect(() => {
+    if (!settingUp && !counting) return;
+    const t = setInterval(reloadFolders, settingUp ? 2000 : 5000);
+    return () => clearInterval(t);
+  }, [settingUp, counting, reloadFolders]);
+
+  const act = useCallback(async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await f();
+      return true;
+    } catch (e) {
+      setError(errText(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return {
+    up, loaded, pairs, home, legacy, version, progress, recent, conflicts, list, listErr, config, now, epoch, error, setError,
+    notice, setNotice, busy, nav, refresh, reloadFolders, reloadConflicts, act,
+  };
+}

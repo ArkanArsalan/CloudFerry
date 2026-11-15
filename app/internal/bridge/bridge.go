@@ -129,6 +129,26 @@ func (s *Service) GetConflicts(pair string) ([]api.Conflict, error) {
 // ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
 func (s *Service) ResolveConflict(r api.ResolveRequest) error { return s.client.ResolveConflict(r) }
 
+// GetTrash lists the files in the CloudFerry trash (all pairs if pair is "").
+func (s *Service) GetTrash(pair string) ([]api.TrashItem, error) {
+	items, err := s.client.Trash(pair)
+	if items == nil {
+		items = []api.TrashItem{}
+	}
+	return items, err
+}
+
+// RestoreTrash puts one trashed file back and returns where it went.
+func (s *Service) RestoreTrash(pair, runID, path string) (string, error) {
+	return s.client.RestoreTrash(pair, runID, path)
+}
+
+// ProjectURL is the only address OpenProjectPage opens.
+const ProjectURL = "https://github.com/ArkanArsalan/CloudFerry"
+
+// OpenProjectPage opens CloudFerry's GitHub page in the browser (About).
+func (s *Service) OpenProjectPage() error { return s.open(ProjectURL) }
+
 // DefaultFolder is the suggested local folder of the first-run flow: ~/Fedora Link.
 func (s *Service) DefaultFolder() string {
 	home, err := os.UserHomeDir()

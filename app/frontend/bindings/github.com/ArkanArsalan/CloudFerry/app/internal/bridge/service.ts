@@ -106,6 +106,13 @@ export function GetStatus(): $CancellablePromise<api$0.Status> {
 }
 
 /**
+ * GetTrash lists the files in the CloudFerry trash (all pairs if pair is "").
+ */
+export function GetTrash(pair: string): $CancellablePromise<api$0.TrashItem[] | null> {
+    return $Call.ByID(765043436, pair);
+}
+
+/**
  * History returns one page of past activity, newest first.
  */
 export function History(f: api$0.HistoryFilter): $CancellablePromise<$models.HistoryResult> {
@@ -228,6 +235,13 @@ export function OpenInCloud(pair: string): $CancellablePromise<void> {
 }
 
 /**
+ * OpenProjectPage opens CloudFerry's GitHub page in the browser (About).
+ */
+export function OpenProjectPage(): $CancellablePromise<void> {
+    return $Call.ByID(757487272);
+}
+
+/**
  * Pause pauses a pair.
  */
 export function Pause(pair: string): $CancellablePromise<api$0.Pair> {
@@ -246,6 +260,13 @@ export function PauseAll(): $CancellablePromise<void> {
  */
 export function ResolveConflict(r: api$0.ResolveRequest): $CancellablePromise<void> {
     return $Call.ByID(879380968, r);
+}
+
+/**
+ * RestoreTrash puts one trashed file back and returns where it went.
+ */
+export function RestoreTrash(pair: string, runID: string, path: string): $CancellablePromise<string> {
+    return $Call.ByID(1486295226, pair, runID, path);
 }
 
 /**
