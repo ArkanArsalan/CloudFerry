@@ -136,6 +136,7 @@ func (q *linkQueue) finish(j *linkJob, note string) {
 		}
 	}
 	q.setNoteLocked(j.key, note)
+	delete(q.tokens, j.key) // a used or dead preview must not be applied again
 	q.mu.Unlock()
 	j.cancel()
 }

@@ -320,6 +320,9 @@ func (b *daemonBackend) linkTarget(name string) (*pairDaemon, engine.LinkRequest
 	if b.onb == nil || b.check == nil {
 		return nil, engine.LinkRequest{}, fmt.Errorf("%w: this daemon cannot link", api.ErrUnavailable)
 	}
+	if d.pair.HomeMode {
+		return nil, engine.LinkRequest{}, conflictErr("%s", homeModeLinkMsg(name))
+	}
 	if d.isLinked() {
 		return nil, engine.LinkRequest{}, conflictErr("pair %q is already linked", name)
 	}

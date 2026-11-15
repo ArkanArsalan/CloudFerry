@@ -611,6 +611,10 @@ func (m *Manager) applyUnit(ctx context.Context, pr, req engine.LinkRequest, fol
 	} else {
 		st.Units = append(st.Units, u)
 	}
+	if st.HomeMode {
+		addSeen(&st, folder) // a folder the user chose is never "new from another device" later
+		st.Held = sortedNames(setOf(removeName(st.Held, folder)))
+	}
 	if err := store.Save(st); err != nil {
 		return res, fmt.Errorf("the link worked but its state could not be saved: %w. Switching the folder on again is safe", err)
 	}
@@ -707,4 +711,14 @@ func moveToTrash(trashRoot, localDir, folder string) (run string, err error) {
 		return "", refuse("cannot move %s into the trash in one step (the trash may be on another file system): %v. Nothing was removed or changed; the folder stays where it is", localDir, err)
 	}
 	return id, nil
+}
+
+func removeName(l []string, n string) []string {
+	var out []string
+	for _, x := range l {
+		if x != n {
+			out = append(out, x)
+		}
+	}
+	return out
 }

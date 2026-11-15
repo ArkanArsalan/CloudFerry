@@ -43,6 +43,10 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry link: %v\n", err)
 		return 1
 	}
+	if p.HomeMode {
+		fmt.Fprintf(stderr, "cloudferry link: %s\n", homeModeLinkMsg(p.Name))
+		return 1
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 	a, err := s.newApp(ctx)
@@ -185,4 +189,9 @@ func notLinkedNote(w io.Writer, p config.Pair, local string, createdRemote bool)
 	if createdRemote {
 		fmt.Fprintf(w, "The empty cloud folder %s was created.\n", dest(p))
 	}
+}
+
+// homeModeLinkMsg is why a home mode pair is never linked as a whole (D-048).
+func homeModeLinkMsg(pair string) string {
+	return fmt.Sprintf("pair %q syncs your home folder; use `cloudferry folders home on %s <folder>`", pair, pair)
 }

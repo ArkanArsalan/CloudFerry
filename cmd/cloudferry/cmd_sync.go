@@ -156,6 +156,12 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 		return syncFailed
 	}
 	pp := a.paths(p.Name)
+	if p.HomeMode { // same preparation as the daemon: never a whole-mode run on ~ (D-048)
+		if err := initHomeMode(pp); err != nil {
+			fmt.Fprintf(stderr, "cloudferry sync: pair %q: %v\n", p.Name, err)
+			return syncFailed
+		}
+	}
 	st, err := readState(pp.State)
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)

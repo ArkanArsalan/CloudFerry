@@ -92,3 +92,21 @@ func TestAddQueryPagePruneAndCorrupt(t *testing.T) {
 		t.Errorf("corrupt file not set aside: %v", m)
 	}
 }
+
+func TestHistoryFilesArePrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.db")
+	os.WriteFile(path, nil, 0o644) // an older, too open file
+	db, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Add(Entry{Pair: "a", Kind: KindSync, Message: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{"", "-wal", "-shm"} {
+		if fi, err := os.Stat(path + ext); err == nil && fi.Mode().Perm()&0o077 != 0 {
+			t.Errorf("history.db%s is %v", ext, fi.Mode().Perm())
+		}
+	}
+}

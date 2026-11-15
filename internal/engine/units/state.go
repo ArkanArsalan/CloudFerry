@@ -51,6 +51,10 @@ type State struct {
 	// device and is created in the home folder automatically (D-048 d).
 	Baselined bool     `json:"baselined,omitempty"`
 	Seen      []string `json:"seen,omitempty"`
+	// Held (home mode): new cloud folders that were not switched on by
+	// themselves (too many at once, or a folder of that name is in ~). They
+	// show with a note until the user switches them on.
+	Held []string `json:"held,omitempty"`
 }
 
 // Store reads and writes the state file of one pair. Dir is the pair's engine

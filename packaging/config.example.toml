@@ -20,6 +20,9 @@ provider = "icloud"        # required; a provider known to CloudFerry
 remote = "icloud"          # the rclone remote name, without the colon; required when rclone_config is set,
                            # omit it to use CloudFerry's own rclone config (see [daemon] above)
 remote_path = "Fedora Link"  # default "Fedora Link"; relative, no "." or ".." elements
+# home_mode = true         # sync (parts of) your home folder instead of one "local" folder; then leave "local"
+                           # out. Nothing is synced at first: switch folders on one by one with
+                           # "cloudferry folders home on <pair> <folder>". Normally the app sets this up.
 allow_drive_root = false   # remote_path = "" (whole drive) needs this to be true
 debounce = "5s"            # default 5s; 1s to 10m
 max_wait = "60s"           # default 60s; at least debounce

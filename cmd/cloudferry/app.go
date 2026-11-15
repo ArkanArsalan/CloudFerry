@@ -495,7 +495,57 @@ func (a *app) eng() engine.Engine {
 			a.sink.reportLinkFailure(filepath.Base(workDir), folder, le) // the work dir is named after the pair
 		}
 	}
-	return gatedEngine{u, a.syncSem}
+	return homeGuard{gatedEngine{u, a.syncSem}, a}
+}
+
+// homeGuard makes the whole-pair engine calls fail closed for a home mode pair
+// (D-048): unless its units state exists and says home mode, nothing may run,
+// because a whole-mode run would sync every file of ~ (.ssh and all).
+type homeGuard struct {
+	engine.Engine
+	a *app
+}
+
+// check refuses a whole-pair call for the home mode pair whose work dir it is.
+func (g homeGuard) check(workDir string) error {
+	cfg := g.a.resolved()
+	if cfg == nil {
+		cfg = g.a.cfg
+	}
+	for _, pr := range cfg.Pairs {
+		if !pr.HomeMode || g.a.paths(pr.Name).WorkDir != workDir {
+			continue
+		}
+		st, err := (units.Store{Dir: workDir}).Load()
+		if err != nil {
+			return fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
+		}
+		if st.Mode != units.ModeUnits || !st.HomeMode {
+			return fmt.Errorf("%w: pair %q syncs your home folder but is not set up for home mode yet; start CloudFerry (cloudferry run) and switch folders on with \"cloudferry folders home on %s <folder>\"", engine.ErrCannotRun, pr.Name, pr.Name)
+		}
+	}
+	return nil
+}
+
+func (g homeGuard) Sync(ctx context.Context, req engine.Request) (engine.Result, error) {
+	if err := g.check(req.WorkDir); err != nil {
+		return engine.Result{}, err
+	}
+	return g.Engine.Sync(ctx, req)
+}
+
+func (g homeGuard) PreviewLink(ctx context.Context, req engine.LinkRequest) (engine.Preview, error) {
+	if err := g.check(req.WorkDir); err != nil {
+		return engine.Preview{}, err
+	}
+	return g.Engine.PreviewLink(ctx, req)
+}
+
+func (g homeGuard) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine.Preview) (engine.Result, error) {
+	if err := g.check(req.WorkDir); err != nil {
+		return engine.Result{}, err
+	}
+	return g.Engine.ApplyLink(ctx, req, p)
 }
 
 func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }

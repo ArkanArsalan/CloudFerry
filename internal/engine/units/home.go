@@ -274,6 +274,9 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 			hf.Where = "both"
 		case cloud[n]:
 			hf.Where = "cloud"
+			if contains(st.Held, n) {
+				hf.Note = "new in the cloud: switch it on to download"
+			}
 		default:
 			hf.Where = "local"
 		}
@@ -282,7 +285,7 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 		} else if hf.Where != "cloud" {
 			if _, err := m.homeJob(ctx, pr, n, true, false); err != nil {
 				hf.Reason = err.Error()
-			} else if hf.Where == "both" && st.Baselined && !seen[n] {
+			} else if hf.Where == "both" && (contains(st.Held, n) || st.Baselined && !seen[n]) {
 				hf.Note = "new in the cloud, but a folder with this name is already on this computer: switch it on to compare both (both versions are kept)"
 			}
 		}
@@ -431,16 +434,46 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 		_ = store.Save(*st)
 		return
 	}
+	// Every look records everything it sees, so only a folder that appeared
+	// after the previous look is new, and a folder the user switched off (or
+	// removed) is never "new" again.
 	seen := map[string]bool{}
 	for _, n := range st.Seen {
 		seen[n] = true
 	}
+	var fresh []string
 	for _, n := range sortedNames(cloud) {
-		if seen[n] || ctx.Err() != nil || indexOf(st.Units, n) >= 0 && st.Units[indexOf(st.Units, n)].On {
-			continue
+		if !seen[n] {
+			fresh = append(fresh, n)
 		}
+	}
+	known := sortedNames(cloud)
+	for _, u := range st.Units {
+		known = append(known, u.Folder)
+	}
+	changed := addSeen(st, known...)
+	hold := func(n string) {
+		if !contains(st.Held, n) {
+			st.Held, changed = sortedNames(setOf(append(st.Held, n))), true
+		}
+	}
+	if len(fresh) > maxAutoNew { // a glitchy listing, or a big change: nothing is switched on by itself
+		for _, n := range fresh {
+			hold(n)
+		}
+		fresh = nil
+	}
+	for _, n := range fresh {
 		if _, err := os.Lstat(filepath.Join(e.HomeDir, n)); err == nil || !errors.Is(err, fs.ErrNotExist) {
-			continue // something of that name is there: the user decides
+			hold(n) // something of that name is there: the user decides
+		}
+	}
+	if changed {
+		_ = store.Save(*st)
+	}
+	for _, n := range fresh {
+		if ctx.Err() != nil || contains(st.Held, n) || indexOf(st.Units, n) >= 0 && st.Units[indexOf(st.Units, n)].On {
+			continue
 		}
 		pv, err := m.HomePreview(ctx, pr, n)
 		if err != nil {
@@ -460,6 +493,44 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 	if ns, err := store.Load(); err == nil {
 		*st = ns
 	}
+}
+
+// maxAutoNew is how many new cloud folders one look may switch on by itself.
+const maxAutoNew = 3
+
+// addSeen adds names to st.Seen (sorted, no duplicates) and reports whether it changed.
+func addSeen(st *State, names ...string) bool {
+	set := map[string]bool{}
+	for _, n := range st.Seen {
+		set[n] = true
+	}
+	changed := false
+	for _, n := range names {
+		if !set[n] {
+			set[n], changed = true, true
+		}
+	}
+	if changed {
+		st.Seen = sortedNames(set)
+	}
+	return changed
+}
+
+func contains(l []string, n string) bool {
+	for _, x := range l {
+		if x == n {
+			return true
+		}
+	}
+	return false
+}
+
+func setOf(l []string) map[string]bool {
+	m := make(map[string]bool, len(l))
+	for _, x := range l {
+		m[x] = true
+	}
+	return m
 }
 
 func sortedNames(set map[string]bool) []string {

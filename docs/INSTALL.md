@@ -47,7 +47,7 @@ sudo dnf install rclone
 systemctl --user enable --now cloudferry.service   # start the sync daemon (and at every login)
 ```
 
-Then open **CloudFerry** from the app grid and connect iCloud. The setup proposes the default iCloud folder `Fedora Link` and the local folder `~/Fedora Link`; you can change both. No `rclone config` is needed: CloudFerry keeps its own encrypted rclone config.
+Then open **CloudFerry** from the app grid and connect iCloud. The setup syncs your home folder in home mode: nothing moves until you switch a folder on, and only the folders you choose are synced with the iCloud folder `Fedora Link` (you can change that name). No `rclone config` is needed: CloudFerry keeps its own encrypted rclone config.
 
 To sync a folder of your home folder (for example Documents) with `Fedora Link/Documents`, switch it on in the app (Home folders screen) or from a terminal:
 
@@ -85,6 +85,7 @@ What stays behind (all per user, none of it is removed by the package):
 |---|---|---|
 | Your synced folders | the local folders you chose | Never removed. They are your files. |
 | Your cloud files | iCloud Drive, folder `Fedora Link` (or the name you chose) | Never touched. |
+| `.cloudferry-marker` files | one in every home folder you switched on, and one in the cloud folder (`Fedora Link`) | Small files that CloudFerry uses to recognise a folder it syncs (a safety check against an empty or lost folder). Safe to delete after you have stopped CloudFerry and switched the folders off; leaving them does no harm. |
 | Config and private rclone config (encrypted) | `~/.config/cloudferry/` | Safe to delete once you do not need the pairs. |
 | State, journal, history, rclone bisync listings | `~/.local/state/cloudferry/` | Safe to delete. A new install starts with a fresh first-link preview. |
 | Trash (files CloudFerry removed locally, kept 30 days) | `~/.local/share/cloudferry/trash/` | **Look first.** This is the only copy of files that sync removed. Restore what you want with `cloudferry trash list` and `cloudferry trash restore`, or copy them out by hand. |

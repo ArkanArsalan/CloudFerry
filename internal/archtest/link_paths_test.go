@@ -84,6 +84,8 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 					switch {
 					case strings.HasSuffix(f, "cmd/cloudferry/cmd_link.go") && fd.Name.Name == "cmdLink":
 					case strings.HasSuffix(f, "cmd/cloudferry/onboarding.go") && fd.Name.Name == "LinkApply":
+					case strings.HasSuffix(f, "cmd/cloudferry/app.go") && fd.Name.Name == "ApplyLink":
+						// homeGuard: the pass-through that fails closed for a home mode pair (D-048)
 					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "ApplyLink":
 						// the units engine's whole-mode pass-through to the inner engine
 					case strings.HasSuffix(f, "internal/engine/units/folders.go") && (fd.Name.Name == "EnableFolders" || fd.Name.Name == "applyUnit"):

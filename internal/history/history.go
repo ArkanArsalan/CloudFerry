@@ -88,6 +88,9 @@ func openChecked(path string) (*DB, error) {
 	for _, p := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)"} {
 		q.Add("_pragma", p)
 	}
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600); err == nil { // private from the start; sqlite gives -wal/-shm the same mode
+		f.Close()
+	}
 	u := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
@@ -108,6 +111,9 @@ func openChecked(path string) (*DB, error) {
 	var n int
 	if err := db.QueryRow("SELECT count(*) FROM (SELECT id, time, pair, kind, op, path, message FROM entries LIMIT 1)").Scan(&n); err != nil {
 		return fail(err)
+	}
+	for _, ext := range []string{"", "-wal", "-shm"} { // the history lists file names: private (an older file may be 0644)
+		_ = os.Chmod(path+ext, 0o600)
 	}
 	return &DB{db}, nil
 }
