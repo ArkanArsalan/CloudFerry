@@ -9,7 +9,11 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm
+.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm
+
+# Sandboxed end-to-end self-test (fake HOME, local directory as the cloud; docs/TESTING-v1.0.md).
+selftest: build
+	scripts/selftest.sh
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry
