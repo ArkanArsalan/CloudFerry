@@ -138,3 +138,81 @@ func TestHomeModeRefusesGenericFolderAPI(t *testing.T) {
 	_, offErr := cl.FolderOff("t", "Pictures", true)
 	t.Errorf("generic folders switch-on accepted on a home mode pair; remove-local err=%v, ~/Pictures still there=%v", offErr, exists(filepath.Join(e.home, "Pictures")))
 }
+
+// V1-1 bug: a first link that rclone aborts (here: one file it cannot read)
+// ended as "NeedsRepair" with no hint of the cause, no log and no history.
+// Now the real error is in the message, the failed-* dir, the journal and the
+// history; nothing is lost, and a retry after the fix works.
+func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read any file")
+	}
+	e, cloud := homeModeEnv(t)
+	bad := filepath.Join(e.home, "Documents", "locked.txt")
+	e.put(t, filepath.Join(e.home, "Documents"), "locked.txt", "secret")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	stop, sock := e.startDaemon(t)
+	defer stop()
+	cl := &api.Client{SocketPath: sock}
+	pv, err := cl.HomeFolderPreview("t", "Documents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = cl.HomeFolderApply("t", "Documents", pv.Token)
+	if err == nil {
+		t.Fatal("the link of a folder with an unreadable file succeeded")
+	}
+	for _, want := range []string{"rclone said", "permission denied", "locked.txt", "No file was deleted"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message lacks %q: %v", want, err)
+		}
+	}
+	// rclone's log is kept next to the failed state
+	logs, _ := filepath.Glob(filepath.Join(e.root, "xs", "cloudferry", "engine", "t", "units", "*", "failed-*", "rclone.log"))
+	if len(logs) != 1 {
+		t.Fatalf("rclone.log files: %v (err %v)", logs, err)
+	}
+	if b, _ := os.ReadFile(logs[0]); !strings.Contains(string(b), "permission denied") {
+		t.Errorf("rclone.log: %s", b)
+	}
+	if j := e.logs.String(); !strings.Contains(j, "first link failed") || !strings.Contains(j, "permission denied") || !strings.Contains(j, "folder=Documents") {
+		t.Errorf("journal has no WARN with the rclone error:\n%s", j)
+	}
+	waitCond(t, "the failure in the history", func() bool {
+		es, _, _ := cl.History(api.HistoryFilter{Pair: "t", Kind: "error", Q: "permission denied"})
+		return len(es) == 1 && es[0].Path == "Documents" && es[0].Op == "link"
+	})
+	// nothing was lost, the folder is still off, and a normal sync does not touch it
+	if b, _ := os.ReadFile(filepath.Join(e.home, "Documents", "a.txt")); string(b) != "L:Documents/a.txt" {
+		t.Error("local file changed")
+	}
+	if err := cl.Sync("t"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if l, err := cl.HomeFolders("t"); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, f := range l.Folders {
+			if f.Name == "Documents" && f.State != "off" {
+				t.Errorf("Documents is %q after a failed link", f.State)
+			}
+		}
+	}
+	// after the file is readable, the same switch-on works from a fresh start
+	if err := os.Chmod(bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pv, err = cl.HomeFolderPreview("t", "Documents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.HomeFolderApply("t", "Documents", pv.Token); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(cloud, "Documents", "locked.txt")) || !exists(filepath.Join(cloud, "Documents", "a.txt")) {
+		t.Error("files missing in the cloud after the retry")
+	}
+}

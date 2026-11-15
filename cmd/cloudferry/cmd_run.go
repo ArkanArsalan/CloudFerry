@@ -305,6 +305,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	hub := ipc.NewHub()
 	sink := newEventSink(hub, hist, log)
+	a.sink = sink
 	var rules *notifyRules
 	if s.cfg.Daemon.Notifications {
 		rules = newNotifyRules(asyncNotifier{platform.Current().Notifier(), log}, time.Now)
@@ -339,7 +340,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	var wg sync.WaitGroup
-	be := &daemonBackend{ds: ds, hub: hub, hist: hist, check: a.checkPair, homeCheck: a.checkHome, cfg: s.cfg, path: s.cfgPath}
+	be := &daemonBackend{ds: ds, hub: hub, hist: hist, sink: sink, check: a.checkPair, homeCheck: a.checkHome, cfg: s.cfg, path: s.cfgPath}
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool

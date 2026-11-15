@@ -34,6 +34,7 @@ type daemonBackend struct {
 	cfg       *config.Config                                      // the loaded config (GET /v1/config)
 	path      string                                              // its file
 	sizes     *sizeCache                                          // home folder sizes (D-048)
+	sink      *eventSink                                          // logs and history; may be nil
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }

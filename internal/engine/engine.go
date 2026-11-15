@@ -107,7 +107,42 @@ type Result struct {
 	LinkStateKept string     // ApplyLink failure only: dir the incomplete state files were moved to
 	TrashDir      string     // the run's trash dir (removed again if it stayed empty)
 	Transfers     []Transfer // per-file changes, best effort, at most MaxTransfers
-	Duration      time.Duration
+	// Log is rclone's log of a run that did not end OK (progress lines left
+	// out, the last MaxLogLines kept), so a failure can be diagnosed later.
+	Log      []string
+	Duration time.Duration
+}
+
+// MaxLogLines caps Result.Log.
+const MaxLogLines = 1000
+
+// FailedLogName is the file in a failed-* dir that holds rclone's log of the failed first link.
+const FailedLogName = "rclone.log"
+
+// Reason is a short version of what rclone said went wrong: its first error
+// lines (the "critical error" line first), without the generic "Bisync
+// aborted" line. Empty when rclone logged no error.
+func (r Result) Reason() string {
+	var crit, other []string
+	for _, e := range r.Errors {
+		low := strings.ToLower(e)
+		switch {
+		case strings.Contains(low, "bisync aborted"):
+		case strings.Contains(low, "critical error"):
+			crit = append(crit, e)
+		default:
+			other = append(other, e)
+		}
+	}
+	all := append(crit, other...)
+	if len(all) > 3 {
+		all = all[:3]
+	}
+	out := strings.Join(all, " | ")
+	if rs := []rune(out); len(rs) > 400 {
+		out = string(rs[:400]) + "..."
+	}
+	return out
 }
 
 // BlockedUnit is a folder unit stopped by the delete guard or a failed access

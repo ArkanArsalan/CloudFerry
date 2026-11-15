@@ -62,6 +62,7 @@ type logState struct {
 	seenErrPath              map[string]bool
 	lastErrs, lastPlain      []string
 	seenConflict             map[string]bool
+	log                      []string // the last engine.MaxLogLines lines that are not progress stats
 
 	// Per-file transfers. dir is the direction of the copies that follow the
 	// latest "Do queued copies to PathN" line.
@@ -116,6 +117,16 @@ func (st *logState) add(raw string) {
 	var prog *engine.Progress
 	st.mu.Lock()
 	st.seq++
+	if ll.Stats == nil {
+		line := raw
+		if len(line) > 2000 {
+			line = line[:2000] + "..."
+		}
+		if len(st.log) >= engine.MaxLogLines {
+			st.log = append(st.log[:0], st.log[len(st.log)-(engine.MaxLogLines-100):]...)
+		}
+		st.log = append(st.log, line)
+	}
 	low := strings.ToLower(ll.Msg)
 	// Offline and auth signals must not match a file name: drop the object
 	// name from the text they are matched against.

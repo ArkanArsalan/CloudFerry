@@ -26,6 +26,9 @@ type Engine struct {
 	// alone when a visible top-level folder of that name exists there, so the
 	// user can still switch it on as a home folder.
 	HomeDir string
+	// OnLinkFailed is told of a first link the engine started by itself (a new
+	// folder in the cloud) that failed, so it can be logged. Optional.
+	OnLinkFailed func(workDir, folder string, err *LinkError)
 }
 
 var _ engine.Engine = (*Engine)(nil)

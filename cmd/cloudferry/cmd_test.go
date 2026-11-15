@@ -22,6 +22,7 @@ import (
 
 type testEnv struct {
 	root, home, local, remote, rc, cfg string
+	logs                               *lockedBuf // the daemon's journal of the last startDaemon
 }
 
 func newTestEnv(t *testing.T) *testEnv {

@@ -287,22 +287,58 @@ func differences(pv engine.Preview) string {
 	return strings.Join(parts, "; ")
 }
 
-// linkFailed turns a failed ApplyLink into an error that says what is safe.
+// LinkError is a failed first link (an error or an outcome other than OK). It
+// carries the engine's result, so the daemon can log what rclone said.
+type LinkError struct {
+	Label  string
+	Result engine.Result
+	Err    error
+	msg    string
+}
+
+func (e *LinkError) Error() string { return e.msg }
+func (e *LinkError) Unwrap() error { return e.Err }
+
+// LogFile is where rclone's log of the failed link was kept, or "".
+func (e *LinkError) LogFile() string {
+	if e.Result.LinkStateKept == "" || len(e.Result.Log) == 0 {
+		return ""
+	}
+	return filepath.Join(e.Result.LinkStateKept, engine.FailedLogName)
+}
+
+// linkFailed turns a failed ApplyLink into an error that says what is safe
+// and what rclone said. The error is a *LinkError, except for a stale preview.
 func linkFailed(label string, res engine.Result, err error) error {
-	switch {
-	case errors.Is(err, engine.ErrPreviewStale):
+	if errors.Is(err, engine.ErrPreviewStale) {
 		return refuse("%s: the files changed since the preview, or the preview was not the last one; preview again. Nothing was changed", label)
-	case err != nil:
-		return fmt.Errorf("%s: the link failed: %w. No file was deleted", label, err)
 	}
-	msg := fmt.Sprintf("%s: the link failed (%s", label, res.Outcome)
-	if res.Message != "" {
-		msg += ": " + res.Message
+	le := &LinkError{Label: label, Result: res, Err: err}
+	why := res.Reason()
+	if why != "" {
+		why = "; rclone said: " + why
 	}
-	if len(res.LocalRenamed) > 0 {
-		msg += "; these local files were already renamed and are intact: " + strings.Join(res.LocalRenamed, ", ")
+	if err != nil {
+		le.msg = fmt.Sprintf("%s: the link failed: %v%s. No file was deleted", label, err, why)
+	} else {
+		msg := fmt.Sprintf("%s: the link failed (%s", label, res.Outcome)
+		switch {
+		case res.Outcome == engine.NeedsRepair:
+			// rclone's "must run --resync" is no advice for a link, which is a resync.
+			msg += ": rclone stopped with an error during the first sync; trying again starts fresh"
+		case res.Message != "":
+			msg += ": " + res.Message
+		}
+		msg += why
+		if len(res.LocalRenamed) > 0 {
+			msg += "; these local files were already renamed and are intact: " + strings.Join(res.LocalRenamed, ", ")
+		}
+		if f := le.LogFile(); f != "" {
+			msg += "; rclone's log is in " + f
+		}
+		le.msg = msg + "). No file was deleted"
 	}
-	return errors.New(msg + "). No file was deleted")
+	return le
 }
 
 // EnableResult is what EnableFolders did.

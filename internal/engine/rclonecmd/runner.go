@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -257,6 +258,9 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 		res.WouldDelete = st.wouldDelete
 	}
 	res.Transfers = st.result()
+	if res.Outcome != engine.OK {
+		res.Log = slices.Clone(st.log)
+	}
 	st.mu.Unlock()
 	return res, nil
 }

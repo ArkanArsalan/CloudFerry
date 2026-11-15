@@ -102,9 +102,10 @@ func (e *testEnv) startDaemon(t *testing.T) (stop func() int, sock string) {
 	t.Helper()
 	sock = api.SocketPath(filepath.Join(e.root, "xr", "cloudferry"))
 	ctx, cancel := context.WithCancel(context.Background())
-	var logs lockedBuf
+	logs := &lockedBuf{}
+	e.logs = logs
 	done := make(chan int, 1)
-	go func() { done <- runDaemon(ctx, []string{"--config", e.cfg}, &logs, &logs) }()
+	go func() { done <- runDaemon(ctx, []string{"--config", e.cfg}, logs, logs) }()
 	cl := &api.Client{SocketPath: sock}
 	waitCond(t, "the daemon's socket\n"+logs.String(), func() bool { _, err := cl.Health(); return err == nil })
 	var once sync.Once

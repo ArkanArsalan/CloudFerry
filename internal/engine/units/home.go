@@ -448,7 +448,12 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 			removeCreated(e.HomeDir, n) // backing off: the folder was made for this preview
 			continue
 		}
-		_, _ = m.HomeApply(ctx, pr, n, pv.Token)
+		if _, err := m.HomeApply(ctx, pr, n, pv.Token); err != nil && e.OnLinkFailed != nil {
+			var le *LinkError
+			if errors.As(err, &le) {
+				e.OnLinkFailed(req.WorkDir, n, le)
+			}
+		}
 	}
 	if ns, err := store.Load(); err == nil {
 		*st = ns

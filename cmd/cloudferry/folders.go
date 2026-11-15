@@ -199,6 +199,7 @@ func (b *daemonBackend) FolderApply(ctx context.Context, name, folder, token str
 		_, err := m.SwitchOnApply(c, pr, folder, token)
 		return err
 	})
+	b.noteLinkFailure(name, folder, err)
 	if err != nil {
 		return api.Pair{}, err
 	}
@@ -289,6 +290,7 @@ func (b *daemonBackend) HomeFolderApply(ctx context.Context, name, folder, token
 		_, err := m.HomeApply(c, pr, folder, token)
 		return err
 	})
+	b.noteLinkFailure(name, folder, err)
 	if err != nil {
 		return api.Pair{}, err
 	}

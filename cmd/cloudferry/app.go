@@ -47,6 +47,10 @@ type app struct {
 	// syncSem limits how many pairs run a sync at the same time (see gatedEngine).
 	semOnce sync.Once
 	syncSem chan struct{}
+
+	// sink is the daemon's event sink (nil outside the daemon); failed first
+	// links are logged and put in the history through it.
+	sink *eventSink
 }
 
 // resolved returns the current resolvedCfg.
@@ -486,6 +490,11 @@ func (a *app) eng() engine.Engine {
 	a.semOnce.Do(func() { a.syncSem = make(chan struct{}, maxConcurrentSyncs) })
 	u := units.New(a.runner)
 	u.HomeCheck, u.Lister, u.HomeDir = a.checkHome, a.runner, a.env.Dirs.Home
+	if a.sink != nil {
+		u.OnLinkFailed = func(workDir, folder string, le *units.LinkError) {
+			a.sink.reportLinkFailure(filepath.Base(workDir), folder, le) // the work dir is named after the pair
+		}
+	}
 	return gatedEngine{u, a.syncSem}
 }
 

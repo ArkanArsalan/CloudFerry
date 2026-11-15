@@ -192,7 +192,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	}
 	if err != nil || res.Outcome != engine.OK {
 		// A failed first link must not block the next attempt (D-034).
-		kept, kerr := keepFailedLinkState(req)
+		kept, kerr := keepFailedLinkState(req, res.Log)
 		res.LinkStateKept = kept
 		if kerr != nil {
 			if err == nil {
@@ -214,9 +214,10 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 
 // keepFailedLinkState moves the bisync files of a failed first link (*.lst,
 // *.lst-*, *.lck in the work dir, and the filters .md5 if it lives there) into
-// <workdir>/failed-<UTC timestamp>/. Nothing is deleted. It returns the new
-// directory, or "" when there was nothing to move.
-func keepFailedLinkState(req engine.LinkRequest) (string, error) {
+// <workdir>/failed-<UTC timestamp>/. Nothing is deleted. rclone's log of the
+// failed run is written there as rclone.log. It returns the new directory, or
+// "" when there was nothing to move or write.
+func keepFailedLinkState(req engine.LinkRequest, log []string) (string, error) {
 	var files []string
 	for _, pat := range []string{"*.lst", "*.lst-*", "*.lck"} {
 		m, err := filepath.Glob(filepath.Join(globEscape(req.WorkDir), pat))
@@ -230,12 +231,17 @@ func keepFailedLinkState(req engine.LinkRequest) (string, error) {
 			files = append(files, md5)
 		}
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && len(log) == 0 {
 		return "", nil
 	}
 	dir := filepath.Join(req.WorkDir, "failed-"+time.Now().UTC().Format("20060102T150405.000000000Z"))
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
+	}
+	if len(log) > 0 {
+		if err := os.WriteFile(filepath.Join(dir, engine.FailedLogName), []byte(strings.Join(log, "\n")+"\n"), 0o600); err != nil {
+			return dir, err
+		}
 	}
 	for _, f := range files {
 		if err := os.Rename(f, filepath.Join(dir, filepath.Base(f))); err != nil {

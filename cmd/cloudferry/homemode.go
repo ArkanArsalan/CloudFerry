@@ -269,6 +269,7 @@ func (b *daemonBackend) HomeFilesApply(ctx context.Context, name, token string) 
 		_, err := m.RootApply(c, pr, token)
 		return err
 	})
+	b.noteLinkFailure(name, "", err)
 	if err != nil {
 		return api.Pair{}, err
 	}
