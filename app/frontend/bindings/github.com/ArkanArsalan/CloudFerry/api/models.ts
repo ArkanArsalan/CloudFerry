@@ -8,6 +8,13 @@ export interface AddPairRequest {
     "name": string;
     "local": string;
     "remote_path": string;
+
+    /**
+     * HomeMode (D-048): the pair's local side is the user's home folder; Local
+     * must be empty. Folders are switched on one by one (home-folders), files
+     * directly in the home folder through home-files.
+     */
+    "home_mode"?: boolean;
 }
 
 /**
@@ -236,6 +243,21 @@ export interface HomeFolderInfo {
      * result of the folder's last sync, "" if none
      */
     "outcome": string;
+
+    /**
+     * "local", "cloud" (made on another device) or "both" (D-048)
+     */
+    "where": string;
+
+    /**
+     * size on this computer; -1 while still being counted (D-048)
+     */
+    "size_bytes": number;
+
+    /**
+     * pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
+     */
+    "suggested": boolean;
 }
 
 /**
@@ -246,7 +268,27 @@ export interface HomeFolderList {
      * "whole" or "units"; home folders need "units"
      */
     "mode": string;
+    "home_mode": boolean;
     "folders": HomeFolderInfo[] | null;
+
+    /**
+     * home mode only
+     */
+    "root_files"?: HomeRootFiles | null;
+}
+
+/**
+ * HomeRootFiles is the state of the visible files directly in the home folder
+ * (synced with the files directly in the cloud folder, D-048).
+ */
+export interface HomeRootFiles {
+    /**
+     * "on" or "off"
+     */
+    "state": string;
+    "count": number;
+    "size_bytes": number;
+    "outcome": string;
 }
 
 /**

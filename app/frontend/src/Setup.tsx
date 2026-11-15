@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
-import { Dialogs } from "@wailsio/runtime";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
-import type { LinkPreview, LoginStep } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
+import type { HomeFolderList, LinkPreview, LoginStep } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
+import FolderRows, { ROOT_KEY, counting } from "./FolderRows";
+import { formatBytes } from "./model";
 
-type Step = "folder" | "connect" | "preview" | "done";
+type Step = "welcome" | "cloud" | "signin" | "choose" | "preview" | "start" | "legacy";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const STEPS = ["Connect", "Choose", "Preview", "Start"];
+const STEP_INDEX: Partial<Record<Step, number>> = { cloud: 0, signin: 0, choose: 1, preview: 2, start: 3 };
 
 /** A free pair name: "icloud", then "icloud-2", ... */
 function freeName(existing: string[]): string {
@@ -14,31 +17,44 @@ function freeName(existing: string[]): string {
   return n;
 }
 
+/** One thing to switch on: a home folder or the files directly in the home folder. */
+interface Item {
+  key: string;
+  label: string;
+  preview?: LinkPreview;
+  status: "checking" | "ready" | "failed" | "applying" | "done";
+  error?: string;
+}
+
 /**
- * The first-run flow (docs/DECISIONS.md D-039): choose a folder, connect
- * iCloud, look at the preview, link. With mode "signin" only the second step
- * runs, for a pair that already works but needs a new sign-in.
+ * The first-run flow (D-048): welcome, cloud folder name, Apple sign-in with
+ * 2FA, choose folders, preview, start. With mode "signin" only the sign-in
+ * runs. An old non-home pair that is not linked yet gets the old preview+link.
+ * Nothing syncs before "Start syncing".
  */
 export default function Setup(props: {
   pair: string; mode: "first" | "signin"; existing: string[]; onClose: () => void; onCancel: () => void;
 }) {
   const { mode, existing, onClose, onCancel } = props;
   const [pair, setPair] = useState(props.pair);
-  const [step, setStep] = useState<Step>(props.pair ? "connect" : "folder");
+  const [step, setStep] = useState<Step>(props.pair ? "signin" : "welcome");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [signedIn, setSignedIn] = useState(false);
 
-  const [folder, setFolder] = useState("");
   const [cloudName, setCloudName] = useState("Fedora Link");
   const [appleId, setAppleId] = useState("");
   const [password, setPassword] = useState("");
   const [login, setLogin] = useState<LoginStep | null>(null);
   const [answer, setAnswer] = useState("");
-  const [preview, setPreview] = useState<LinkPreview | null>(null);
 
-  useEffect(() => {
-    if (!props.pair) Service.DefaultFolder().then(setFolder, () => {});
-  }, [props.pair]);
+  const [list, setList] = useState<HomeFolderList | null>(null);
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const seen = useRef(new Set<string>());
+  const [items, setItems] = useState<Item[]>([]);
+  const [legacy, setLegacy] = useState<LinkPreview | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
 
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
@@ -52,41 +68,21 @@ export default function Setup(props: {
     }
   };
 
-  const browse = () =>
-    run(async () => {
-      const r = await Dialogs.OpenFile({
-        CanChooseDirectories: true, CanChooseFiles: false, CanCreateDirectories: true,
-        Title: "Choose a folder on this computer", Directory: folder || undefined,
-      });
-      const picked = Array.isArray(r) ? r[0] : r;
-      if (picked) setFolder(picked);
-    });
-
-  const addFolder = () =>
+  const addPair = () =>
     run(async () => {
       const name = freeName(existing);
-      await Service.AddPair({ name, local: folder.trim(), remote_path: cloudName.trim() });
+      await Service.AddPair({ name, local: "", remote_path: cloudName.trim(), home_mode: true });
       setPair(name);
-      setStep("connect");
+      setStep("signin");
     });
 
   const afterLogin = async (st: LoginStep) => {
     setLogin(st);
     setAnswer(st.question?.default ?? "");
     if (!st.done) return;
-    if (mode === "signin") setStep("done");
-    else await loadPreview();
-  };
-
-  const loadPreview = async () => {
-    setStep("preview");
-    setPreview(null);
-    setMsg("");
-    try {
-      setPreview(await Service.LinkPreview(pair));
-    } catch (e) {
-      setMsg(errText(e));
-    }
+    setSignedIn(true);
+    if (mode === "signin") return;
+    await loadChoices();
   };
 
   const signIn = () =>
@@ -101,118 +97,295 @@ export default function Setup(props: {
       await afterLogin(await Service.LoginContinue(pair, { state: login?.state ?? "", answer }));
     });
 
-  const link = () =>
+  // Folder choice: pre-toggle what the daemon suggests, only for folders not seen before.
+  const fetchList = useCallback(async () => {
+    const l = await Service.HomeFolders(pair);
+    if (!alive.current) return l;
+    setList(l);
+    setPicked((cur) => {
+      const next = { ...cur };
+      for (const f of l.folders ?? []) {
+        if (seen.current.has(f.name)) continue;
+        seen.current.add(f.name);
+        next[f.name] = f.state === "on" || (f.suggested && !f.reason);
+      }
+      if (l.root_files && !seen.current.has(ROOT_KEY)) {
+        seen.current.add(ROOT_KEY);
+        next[ROOT_KEY] = true;
+      }
+      return next;
+    });
+    return l;
+  }, [pair]);
+
+  const loadChoices = async () => {
+    const l = await fetchList();
+    if (l.home_mode) setStep("choose");
+    else await loadLegacy();
+  };
+
+  const loadLegacy = async () => {
+    setStep("legacy");
+    setLegacy(null);
+    setMsg("");
+    try {
+      setLegacy(await Service.LinkPreview(pair));
+    } catch (e) {
+      setMsg(errText(e));
+    }
+  };
+
+  const linkLegacy = () =>
     run(async () => {
-      await Service.LinkApply(pair, preview!.token);
-      setStep("done");
+      await Service.LinkApply(pair, legacy!.token);
+      setStep("start");
     });
 
+  // Sizes are counted in the background: ask again every few seconds until all are known.
+  useEffect(() => {
+    if (step !== "choose" || !list || !counting(list.folders ?? [])) return;
+    const t = setInterval(() => { fetchList().catch(() => {}); }, 3000);
+    return () => clearInterval(t);
+  }, [step, list, fetchList]);
+
+  // A resumed sign-in of a pair that already works ends here.
+  const folders = list?.folders ?? [];
+  const root = list?.root_files ?? null;
+  const isOn = (k: string) => !!picked[k];
+  const alreadyOn = (k: string) => (k === ROOT_KEY ? root?.state === "on" : folders.find((f) => f.name === k)?.state === "on");
+  const chosen = [...(root ? [ROOT_KEY] : []), ...folders.map((f) => f.name)].filter((k) => isOn(k) && !alreadyOn(k));
+  const totalKnown = chosen.every((k) => (k === ROOT_KEY ? true : (folders.find((f) => f.name === k)?.size_bytes ?? 0) >= 0));
+  const totalBytes = chosen.reduce((n, k) => n + Math.max(0, k === ROOT_KEY ? root?.size_bytes ?? 0 : folders.find((f) => f.name === k)?.size_bytes ?? 0), 0);
+
+  const setItem = (key: string, patch: Partial<Item>) =>
+    alive.current && setItems((cur) => cur.map((i) => (i.key === key ? { ...i, ...patch } : i)));
+
+  // Preview every chosen folder in turn. A failure only drops that folder.
+  const startPreview = async () => {
+    const todo = chosen.map<Item>((k) => ({ key: k, label: k === ROOT_KEY ? "Files in your home folder" : k, status: "checking" }));
+    setItems(todo);
+    setMsg("");
+    setStep("preview");
+    for (const it of todo) {
+      if (!alive.current) return;
+      try {
+        const pv = it.key === ROOT_KEY ? await Service.HomeFilesPreview(pair) : await Service.HomeFolderPreview(pair, it.key);
+        setItem(it.key, { status: "ready", preview: pv });
+      } catch (e) {
+        setItem(it.key, { status: "failed", error: errText(e) });
+      }
+    }
+  };
+
+  // Apply the previewed items one after the other, with the token each preview gave.
+  const startSyncing = async () => {
+    setStep("start");
+    for (const it of items.filter((i) => i.status === "ready")) {
+      if (!alive.current) return;
+      setItem(it.key, { status: "applying" });
+      try {
+        if (it.key === ROOT_KEY) await Service.HomeFilesApply(pair, it.preview!.token);
+        else await Service.HomeFolderApply(pair, it.key, it.preview!.token);
+        setItem(it.key, { status: "done" });
+      } catch (e) {
+        setItem(it.key, { status: "failed", error: errText(e) });
+      }
+    }
+  };
+  const applying = step === "start" && items.some((i) => i.status === "applying" || i.status === "ready");
+
+  const sum = (f: (p: LinkPreview) => number) => items.reduce((n, i) => n + (i.preview ? f(i.preview) : 0), 0);
+  const checking = items.some((i) => i.status === "checking");
+  const readyCount = items.filter((i) => i.status === "ready").length;
+
+  const asking = login && !login.done && login.question;
+  const stepIdx = STEP_INDEX[step];
+
   return (
-    <section className="card setup" aria-label="Set up CloudFerry">
-      {msg && <p className="error" role="alert">{msg}</p>}
+    <section className="setup-page" aria-label="Set up CloudFerry">
+      <div className="setup-card">
+        {mode === "first" && stepIdx !== undefined && (
+          <ol className="stepper" aria-label="Progress">
+            {STEPS.map((s, i) => (
+              <li key={s} className={i < stepIdx ? "done" : i === stepIdx ? "current" : ""} aria-current={i === stepIdx ? "step" : undefined}>
+                <span className="dot">{i < stepIdx ? "✓" : i + 1}</span>{s}
+              </li>
+            ))}
+          </ol>
+        )}
+        {msg && <p className="error" role="alert">{msg}</p>}
 
-      {step === "folder" && (
-        <form onSubmit={(e) => { e.preventDefault(); addFolder(); }}>
-          <h2>1. Choose a folder on this computer</h2>
-          <p className="muted">Files in this folder are kept in sync with your iCloud Drive. It is created if it does not exist.</p>
-          <div className="row">
-            <input aria-label="Folder on this computer" value={folder} onChange={(e) => setFolder(e.target.value)} />
-            <button type="button" disabled={busy} onClick={browse}>Browse…</button>
+        {step === "welcome" && (
+          <div className="welcome">
+            <div className="logo" aria-hidden="true">⇄</div>
+            <h1>CloudFerry</h1>
+            <p className="lead">Keeps the folders in your home folder in sync with iCloud Drive, both ways.</p>
+            <button className="primary big" onClick={() => setStep("cloud")}>Connect to iCloud</button>
+            <p className="muted">Nothing is synced until you say so.</p>
+            <button className="quiet" onClick={onCancel}>Not now</button>
           </div>
-          <label>Name of the folder in iCloud Drive
-            <input value={cloudName} onChange={(e) => setCloudName(e.target.value)} />
-          </label>
-          <p className="muted">You can change the name. Only this folder in iCloud Drive is synced; the rest of your iCloud Drive is not touched.</p>
-          <div className="buttons">
-            <button type="submit" disabled={busy || !folder.trim() || !cloudName.trim()}>Next</button>
-            <button type="button" disabled={busy} onClick={onCancel}>Not now</button>
-          </div>
-        </form>
-      )}
+        )}
 
-      {step === "connect" && !(login && !login.done && login.question) && (
-        <form onSubmit={(e) => { e.preventDefault(); signIn(); }}>
-          <h2>{mode === "signin" ? "Sign in to iCloud again" : "2. Connect iCloud"}</h2>
-          <p className="muted">Use your regular Apple ID password (app-specific passwords do not work). Your password is passed to rclone and not stored by CloudFerry.</p>
-          <label>Apple ID
-            <input type="email" autoComplete="username" value={appleId} onChange={(e) => setAppleId(e.target.value)} />
-          </label>
-          <label>Password
-            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
-          <div className="buttons">
-            <button type="submit" disabled={busy || !appleId.trim() || !password}>{busy ? "Signing in…" : "Sign in"}</button>
-            <button type="button" disabled={busy} onClick={onCancel}>Not now</button>
-          </div>
-        </form>
-      )}
+        {step === "cloud" && (
+          <form onSubmit={(e) => { e.preventDefault(); addPair(); }}>
+            <h2>Name of your iCloud folder</h2>
+            <label>Cloud folder name
+              <input value={cloudName} autoFocus onChange={(e) => setCloudName(e.target.value)} />
+            </label>
+            <p className="muted">Only this folder in iCloud Drive is used. The rest of your iCloud Drive is never touched. You can rename it later in iCloud.</p>
+            <div className="buttons">
+              <button type="submit" className="primary" disabled={busy || !cloudName.trim()}>Next</button>
+              <button type="button" disabled={busy} onClick={() => setStep("welcome")}>Back</button>
+            </div>
+          </form>
+        )}
 
-      {step === "connect" && login && !login.done && login.question && (
-        <form onSubmit={(e) => { e.preventDefault(); sendAnswer(); }}>
-          <h2>{mode === "signin" ? "Sign in to iCloud again" : "2. Connect iCloud"}</h2>
-          {login.error && <p className="error" role="alert">{login.error}</p>}
-          <p>{login.question.help}</p>
-          <label>Your answer
-            <input type={login.question.secret ? "password" : "text"} autoFocus autoComplete="one-time-code"
-              value={answer} onChange={(e) => setAnswer(e.target.value)} />
-          </label>
-          <div className="buttons">
-            <button type="submit" disabled={busy}>{busy ? "Checking…" : "Continue"}</button>
-            <button type="button" disabled={busy} onClick={onCancel}>Not now</button>
+        {step === "signin" && signedIn && mode === "signin" && (
+          <div className="welcome">
+            <h2>Signed in</h2>
+            <p>CloudFerry will sync again now.</p>
+            <button className="primary" onClick={onClose}>Done</button>
           </div>
-        </form>
-      )}
+        )}
 
-      {step === "preview" && (
-        <div>
-          <h2>3. Preview</h2>
-          {!preview && !msg && <p className="muted">Comparing the two folders…</p>}
-          {!preview && msg && <div className="buttons"><button onClick={loadPreview}>Try again</button><button onClick={onCancel}>Not now</button></div>}
-          {preview && (
-            <>
-              <p className="paths">{preview.local} <span aria-label="syncs with">↔</span> {preview.remote}</p>
-              <PreviewList title="will be uploaded to iCloud" items={preview.uploads ?? []} total={preview.upload_count} />
-              <PreviewList title="will be downloaded to this computer" items={preview.downloads ?? []} total={preview.download_count} />
-              <PreviewList title="exist in both places with different content: both versions are kept"
-                items={(preview.renames ?? []).map((r) => `${r.path}: your copy becomes ${r.local_becomes}, the iCloud copy keeps its name`)}
-                total={preview.rename_count} />
-              <p>{preview.identical} file{preview.identical === 1 ? " is" : "s are"} identical in both places.</p>
-              {preview.size_only && (
-                <p className="warn">iCloud offers no checksums, so files were compared by size only. A file whose content changed but whose size did not could be treated as identical.</p>
-              )}
-              <p><strong>No file will be deleted.</strong></p>
-              <div className="buttons">
-                <button disabled={busy} onClick={link}>{busy ? "Linking…" : "Link"}</button>
-                <button disabled={busy} onClick={onCancel}>Cancel</button>
+        {step === "signin" && !signedIn && !asking && (
+          <form onSubmit={(e) => { e.preventDefault(); signIn(); }}>
+            <h2>{mode === "signin" ? "Sign in to iCloud again" : "Sign in to iCloud"}</h2>
+            <p className="muted">Use your regular Apple ID password (app-specific passwords do not work). It is passed to rclone and not stored by CloudFerry.</p>
+            <label>Apple ID
+              <input type="email" autoComplete="username" autoFocus value={appleId} onChange={(e) => setAppleId(e.target.value)} />
+            </label>
+            <label>Password
+              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            {busy && <p className="working"><span className="spinner" aria-hidden="true" /> Talking to Apple. This can take a moment…</p>}
+            <div className="buttons">
+              <button type="submit" className="primary" disabled={busy || !appleId.trim() || !password}>{busy ? "Signing in…" : "Sign in"}</button>
+              <button type="button" disabled={busy} onClick={onCancel}>Not now</button>
+            </div>
+          </form>
+        )}
+
+        {step === "signin" && !signedIn && asking && (
+          <form onSubmit={(e) => { e.preventDefault(); sendAnswer(); }}>
+            <h2>Two-factor code</h2>
+            {login!.error && <p className="error" role="alert">{login!.error}</p>}
+            <p className="lead small">Enter the code shown on your iPhone.</p>
+            {login!.question!.help && <p className="muted">{login!.question!.help}</p>}
+            <label>Code
+              <input type={login!.question!.secret ? "password" : "text"} inputMode="numeric" autoFocus autoComplete="one-time-code"
+                value={answer} onChange={(e) => setAnswer(e.target.value)} />
+            </label>
+            {busy && <p className="working"><span className="spinner" aria-hidden="true" /> Checking the code…</p>}
+            <div className="buttons">
+              <button type="submit" className="primary" disabled={busy || !answer.trim()}>{busy ? "Checking…" : "Continue"}</button>
+              <button type="button" disabled={busy} onClick={onCancel}>Not now</button>
+            </div>
+          </form>
+        )}
+
+        {step === "choose" && (
+          <div>
+            <h2>Choose what to sync</h2>
+            <p className="muted">Folders directly in your home folder. Everything inside a switched-on folder is synced.</p>
+            <FolderRows folders={folders} root={root} isOn={isOn} disabled={(k) => alreadyOn(k) === true}
+              onToggle={(k, next) => setPicked((c) => ({ ...c, [k]: next }))} />
+            {folders.length === 0 && !root && <p className="muted">There are no folders in your home folder to sync.</p>}
+            <p className="total" aria-live="polite">
+              {chosen.length} selected · {totalKnown ? formatBytes(totalBytes) : `${formatBytes(totalBytes)} so far, counting…`}
+              {counting(folders) && <span className="spinner" aria-hidden="true" />}
+            </p>
+            <p className="muted">Nothing is synced until you press Start. You can switch any folder off again later.</p>
+            <div className="buttons">
+              <button className="primary" disabled={chosen.length === 0} onClick={startPreview}>Next: see what will happen</button>
+              <button onClick={onCancel}>Not now</button>
+            </div>
+          </div>
+        )}
+
+        {step === "preview" && (
+          <div>
+            <h2>What will happen</h2>
+            {checking && <p className="working"><span className="spinner" aria-hidden="true" /> Comparing your folders with iCloud. This can take a while…</p>}
+            <ul className="items">
+              {items.map((i) => (
+                <li key={i.key} className={i.status}>
+                  <strong>{i.label}</strong>
+                  <span className="muted">
+                    {i.status === "checking" && "checking…"}
+                    {i.status === "ready" && i.preview && `${i.preview.upload_count} to upload · ${i.preview.download_count} to download · ${i.preview.rename_count} kept twice`}
+                    {i.status === "failed" && <span className="bad">{i.error}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {!checking && readyCount > 0 && (
+              <div className="totals">
+                <div><b>{sum((p) => p.upload_count)}</b><span>to upload</span></div>
+                <div><b>{sum((p) => p.download_count)}</b><span>to download</span></div>
+                <div><b>{sum((p) => p.rename_count)}</b><span>kept twice</span></div>
               </div>
-              {busy && <p className="muted">The first sync can take a while for a big folder. You can close this window; it keeps going.</p>}
-            </>
-          )}
-        </div>
-      )}
+            )}
+            {!checking && <p className="muted"><strong>No file will be deleted.</strong> Files that differ on both sides are kept as two versions.</p>}
+            <div className="buttons">
+              <button className="primary" disabled={checking || readyCount === 0} onClick={startSyncing}>Start syncing</button>
+              <button disabled={checking} onClick={() => setStep("choose")}>Back</button>
+              <button disabled={checking} onClick={onCancel}>Cancel</button>
+            </div>
+          </div>
+        )}
 
-      {step === "done" && (
-        <div>
-          <h2>{mode === "signin" ? "Signed in" : "Syncing started"}</h2>
-          <p>{mode === "signin" ? "CloudFerry will sync again now." : "Your folder and iCloud Drive are now kept in sync, both ways."}</p>
-          <div className="buttons"><button onClick={onClose}>Done</button></div>
-        </div>
-      )}
+        {step === "legacy" && (
+          <div>
+            <h2>What will happen</h2>
+            {!legacy && !msg && <p className="working"><span className="spinner" aria-hidden="true" /> Comparing the two folders…</p>}
+            {!legacy && msg && <div className="buttons"><button onClick={loadLegacy}>Try again</button><button onClick={onCancel}>Not now</button></div>}
+            {legacy && (
+              <>
+                <p className="paths">{legacy.local} <span aria-label="syncs with">↔</span> {legacy.remote}</p>
+                <div className="totals">
+                  <div><b>{legacy.upload_count}</b><span>to upload</span></div>
+                  <div><b>{legacy.download_count}</b><span>to download</span></div>
+                  <div><b>{legacy.rename_count}</b><span>kept twice</span></div>
+                </div>
+                <p><strong>No file will be deleted.</strong></p>
+                <div className="buttons">
+                  <button className="primary" disabled={busy} onClick={linkLegacy}>{busy ? "Linking…" : "Start syncing"}</button>
+                  <button disabled={busy} onClick={onCancel}>Cancel</button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {step === "start" && (
+          <div>
+            <h2>{applying ? "Starting…" : items.some((i) => i.status === "failed") ? "Started, with problems" : "You are all set"}</h2>
+            {items.length > 0 && (
+              <ul className="items">
+                {items.filter((i) => i.status !== "checking").map((i) => (
+                  <li key={i.key} className={i.status}>
+                    <strong>{i.label}</strong>
+                    <span className="muted">
+                      {i.status === "ready" && "waiting…"}
+                      {i.status === "applying" && <><span className="spinner" aria-hidden="true" /> syncing…</>}
+                      {i.status === "done" && "✓ on"}
+                      {i.status === "failed" && <span className="bad">not started: {i.error}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!applying && (
+              <>
+                <p>{items.length === 0 ? "Your folder and iCloud Drive are now kept in sync, both ways." : "Your files are kept in sync with iCloud Drive, both ways. You can switch folders on or off on the main screen."}</p>
+                <div className="buttons"><button className="primary" onClick={onClose}>Open CloudFerry</button></div>
+              </>
+            )}
+            {applying && <p className="muted">The first sync can take a while for big folders. You can close this window; it keeps going.</p>}
+          </div>
+        )}
+      </div>
     </section>
-  );
-}
-
-function PreviewList(props: { title: string; items: string[]; total: number }) {
-  const { title, items, total } = props;
-  return (
-    <div>
-      <p>{total} file{total === 1 ? "" : "s"} {title}{total > 0 ? ":" : "."}</p>
-      {total > 0 && (
-        <ul className="plist">
-          {(items ?? []).map((i) => <li key={i}>{i}</li>)}
-          {total > (items ?? []).length && <li className="muted">and {total - (items ?? []).length} more</li>}
-        </ul>
-      )}
-    </div>
   );
 }
