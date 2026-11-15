@@ -113,6 +113,27 @@ export function History(f: api$0.HistoryFilter): $CancellablePromise<$models.His
 }
 
 /**
+ * HomeFilesApply starts syncing the files directly in the home folder, with the token of the preview the user saw.
+ */
+export function HomeFilesApply(pair: string, token: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(1168966004, pair, token);
+}
+
+/**
+ * HomeFilesOff stops syncing the files directly in the home folder; neither side is touched.
+ */
+export function HomeFilesOff(pair: string): $CancellablePromise<api$0.FolderOffResult> {
+    return $Call.ByID(2926882789, pair);
+}
+
+/**
+ * HomeFilesPreview shows what syncing the files directly in the home folder would do (D-048).
+ */
+export function HomeFilesPreview(pair: string): $CancellablePromise<api$0.LinkPreview> {
+    return $Call.ByID(1696571588, pair);
+}
+
+/**
  * HomeFolderApply switches a home folder on, with the token of the preview the user saw.
  */
 export function HomeFolderApply(pair: string, folder: string, token: string): $CancellablePromise<api$0.Pair> {

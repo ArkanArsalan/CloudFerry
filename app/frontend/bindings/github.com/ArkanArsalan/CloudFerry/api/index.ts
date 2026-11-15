@@ -17,6 +17,7 @@ export type {
     HistoryFilter,
     HomeFolderInfo,
     HomeFolderList,
+    HomeRootFiles,
     LinkPreview,
     LinkRename,
     LoginContinueRequest,

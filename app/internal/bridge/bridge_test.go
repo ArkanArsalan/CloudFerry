@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -250,5 +251,73 @@ func TestHomeFolderBindingsReachTheDaemon(t *testing.T) {
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestHomeFilesAndHomeModeAddPairReachTheDaemon(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(b))
+		mu.Unlock()
+		if r.URL.Path == "/v1/pairs/p/home-files/preview" {
+			w.Write([]byte(`{"token":"t1","upload_count":2}`))
+			return
+		}
+		w.Write([]byte(`{}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	s := New(sock, &rec{})
+	if _, err := s.AddPair(api.AddPairRequest{Name: "p", RemotePath: "Fedora Link", HomeMode: true}); err != nil {
+		t.Fatal(err)
+	}
+	pv, err := s.HomeFilesPreview("p")
+	if err != nil || pv.Token != "t1" || pv.UploadCount != 2 {
+		t.Fatalf("preview: %+v %v", pv, err)
+	}
+	if _, err := s.HomeFilesApply("p", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HomeFilesOff("p"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 4 || !strings.Contains(got[0], `"home_mode":true`) ||
+		!strings.HasPrefix(got[2], "POST /v1/pairs/p/home-files/apply") || !strings.Contains(got[2], "t1") ||
+		!strings.HasPrefix(got[3], "POST /v1/pairs/p/home-files/off") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestHomeFoldersKeepsSizesAndRootFiles(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/pairs/p/home-folders", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"mode":"units","home_mode":true,"folders":[{"name":"Documents","state":"off","where":"both","size_bytes":-1,"suggested":true}],"root_files":{"state":"off","count":3,"size_bytes":10}}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	l, err := New(sock, &rec{}).HomeFolders("p")
+	if err != nil || !l.HomeMode || l.RootFiles == nil || l.RootFiles.Count != 3 ||
+		len(l.Folders) != 1 || l.Folders[0].SizeBytes != -1 || !l.Folders[0].Suggested || l.Folders[0].Where != "both" {
+		t.Fatalf("got %+v %v", l, err)
 	}
 }

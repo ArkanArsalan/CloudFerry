@@ -221,6 +221,21 @@ func (s *Service) HomeFolderOff(pair, folder string) (api.FolderOffResult, error
 	return s.client.HomeFolderOff(pair, folder)
 }
 
+// HomeFilesPreview shows what syncing the files directly in the home folder would do (D-048).
+func (s *Service) HomeFilesPreview(pair string) (api.LinkPreview, error) {
+	return s.client.HomeFilesPreview(pair)
+}
+
+// HomeFilesApply starts syncing the files directly in the home folder, with the token of the preview the user saw.
+func (s *Service) HomeFilesApply(pair, token string) (api.Pair, error) {
+	return s.client.HomeFilesApply(pair, token)
+}
+
+// HomeFilesOff stops syncing the files directly in the home folder; neither side is touched.
+func (s *Service) HomeFilesOff(pair string) (api.FolderOffResult, error) {
+	return s.client.HomeFilesOff(pair)
+}
+
 // OpenFolder opens the pair's local folder in the file manager. The path comes
 // from the daemon and must be an existing directory.
 func (s *Service) OpenFolder(pair string) error {

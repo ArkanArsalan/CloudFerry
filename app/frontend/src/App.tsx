@@ -4,6 +4,7 @@ import Folders from "./Folders";
 import Conflicts from "./Conflicts";
 import Settings from "./Settings";
 import Setup from "./Setup";
+import Home from "./Home";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import {
   ACTIVITY_LIMIT, Activity, Conflict, DaemonEvent, OVERALL_TEXT, Pair, Progress,
@@ -35,6 +36,9 @@ export default function App() {
   const [setup, setSetup] = useState<{ pair: string; mode: "first" | "signin" } | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
+  // Which linked pairs are home-mode pairs (D-048): they get the new main screen. Unknown until asked.
+  const [homeMode, setHomeMode] = useState<Record<string, boolean>>({});
+  const linkedKey = pairs.filter((p) => p.linked).map((p) => p.name).join("\n");
 
   const refresh = useCallback(async () => {
     try {
@@ -113,6 +117,15 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (up !== true) return;
+    for (const name of linkedKey.split("\n").filter((n) => n && !(n in homeMode))) {
+      Service.HomeFolders(name).then(
+        (l) => setHomeMode((m) => ({ ...m, [name]: l.home_mode })),
+        () => setHomeMode((m) => ({ ...m, [name]: false })));
+    }
+  }, [up, linkedKey, homeMode]);
+
   // First run: nothing is set up, or a folder is not linked yet.
   useEffect(() => {
     if (up !== true || !statusLoaded || setup || setupDismissed) return;
@@ -141,14 +154,35 @@ export default function App() {
   });
   const highlight = match ? `${match.pair}/${match.copy}` : "";
   const state = overall(up, pairs);
+  const homePairs = pairs.filter((p) => p.linked && homeMode[p.name] === true);
+  const otherPairs = pairs.filter((p) => !(p.linked && homeMode[p.name] === true));
+  const deciding = pairs.some((p) => p.linked && !(p.name in homeMode)); // still asking which kind
+  const showCard = (p: Pair) => (
+    <PairCard key={p.name} pair={p} progress={progress[p.name]} busy={!!busy[p.name]} now={now} act={act}
+      conflicts={conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => setView("conflicts")}
+      openSetup={(mode) => setSetup({ pair: p.name, mode })} openFolders={() => setFoldersOf(p.name)} />
+  );
+
+  // First run and "sign in again" use the whole window.
+  if (up === true && setup) {
+    return (
+      <main className="wide">
+        <Setup key={setup.pair + setup.mode} pair={setup.pair} mode={setup.mode} existing={pairs.map((p) => p.name)}
+          onClose={closeSetup} onCancel={cancelSetup} />
+      </main>
+    );
+  }
+
   return (
     <main>
-      <header className={`banner ${state}`}>
-        <h1>{OVERALL_TEXT[state]}</h1>
-        {up === true && pairs.length > 0 && (
-          <button onClick={() => act("", () => Service.SyncAll())}>Sync all now</button>
-        )}
-      </header>
+      {(homePairs.length === 0 || up !== true) && (
+        <header className={`banner ${state}`}>
+          <h1>{OVERALL_TEXT[state]}</h1>
+          {up === true && pairs.length > 0 && (
+            <button onClick={() => act("", () => Service.SyncAll())}>Sync all now</button>
+          )}
+        </header>
+      )}
 
       {up === false && (
         <section className="hint">
@@ -169,29 +203,33 @@ export default function App() {
 
       {error && <p className="error" role="alert">{error}</p>}
 
-      {up === true && setup && (
-        <Setup key={setup.pair + setup.mode} pair={setup.pair} mode={setup.mode} existing={pairs.map((p) => p.name)}
-          onClose={closeSetup} onCancel={cancelSetup} />
-      )}
-
       {up === true && view === "conflicts" && (
         <Conflicts conflicts={conflicts} highlight={highlight} now={now} reload={reloadConflicts} setError={setError} />
       )}
       {up === true && view === "settings" && <Settings setError={setError} />}
 
-      {view === "status" && up === true && pairs.length === 0 && !setup && (
-        <p className="muted">No folders are set up yet. <button className="link" onClick={() => setSetup({ pair: "", mode: "first" })}>Add a folder</button></p>
+      {view === "status" && up === true && pairs.length === 0 && (
+        <section className="empty">
+          <p>Nothing is set up yet.</p>
+          <button className="primary" onClick={() => { setSetupDismissed(false); setSetup({ pair: "", mode: "first" }); }}>Connect to iCloud</button>
+        </section>
       )}
 
-      {view === "status" && up === true && foldersOf && pairs.some((p) => p.name === foldersOf) && (
+      {view === "status" && up === true && deciding && <p className="muted working"><span className="spinner" aria-hidden="true" /> Loading…</p>}
+
+      {view === "status" && up === true && !deciding && homePairs.map((p) => (
+        <Home key={p.name} pair={p} progress={progress[p.name]} busy={!!busy[p.name]} now={now} act={act}
+          conflicts={conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => setView("conflicts")}
+          openSetup={(mode) => setSetup({ pair: p.name, mode })}>
+          {guardStopped(p) && <DeletePanel pair={p} busy={!!busy[p.name]} act={act} />}
+        </Home>
+      ))}
+
+      {view === "status" && up === true && !deciding && foldersOf && otherPairs.some((p) => p.name === foldersOf) && (
         <Folders key={foldersOf} pair={foldersOf} onClose={() => setFoldersOf(null)} />
       )}
 
-      {view === "status" && up === true && !foldersOf && pairs.map((p) => (
-        <PairCard key={p.name} pair={p} progress={progress[p.name]} busy={!!busy[p.name]} now={now} act={act}
-          conflicts={conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => setView("conflicts")}
-          openSetup={(mode) => setSetup({ pair: p.name, mode })} openFolders={() => setFoldersOf(p.name)} />
-      ))}
+      {view === "status" && up === true && !deciding && !foldersOf && otherPairs.map(showCard)}
 
       {view === "status" && <section>
         <h2>Recent activity</h2>
