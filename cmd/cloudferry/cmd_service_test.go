@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -40,5 +42,37 @@ func TestServiceArgs(t *testing.T) {
 	}
 	if f.calls != 0 {
 		t.Errorf("service was called %d times", f.calls)
+	}
+}
+
+func TestServiceInstallWithoutConfig(t *testing.T) {
+	e := newTestEnv(t)
+	f := &fakeSvc{}
+	old := newService
+	newService = func() (serviceOps, error) { return f, nil }
+	t.Cleanup(func() { newService = old })
+
+	// "service install" always reads the default config path.
+	def := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cloudferry", "config.toml")
+	svcInstall := func() (int, string, string) {
+		var o, er bytes.Buffer
+		c := run([]string{"service", "install"}, &o, &er)
+		return c, o.String(), er.String()
+	}
+	code, out, errs := svcInstall()
+	if code != 0 || f.calls != 1 || !strings.Contains(out, "No folders set up yet") || strings.Contains(out, "no pair is linked") {
+		t.Errorf("no config: code=%d calls=%d stdout=%q stderr=%q", code, f.calls, out, errs)
+	}
+
+	bad := "[[pair]]\nname = \"BAD NAME\"\nlocal = \"" + e.local + "\"\nprovider = \"nope\"\nremote = \"r\"\n"
+	if err := os.MkdirAll(filepath.Dir(def), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(def, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs = svcInstall()
+	if code != 1 || f.calls != 1 || !strings.Contains(errs, "problems") {
+		t.Errorf("invalid config: code=%d calls=%d stderr=%q", code, f.calls, errs)
 	}
 }

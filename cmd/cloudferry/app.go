@@ -75,7 +75,10 @@ func cmdFlags(name string) (*flag.FlagSet, *string) {
 }
 
 const missingConfigHelp = `
-Create it with something like this:
+Open the CloudFerry app (cloudferry-app) to connect iCloud and choose the
+folder (default "Fedora Link"), or run "cloudferry login".
+
+To set it up by hand, create the config file with something like this:
 
   [[pair]]
   name        = "icloud"
@@ -84,7 +87,7 @@ Create it with something like this:
   remote      = "icloud"
   remote_path = "Fedora Link"
 
-(The rclone remote "icloud:" must already exist: see "rclone config".)
+(Advanced: "remote" can name an existing rclone remote instead.)
 packaging/config.example.toml in the CloudFerry sources lists every option.
 `
 

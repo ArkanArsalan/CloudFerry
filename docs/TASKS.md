@@ -141,7 +141,7 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| V1-1 | **Fix what Arkan's tests find:** the app, folder toggles, Nautilus, keyring, iCloud login/2FA. All findings in one batch, plus the open carry-over notes below | all | todo (waiting for Arkan's test results) |
+| V1-1 | **Fix what Arkan's tests find:** the app, folder toggles, Nautilus, keyring, iCloud login/2FA. All findings in one batch, plus the open carry-over notes below | all | in-progress (fixes as Arkan tests) |
 | V1-2a | **Folder model (D-046), daemon side:** home folders (`~/Documents` ↔ `Fedora Link/Documents`), one-sided new folders switch on automatically, default name `Fedora Link`, API + CLI | 38, 39 | done |
 | V1-2b | **Delete-guard floor (D-045):** fewer than 5 deletes never trip the guard (computed `--max-delete`, no automatic force) | 9 | done |
 | V1-2d | **Home folders everywhere:** watcher (instant sync), per-file status/Nautilus emblems, conflict scanner, look-alike scan, trash restore back to the home folder | 2, 9, 20, 25, 39 | done |

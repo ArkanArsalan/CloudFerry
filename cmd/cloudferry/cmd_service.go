@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
@@ -59,9 +60,12 @@ func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 		return 0
 	}
 	// The unit runs plain "cloudferry run", so it uses the default config.
-	s, code := loadSetup("service install", "", stderr)
+	s, code := loadSetupWith("service install", "", stderr, config.LoadDaemon)
 	if s == nil {
 		return code
+	}
+	if len(s.cfg.Pairs) == 0 {
+		fmt.Fprintln(stdout, "No folders set up yet: open the CloudFerry app (cloudferry-app) to connect iCloud.")
 	}
 	linked := false
 	for _, p := range s.cfg.Pairs {
@@ -83,7 +87,7 @@ func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "CloudFerry now runs as the systemd user service cloudferry.service (%s run).\n", exe)
 	fmt.Fprintln(stdout, "It starts at login and restarts if it fails.")
-	if !linked {
+	if !linked && len(s.cfg.Pairs) > 0 {
 		fmt.Fprintln(stdout, "Warning: no pair is linked yet, so nothing is synced. Run \"cloudferry link <pair>\", then \"systemctl --user restart cloudferry\".")
 	}
 	fmt.Fprintln(stdout, "See the logs with: journalctl --user -u cloudferry -f")
