@@ -20,7 +20,7 @@ const markerContent = "CloudFerry marker. Do not delete: it protects against syn
 
 func linkAsRequest(r engine.LinkRequest) engine.Request {
 	return engine.Request{Local: r.Local, Dest: r.Dest, WorkDir: r.WorkDir, TrashRoot: r.TrashRoot,
-		FiltersFile: r.FiltersFile, MaxDeletePercent: 1}
+		FiltersFile: r.FiltersFile, MaxDeletePercent: 1, TopLevelOnly: r.TopLevelOnly}
 }
 
 // linkArgs builds the arguments of the first-link resync. This is the ONLY
@@ -152,7 +152,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if now.Token != p.Token {
 		return engine.Result{}, engine.ErrPreviewStale
 	}
-	if r.InnerMounts != nil {
+	if r.InnerMounts != nil && !req.TopLevelOnly {
 		mounts, err := r.InnerMounts(req.Local)
 		if err != nil {
 			return engine.Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
@@ -247,7 +247,7 @@ func keepFailedLinkState(req engine.LinkRequest) (string, error) {
 
 // resyncOnce runs linkArgs with a fresh trash run dir, removed again if empty.
 func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest) (engine.Result, error) {
-	trash, err := makeTrashDir(req.TrashRoot, req.Local)
+	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {
 		return engine.Result{}, err
 	}

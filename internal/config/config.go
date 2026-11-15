@@ -118,6 +118,10 @@ type Pair struct {
 	TrashForever   bool
 	TrashRetention time.Duration
 	ExtraIgnore    []string // patterns from the config file
+	// HomeMode (D-048): the local side is the user's home folder itself, and
+	// Local is that folder. Only switched-on top-level folders and the visible
+	// files directly in it sync; nothing else in it is ever read.
+	HomeMode bool
 }
 
 // TrashExpired reports whether a trashed file of the given age may be
@@ -200,7 +204,7 @@ var (
 	pairKeys   = []string{
 		"name", "local", "provider", "remote", "remote_path", "allow_drive_root",
 		"debounce", "max_wait", "poll_interval", "max_delete_percent",
-		"trash_retention", "ignore",
+		"trash_retention", "ignore", "home_mode",
 	}
 )
 
@@ -228,6 +232,7 @@ type rawPair struct {
 	MaxDeletePercent *int     `toml:"max_delete_percent"`
 	TrashRetention   *string  `toml:"trash_retention"`
 	Ignore           []string `toml:"ignore"`
+	HomeMode         bool     `toml:"home_mode"`
 }
 
 // Load reads and validates the config file at path. A missing file gives an
@@ -441,6 +446,7 @@ func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
 		Remote:         rp.Remote,
 		AllowDriveRoot: rp.AllowDriveRoot,
 		ExtraIgnore:    rp.Ignore,
+		HomeMode:       rp.HomeMode,
 	}
 
 	// name
@@ -452,16 +458,30 @@ func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
 	}
 
 	// local
-	if rp.Local == "" {
+	switch {
+	case rp.HomeMode:
+		// D-048: the home folder is the local side; it cannot be chosen. This is
+		// the only way a pair may have the home folder as its local folder.
+		if rp.Local != "" {
+			fail("local", "must not be set together with home_mode (the local side is your home folder)")
+		} else {
+			p.Local = filepath.Clean(env.Dirs.Home)
+			for _, err := range checkHomeLocal(p.Local, env, rcloneConfig) {
+				fail("local", "%v", err)
+			}
+		}
+	case rp.Local == "":
 		fail("local", "is required")
-	} else if err := checkNoControl(rp.Local); err != nil {
-		fail("local", "%v", err)
-	} else if local, err := expandLocal(rp.Local, env.Dirs.Home); err != nil {
-		fail("local", "%v", err)
-	} else {
-		p.Local = local
-		for _, err := range checkLocal(local, env, rcloneConfig) {
+	default:
+		if err := checkNoControl(rp.Local); err != nil {
 			fail("local", "%v", err)
+		} else if local, err := expandLocal(rp.Local, env.Dirs.Home); err != nil {
+			fail("local", "%v", err)
+		} else {
+			p.Local = local
+			for _, err := range checkLocal(local, env, rcloneConfig) {
+				fail("local", "%v", err)
+			}
 		}
 	}
 
@@ -696,13 +716,69 @@ func CheckLocal(local string, env Env, cfg *Config, self string) []error {
 	errs := checkLocal(local, env, rclone)
 	if cfg != nil {
 		for _, o := range cfg.Pairs {
-			if o.Name == self || o.Local == "" {
+			// A home mode pair (D-048) holds the home folder only in name: it syncs
+			// the top-level files and the folders switched on one by one, each of
+			// which is checked on its own against the other pairs.
+			if o.Name == self || o.Local == "" || o.HomeMode {
 				continue
 			}
 			if pathsOverlap(local, o.Local) {
 				errs = append(errs, fmt.Errorf("%s overlaps pair %q local %s (equal or nested)", local, o.Name, o.Local))
 			}
 		}
+	}
+	return errs
+}
+
+// CheckHomeLocal applies the rules for the local side of a home mode pair
+// (D-048) to local, the home folder (symlinks resolved by the caller, who also
+// checks that it is the home folder). It differs from CheckLocal in that the
+// home folder itself is allowed, CloudFerry's directories may lie inside it
+// (they are hidden, and hidden entries and folders are never synced from the
+// pair's own run), and no other pair is compared: the folders that are
+// switched on are checked one by one. It refuses a CloudFerry directory that
+// contains the home folder, a file system root, a mount point or network file
+// system, and an rclone config file that is a visible file directly in it (it
+// would be uploaded).
+func CheckHomeLocal(local string, env Env, cfg *Config) []error {
+	if err := env.validate(); err != nil {
+		return []error{err}
+	}
+	var rclone string
+	if cfg != nil {
+		rclone = cfg.Daemon.RcloneConfig
+	}
+	if !filepath.IsAbs(local) {
+		return []error{errors.New("must be an absolute path")}
+	}
+	return checkHomeLocal(filepath.Clean(local), env, rclone)
+}
+
+func checkHomeLocal(local string, env Env, rcloneConfig string) []error {
+	var errs []error
+	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	sep := string(filepath.Separator)
+	if local == sep {
+		fail("must not be the file system root")
+	}
+	for _, d := range []struct{ name, dir string }{
+		{"config", env.Dirs.Config}, {"state", env.Dirs.State},
+		{"data", env.Dirs.Data}, {"runtime", env.Dirs.Runtime},
+	} {
+		if within(local, filepath.Clean(d.dir), sep) {
+			fail("must not be equal to or inside CloudFerry's %s directory %s", d.name, d.dir)
+		}
+	}
+	if rcloneConfig != "" {
+		rc := filepath.Clean(rcloneConfig)
+		if filepath.Dir(rc) == local && !strings.HasPrefix(filepath.Base(rc), ".") {
+			fail("the rclone config file %s holds credentials and would be uploaded as a file of your home folder: move it into a hidden or CloudFerry folder", rcloneConfig)
+		}
+	}
+	if env.CheckSyncDir == nil {
+		fail("cannot check the folder: no sync-folder check configured")
+	} else if err := env.CheckSyncDir(local); err != nil {
+		fail("not usable as a sync folder: %v", err)
 	}
 	return errs
 }
@@ -825,7 +901,9 @@ func checkOverlaps(pairs []Pair) []error {
 		for j := i + 1; j < len(pairs); j++ {
 			a, b := pairs[i], pairs[j]
 			la, lb := pairLabel(i, a.Name), pairLabel(j, b.Name)
-			if a.Local != "" && b.Local != "" && pathsOverlap(a.Local, b.Local) {
+			if a.HomeMode && b.HomeMode {
+				errs = append(errs, fmt.Errorf("%s: home_mode: only one pair can sync the home folder (%s has it too)", lb, la))
+			} else if a.Local != "" && b.Local != "" && !a.HomeMode && !b.HomeMode && pathsOverlap(a.Local, b.Local) {
 				errs = append(errs, fmt.Errorf("%s: local: %s overlaps %s local %s (equal or nested)",
 					la, a.Local, lb, b.Local))
 			}

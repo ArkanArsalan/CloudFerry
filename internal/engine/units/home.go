@@ -2,7 +2,9 @@ package units
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +22,7 @@ import (
 // HomeFolder is one candidate as ListHome shows it.
 type HomeFolder struct {
 	Name    string
+	Where   string // "local", "cloud" or "both"; home mode only (D-048)
 	State   string // "on" or "off"
 	Reason  string // why an "off" folder cannot be switched on now, "" if it can
 	Outcome string // outcome of the unit's last sync, "" if none
@@ -50,7 +53,7 @@ func (m *Manager) ListHome(pr engine.LinkRequest) (mode string, out []HomeFolder
 		hf := HomeFolder{Name: n, State: "off"}
 		if i := indexOf(st.Units, n); i >= 0 && st.Units[i].On && st.Units[i].Home != "" {
 			hf.State, hf.Outcome = "on", st.Units[i].LastOutcome
-		} else if _, err := m.homeJob(context.Background(), pr, n, true); err != nil {
+		} else if _, err := m.homeJob(context.Background(), pr, n, true, false); err != nil {
 			hf.Reason = err.Error()
 		}
 		out = append(out, hf)
@@ -60,8 +63,10 @@ func (m *Manager) ListHome(pr engine.LinkRequest) (mode string, out []HomeFolder
 }
 
 // homeJob validates a home folder switch-on and prepares the link request
-// (filters file, fresh work dir). With dry it only validates.
-func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name string, dry bool) (engine.LinkRequest, error) {
+// (filters file, fresh work dir). With dry it only validates. With create (the
+// preview) and a pair in home mode, a folder that exists only in the cloud
+// gets an empty ~/<name>, which the marker and the downloads need (D-048).
+func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name string, dry, create bool) (engine.LinkRequest, error) {
 	if err := needPaths(pr); err != nil {
 		return engine.LinkRequest{}, err
 	}
@@ -94,6 +99,22 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 	if m.HomeCheck == nil {
 		return engine.LinkRequest{}, refuse("this daemon cannot check home folders")
 	}
+	if st.HomeMode && !dry && m.HomeDir != "" {
+		if _, lerr := os.Lstat(filepath.Join(m.HomeDir, name)); errors.Is(lerr, fs.ErrNotExist) {
+			cloud, cerr := m.cloudDirs(ctx, pr.Dest, ignoreMatcher(pairFilters))
+			switch {
+			case cerr != nil:
+				return engine.LinkRequest{}, fmt.Errorf("cannot list the folders in the cloud: %w", cerr)
+			case !cloud[name]:
+				return engine.LinkRequest{}, refuse("there is no folder %s in your home folder or in the cloud", name)
+			case !create:
+				return engine.LinkRequest{}, refuse("folder %s does not exist on this computer yet; preview it first", name)
+			}
+			if err := os.Mkdir(filepath.Join(m.HomeDir, name), 0o755); err != nil {
+				return engine.LinkRequest{}, err
+			}
+		}
+	}
 	real, err := m.HomeCheck(pr.WorkDir, name)
 	if err != nil {
 		return engine.LinkRequest{}, refuse("%v", err)
@@ -120,7 +141,7 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 // HomePreview is the read-only first step of switching a home folder on. It
 // adds the markers on both sides and compares them, like SwitchOnPreview.
 func (m *Manager) HomePreview(ctx context.Context, pr engine.LinkRequest, name string) (engine.Preview, error) {
-	req, err := m.homeJob(ctx, pr, name, false)
+	req, err := m.homeJob(ctx, pr, name, false, true)
 	if err != nil {
 		return engine.Preview{}, err
 	}
@@ -131,9 +152,280 @@ func (m *Manager) HomePreview(ctx context.Context, pr engine.LinkRequest, name s
 // token is the preview's) and records it as on. Nothing is deleted: differing
 // files keep both versions (D-030).
 func (m *Manager) HomeApply(ctx context.Context, pr engine.LinkRequest, name, token string) (engine.Result, error) {
-	req, err := m.homeJob(ctx, pr, name, false)
+	req, err := m.homeJob(ctx, pr, name, false, false)
 	if err != nil {
 		return engine.Result{}, err
 	}
 	return m.applyUnit(ctx, pr, req, name, token, req.Local)
+}
+
+// HomeRoot is the state of the files directly in the home folder (home mode).
+type HomeRoot struct {
+	On      bool
+	Count   int   // visible files directly in the home folder
+	Size    int64 // their size in bytes
+	Outcome string
+}
+
+// HomeList is what ListHomeMode shows.
+type HomeList struct {
+	Folders []HomeFolder
+	Root    HomeRoot
+}
+
+// ListHomeMode lists, for a pair in home mode (D-048), every visible top-level
+// folder of the home folder plus the folders that exist only in the cloud, and
+// the state of the files directly in the home folder. It changes nothing. An
+// unreachable cloud is not an error: the cloud-only folders are then missing.
+func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (HomeList, error) {
+	var out HomeList
+	if err := needPaths(pr); err != nil {
+		return out, err
+	}
+	if m.HomeDir == "" {
+		return out, fmt.Errorf("%w: units: no home folder known", engine.ErrCannotRun)
+	}
+	st, err := Store{pr.WorkDir}.Load()
+	if err != nil {
+		return out, err
+	}
+	if !st.HomeMode {
+		return out, refuse("this pair is not in home mode")
+	}
+	filters, err := os.ReadFile(pr.FiltersFile)
+	if err != nil {
+		return out, err
+	}
+	ignored := ignoreMatcher(filters)
+	ents, err := os.ReadDir(m.HomeDir)
+	if err != nil {
+		return out, err
+	}
+	local := map[string]bool{}
+	for _, e := range ents {
+		n := e.Name()
+		switch {
+		case strings.HasPrefix(n, ".") || ignored(n):
+		case e.Type().IsDir() && checkFolder(n) == nil:
+			local[n] = true
+		case e.Type().IsRegular():
+			if fi, err := e.Info(); err == nil {
+				out.Root.Count++
+				out.Root.Size += fi.Size()
+			}
+		}
+	}
+	out.Root.On, out.Root.Outcome = st.Root.On && st.Root.Linked, st.Root.LastOutcome
+	cloud, cerr := m.cloudDirs(ctx, pr.Dest, func(n string) bool { return ignored(n) || strings.HasPrefix(n, ".") })
+	if cerr != nil {
+		cloud = nil
+	}
+	seen := map[string]bool{}
+	for _, n := range st.Seen {
+		seen[n] = true
+	}
+	names := map[string]bool{}
+	for n := range local {
+		names[n] = true
+	}
+	for n := range cloud {
+		names[n] = true
+	}
+	for _, u := range st.Units {
+		if u.On && u.Home != "" {
+			names[u.Folder] = true
+		}
+	}
+	for n := range names {
+		hf := HomeFolder{Name: n, State: "off"}
+		switch {
+		case local[n] && cloud[n]:
+			hf.Where = "both"
+		case cloud[n]:
+			hf.Where = "cloud"
+		default:
+			hf.Where = "local"
+		}
+		if i := indexOf(st.Units, n); i >= 0 && st.Units[i].On && st.Units[i].Home != "" {
+			hf.State, hf.Outcome = "on", st.Units[i].LastOutcome
+		} else if hf.Where != "cloud" {
+			if _, err := m.homeJob(ctx, pr, n, true, false); err != nil {
+				hf.Reason = err.Error()
+			} else if hf.Where == "both" && st.Baselined && !seen[n] {
+				hf.Reason = "new in the cloud, but a folder with this name is already on this computer: switch it on to compare both (both versions are kept)"
+			}
+		}
+		out.Folders = append(out.Folders, hf)
+	}
+	sort.Slice(out.Folders, func(i, j int) bool { return out.Folders[i].Name < out.Folders[j].Name })
+	return out, nil
+}
+
+// rootJob validates switching the files directly in the home folder on and
+// prepares the link request (the home mode root filters, a fresh work dir).
+func (m *Manager) rootJob(pr engine.LinkRequest) (engine.LinkRequest, error) {
+	if err := needPaths(pr); err != nil {
+		return engine.LinkRequest{}, err
+	}
+	st, err := Store{pr.WorkDir}.Load()
+	if err != nil {
+		return engine.LinkRequest{}, err
+	}
+	if !st.HomeMode {
+		return engine.LinkRequest{}, refuse("this pair is not in home mode")
+	}
+	if st.Root.On {
+		return engine.LinkRequest{}, refuse("the files in your home folder are already switched on")
+	}
+	if m.HomeCheck == nil {
+		return engine.LinkRequest{}, refuse("this daemon cannot check the home folder")
+	}
+	real, err := m.HomeCheck(pr.WorkDir, "")
+	if err != nil {
+		return engine.LinkRequest{}, refuse("%v", err)
+	}
+	if real != pr.Local {
+		return engine.LinkRequest{}, refuse("your home folder now resolves to %s, not %s", real, pr.Local)
+	}
+	pairFilters, err := os.ReadFile(pr.FiltersFile)
+	if err != nil {
+		return engine.LinkRequest{}, err
+	}
+	req := unitReq(pr, "")
+	req.TopLevelOnly = true
+	if err := writeIfChanged(req.FiltersFile, homeRootFilters(pairFilters)); err != nil {
+		return engine.LinkRequest{}, err
+	}
+	if _, err := moveAside(req.WorkDir, "old", stamp()); err != nil { // D-040 (3): always a fresh first link
+		return engine.LinkRequest{}, err
+	}
+	return req, nil
+}
+
+// RootPreview is the read-only first step of syncing the files directly in the
+// home folder with the files directly in the cloud folder: markers on both
+// sides and a comparison of the top-level files only.
+func (m *Manager) RootPreview(ctx context.Context, pr engine.LinkRequest) (engine.Preview, error) {
+	req, err := m.rootJob(pr)
+	if err != nil {
+		return engine.Preview{}, err
+	}
+	return m.Inner.PreviewLink(ctx, req)
+}
+
+// RootApply performs the fresh first link of the previewed root unit (the
+// token is the preview's) and records it as on. Nothing is deleted: differing
+// files keep both versions (D-030).
+func (m *Manager) RootApply(ctx context.Context, pr engine.LinkRequest, token string) (engine.Result, error) {
+	req, err := m.rootJob(pr)
+	if err != nil {
+		return engine.Result{}, err
+	}
+	res, err := m.Inner.ApplyLink(ctx, req, engine.Preview{Token: token})
+	if err != nil || res.Outcome != engine.OK {
+		return res, linkFailed("the files in your home folder", res, err)
+	}
+	store := Store{pr.WorkDir}
+	st, err := store.Load()
+	if err != nil {
+		return res, err
+	}
+	st.Root = Unit{ID: RootID, On: true, Linked: true}
+	if err := store.Save(st); err != nil {
+		return res, fmt.Errorf("the link worked but its state could not be saved: %w. Switching on again is safe", err)
+	}
+	return res, nil
+}
+
+// RootOff stops syncing the files directly in the home folder. No file on
+// either side is touched; the unit's old sync state is moved aside.
+func (m *Manager) RootOff(pr engine.LinkRequest) (OffResult, error) {
+	var out OffResult
+	if err := needPaths(pr); err != nil {
+		return out, err
+	}
+	store := Store{pr.WorkDir}
+	st, err := store.Load()
+	if err != nil {
+		return out, err
+	}
+	if !st.HomeMode || !st.Root.On {
+		return out, refuse("the files in your home folder are not switched on")
+	}
+	last, _ := st.Root.lastOutcome()
+	st.Root = Unit{ID: RootID}
+	if err := store.Save(st); err != nil {
+		return out, err
+	}
+	if _, err := moveAside(unitWorkDir(pr.WorkDir, RootID), "old", stamp()); err != nil {
+		out.Warning = fmt.Sprintf("the old sync state could not be moved aside (%v); it is moved aside when the files are switched on again", err)
+	}
+	if last == engine.DeleteGuard {
+		out.GuardCleared = true
+		for _, u := range st.sortedOn() {
+			if o, ok := u.lastOutcome(); ok && o == engine.DeleteGuard {
+				out.GuardCleared = false
+			}
+		}
+	}
+	return out, nil
+}
+
+// autoNewHome is autoNew for a pair in home mode (D-048 d). The first time it
+// can look at the cloud it only records which folders exist (Seen), so
+// nothing that was there before the user chose is created. After that, a
+// folder in the cloud that is not in Seen, not switched on and not in the home
+// folder yet is created there and switched on through the usual preview and
+// first link, if that shows nothing to upload or compare. A folder with that
+// name already in the home folder stays off (the user decides); a folder made
+// in the home folder is never switched on here. Full runs only.
+func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State) {
+	if e.HomeDir == "" {
+		return
+	}
+	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile}
+	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck, HomeDir: e.HomeDir}
+	filters, err := os.ReadFile(req.FiltersFile)
+	if err != nil {
+		return
+	}
+	cloud, err := m.cloudDirs(ctx, req.Dest, func(n string) bool { return ignoreMatcher(filters)(n) || strings.HasPrefix(n, ".") })
+	if err != nil {
+		return
+	}
+	store := Store{req.WorkDir}
+	if !st.Baselined {
+		st.Baselined, st.Seen = true, sortedNames(cloud)
+		_ = store.Save(*st)
+		return
+	}
+	seen := map[string]bool{}
+	for _, n := range st.Seen {
+		seen[n] = true
+	}
+	for _, n := range sortedNames(cloud) {
+		if seen[n] || ctx.Err() != nil || indexOf(st.Units, n) >= 0 && st.Units[indexOf(st.Units, n)].On {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(e.HomeDir, n)); err == nil || !errors.Is(err, fs.ErrNotExist) {
+			continue // something of that name is there: the user decides
+		}
+		pv, err := m.HomePreview(ctx, pr, n)
+		if err != nil || len(pv.Differ) > 0 || len(pv.OnlyLocal) > 0 {
+			continue
+		}
+		_, _ = m.HomeApply(ctx, pr, n, pv.Token)
+	}
+	if ns, err := store.Load(); err == nil {
+		*st = ns
+	}
+}
+
+func sortedNames(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for n := range set {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }

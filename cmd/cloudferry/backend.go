@@ -33,6 +33,7 @@ type daemonBackend struct {
 	homeCheck func(workDir, name string) (string, error)          // the home folder path check (app.checkHome)
 	cfg       *config.Config                                      // the loaded config (GET /v1/config)
 	path      string                                              // its file
+	sizes     *sizeCache                                          // home folder sizes (D-048)
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }
@@ -78,7 +79,7 @@ func pairOf(d *pairDaemon) api.Pair {
 	}
 	return api.Pair{
 		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pair), Provider: d.pair.Provider,
-		Linked: linked, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
+		Linked: linked, HomeMode: d.pair.HomeMode, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
 		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(d.pair), AuthAgeDays: authAgeDays(authOK, time.Now()),

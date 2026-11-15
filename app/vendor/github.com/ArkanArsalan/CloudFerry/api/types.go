@@ -23,6 +23,7 @@ type Pair struct {
 	Remote      string     `json:"remote"`
 	Provider    string     `json:"provider"`
 	Linked      bool       `json:"linked"`
+	HomeMode    bool       `json:"home_mode,omitempty"` // the local side is the user's home folder (D-048)
 	Paused      bool       `json:"paused"`
 	State       string     `json:"state"`
 	Reason      string     `json:"reason"`

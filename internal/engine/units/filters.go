@@ -61,3 +61,33 @@ func folderFilters(pair []byte, folder string) ([]byte, error) {
 	}
 	return []byte(out.String()), nil
 }
+
+// homeRootHead are the fixed first lines of the root unit's filters in home
+// mode (D-048). The marker is the only hidden entry let through; every other
+// hidden entry, every folder and everything below a folder is excluded, so the
+// unit sees only the visible files directly in the home folder, and nothing
+// below the top level or hidden (CloudFerry's own directories, keys, caches)
+// is ever read, listed or changed. They never change (D-040 (1)).
+const homeRootHead = "+ /.cloudferry-marker\n- /.*\n- /.*/**\n- /*/\n- /*/**\n"
+
+// homeRootFilters is the root unit's filters file in home mode: the fixed head,
+// then the pair's ignore lines (without the pair's own marker line, which is
+// not anchored and has been dealt with by the head).
+func homeRootFilters(pair []byte) []byte {
+	b := []byte(homeRootHead)
+	for _, line := range strings.SplitAfter(string(pair), "\n") {
+		if line == "" || strings.TrimRight(line, "\r\n") == "+ .cloudferry-marker" {
+			continue
+		}
+		b = append(b, strings.TrimRight(line, "\r\n")+"\n"...)
+	}
+	return b
+}
+
+// rootFiltersFor is the root unit's filters file for a pair in state st.
+func rootFiltersFor(st State, pair []byte) []byte {
+	if st.HomeMode {
+		return homeRootFilters(pair)
+	}
+	return rootFilters(pair)
+}

@@ -71,6 +71,14 @@ type Folders interface {
 	FolderOff(ctx context.Context, name, folder string, req api.FolderOffRequest) (api.FolderOffResult, error)
 }
 
+// HomeFiles is the part of the API for the files directly in the home folder
+// of a home mode pair (D-048).
+type HomeFiles interface {
+	HomeFilesPreview(ctx context.Context, name string) (api.LinkPreview, error)
+	HomeFilesApply(ctx context.Context, name, token string) (api.Pair, error)
+	HomeFilesOff(ctx context.Context, name string) (api.FolderOffResult, error)
+}
+
 // HomeFolders is the part of the API for home folders (D-046).
 type HomeFolders interface {
 	HomeFolders(ctx context.Context, name string) (api.HomeFolderList, error)
@@ -567,6 +575,47 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 	})
 	handle("POST /v1/pairs/{name}/home-folders/{folder}/off", func(w http.ResponseWriter, r *http.Request) {
 		res, err := hb.HomeFolderOff(r.Context(), r.PathValue("name"), r.PathValue("folder"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	// The files directly in the home folder (home mode, D-048).
+	fb, fok := b.(HomeFiles)
+	files := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !fok {
+				writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot sync the files in the home folder")
+				return
+			}
+			f(w, r)
+		})
+	}
+	files("POST /v1/pairs/{name}/home-files/preview", func(w http.ResponseWriter, r *http.Request) {
+		pv, err := fb.HomeFilesPreview(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pv)
+	})
+	files("POST /v1/pairs/{name}/home-files/apply", func(w http.ResponseWriter, r *http.Request) {
+		var req api.LinkApplyRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.Token == "" {
+			writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"token"} of a home-files preview`)
+			return
+		}
+		p, err := fb.HomeFilesApply(r.Context(), r.PathValue("name"), req.Token)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	files("POST /v1/pairs/{name}/home-files/off", func(w http.ResponseWriter, r *http.Request) {
+		res, err := fb.HomeFilesOff(r.Context(), r.PathValue("name"))
 		if err != nil {
 			writeErr(w, err)
 			return

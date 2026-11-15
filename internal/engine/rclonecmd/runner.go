@@ -95,7 +95,12 @@ func within(a, b string) bool {
 // makeTrashDir creates <root>/<UTC timestamp>-<n> with an exclusive mkdir
 // (never reusing a directory) and refuses one that overlaps local once
 // symlinks are resolved (D-024 item 5).
-func makeTrashDir(root, local string) (string, error) {
+func makeTrashDir(root, local string) (string, error) { return makeTrashDirIn(root, local, false) }
+
+// makeTrashDirIn is makeTrashDir; with trashMayBeInside (the root unit of a
+// home mode pair, TopLevelOnly) the trash may lie inside local, because it is
+// a hidden entry that the filters exclude.
+func makeTrashDirIn(root, local string, trashMayBeInside bool) (string, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
 	}
@@ -116,7 +121,7 @@ func makeTrashDir(root, local string) (string, error) {
 	}
 	rl, err1 := filepath.EvalSymlinks(local)
 	rd, err2 := filepath.EvalSymlinks(dir)
-	if err1 != nil || err2 != nil || within(rd, rl) || within(rl, rd) {
+	if err1 != nil || err2 != nil || (within(rd, rl) && !trashMayBeInside) || within(rl, rd) {
 		os.Remove(dir)
 		return "", fmt.Errorf("rclonecmd: trash dir %q overlaps the local folder %q", dir, local)
 	}
@@ -135,7 +140,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if err := ctx.Err(); err != nil {
 		return engine.Result{}, err
 	}
-	if r.InnerMounts != nil {
+	if r.InnerMounts != nil && !req.TopLevelOnly {
 		mounts, err := r.InnerMounts(req.Local)
 		if err != nil {
 			return engine.Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
@@ -150,7 +155,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	// The caller holds the pair lock (see ClearStaleLock). A removal error is
 	// not fatal: a lock that stays simply ends in LockHeld.
 	_, _ = r.ClearStaleLock(req.WorkDir)
-	trash, err := makeTrashDir(req.TrashRoot, req.Local)
+	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {
 		return engine.Result{}, err
 	}

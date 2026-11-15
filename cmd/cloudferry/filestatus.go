@@ -16,11 +16,12 @@ func newTracker(p config.Pair, local string, pp pairPaths, sink *eventSink, home
 		roots = append(roots, p.Local)
 	}
 	cfg := filestatus.Config{
-		Roots:   roots,
-		Exclude: []string{pp.WorkDir, pp.Trash, filepath.Dir(pp.Journal), filepath.Dir(pp.Filters), filepath.Dir(pp.State)},
-		Ignore:  p.IgnorePatterns(),
-		Units:   func() *filestatus.UnitsView { return unitsView(pp.WorkDir) },
-		Mounts:  homes.Get,
+		Roots:    roots,
+		Exclude:  []string{pp.WorkDir, pp.Trash, filepath.Dir(pp.Journal), filepath.Dir(pp.Filters), filepath.Dir(pp.State)},
+		Ignore:   p.IgnorePatterns(),
+		Units:    func() *filestatus.UnitsView { return unitsView(pp.WorkDir) },
+		Mounts:   homes.Get,
+		HomeMode: p.HomeMode,
 	}
 	if sink != nil {
 		cfg.Emit = func(paths []string, all bool) {
@@ -39,7 +40,7 @@ func unitsView(workDir string) *filestatus.UnitsView {
 	if err != nil || st.Mode != units.ModeUnits {
 		return nil
 	}
-	v := &filestatus.UnitsView{On: map[string]bool{}, Known: map[string]bool{}}
+	v := &filestatus.UnitsView{On: map[string]bool{}, Known: map[string]bool{}, RootOn: st.Root.On && st.Root.Linked}
 	for _, u := range st.Units {
 		v.Known[u.Folder] = true
 		if u.On {

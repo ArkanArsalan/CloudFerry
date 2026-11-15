@@ -87,8 +87,12 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 	if o == nil {
 		return api.Pair{}, fmt.Errorf("%w: this daemon cannot add folders", api.ErrUnavailable)
 	}
+	if req.HomeMode && req.Local != "" {
+		return api.Pair{}, badRequest("local must be empty with home_mode: the local side is your home folder")
+	}
 	for _, f := range []struct{ name, v string }{{"name", req.Name}, {"local", req.Local}, {"remote_path", req.RemotePath}} {
 		switch {
+		case f.name == "local" && req.HomeMode && f.v == "":
 		case strings.TrimSpace(f.v) == "":
 			return api.Pair{}, badRequest("%s is required", f.name)
 		case hasControl(f.v):
@@ -139,8 +143,13 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	text += fmt.Sprintf("\n[[pair]]\nname = %s\nlocal = %s\nprovider = \"icloud\"\nremote_path = %s\n",
-		tomlString(req.Name), tomlString(req.Local), tomlString(req.RemotePath))
+	if req.HomeMode { // D-048: the home folder is the local side; there is no local line
+		text += fmt.Sprintf("\n[[pair]]\nname = %s\nhome_mode = true\nprovider = \"icloud\"\nremote_path = %s\n",
+			tomlString(req.Name), tomlString(req.RemotePath))
+	} else {
+		text += fmt.Sprintf("\n[[pair]]\nname = %s\nlocal = %s\nprovider = \"icloud\"\nremote_path = %s\n",
+			tomlString(req.Name), tomlString(req.Local), tomlString(req.RemotePath))
+	}
 	newCfg, err := config.Parse([]byte(text), a.env)
 	if err != nil {
 		var ve *config.ValidationError
@@ -156,7 +165,7 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 
 	// Create the folder if needed, but only directly inside an existing one.
 	created := false
-	if _, err := os.Lstat(np.Local); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(np.Local); errors.Is(err, fs.ErrNotExist) && !np.HomeMode {
 		if fi, err := os.Stat(filepath.Dir(np.Local)); err != nil || !fi.IsDir() {
 			return api.Pair{}, badRequest("the folder %s cannot be created because %s does not exist", np.Local, filepath.Dir(np.Local))
 		}
@@ -168,6 +177,11 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 	undo := func() {
 		if created {
 			_ = os.Remove(np.Local) // only an empty folder goes
+		}
+		if np.HomeMode { // the state prepareDaemon made for the new home mode pair
+			_ = os.Remove(pp.State)
+			_ = os.Remove(filepath.Join(pp.WorkDir, "units", "state.json"))
+			_ = os.Remove(filepath.Join(pp.WorkDir, "units"))
 		}
 	}
 	resolvedLocal, problems := a.checkPair(np)

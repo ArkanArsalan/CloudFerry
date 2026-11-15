@@ -67,10 +67,14 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "EnableFolders" || sel.Sel.Name == "DisableFolders" || sel.Sel.Name == "SwitchOnApply" || sel.Sel.Name == "HomeApply") {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "EnableFolders" || sel.Sel.Name == "DisableFolders" || sel.Sel.Name == "SwitchOnApply" || sel.Sel.Name == "HomeApply" || sel.Sel.Name == "RootApply") {
 					switch {
 					case strings.HasSuffix(f, "cmd/cloudferry/folders.go") && (fd.Name.Name == "FoldersEnable" || fd.Name.Name == "FoldersDisable" || fd.Name.Name == "FolderApply"):
 					case strings.HasSuffix(f, "cmd/cloudferry/folders.go") && fd.Name.Name == "HomeFolderApply" && sel.Sel.Name == "HomeApply":
+					case strings.HasSuffix(f, "cmd/cloudferry/homemode.go") && fd.Name.Name == "HomeFilesApply" && sel.Sel.Name == "RootApply":
+						// D-048: the files directly in the home folder, user-started
+					case strings.HasSuffix(f, "internal/engine/units/home.go") && fd.Name.Name == "autoNewHome" && sel.Sel.Name == "HomeApply":
+						// D-048 (d): a new cloud folder on another device, home mode, full runs only
 					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "autoNew" && sel.Sel.Name == "SwitchOnApply":
 						// D-046 (c): a new folder on ONE side only is switched on by a full run
 					default:
@@ -84,6 +88,8 @@ func TestResyncAndApplyLinkPaths(t *testing.T) {
 					case strings.HasSuffix(f, "internal/engine/units/units.go") && fd.Name.Name == "ApplyLink":
 						// the units engine's whole-mode pass-through to the inner engine
 					case strings.HasSuffix(f, "internal/engine/units/folders.go") && (fd.Name.Name == "EnableFolders" || fd.Name.Name == "applyUnit"):
+					case strings.HasSuffix(f, "internal/engine/units/home.go") && fd.Name.Name == "RootApply":
+						// D-048: user-started only (HomeFilesApply, pinned above)
 					case strings.HasSuffix(f, "internal/engine/units/disable.go") && fd.Name.Name == "DisableFolders":
 						// the folder-toggle flows; their callers are pinned by the test below
 					default:

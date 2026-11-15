@@ -216,9 +216,12 @@ func (b *daemonBackend) FolderOff(ctx context.Context, name, folder string, req 
 // HomeFolders lists the folders of the user's home folder that can be synced
 // (D-046), with their on/off state.
 func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeFolderList, error) {
-	_, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.foldersTarget(name)
 	if err != nil {
 		return api.HomeFolderList{}, err
+	}
+	if d.pair.HomeMode {
+		return b.homeModeList(ctx, d, pr, m)
 	}
 	mode, hf, err := m.ListHome(pr)
 	if err != nil {
@@ -226,7 +229,9 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeF
 	}
 	out := api.HomeFolderList{Mode: mode, Folders: []api.HomeFolderInfo{}}
 	for _, f := range hf {
-		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome})
+		home := b.onb.a.env.Dirs.Home
+		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome,
+			Where: "local", SizeBytes: b.sizeOf(filepath.Join(home, f.Name)), Suggested: suggestedNames(home)[f.Name]})
 	}
 	return out, nil
 }

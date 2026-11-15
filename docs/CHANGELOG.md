@@ -71,3 +71,5 @@ One line per completed task, newest last.
 - 2026-11-15 M-1.0: milestone report, graphify; waiting for Arkan's tests and publishing.
 - 2026-11-15 V1-1 fix 1: 'cloudferry service install' works before setup (no config file yet) and points new users to the app; missing-config help no longer asks for an own rclone remote.
 - 2026-11-15 D-048: home mode (whole home folder <-> Fedora Link, toggles per top-level folder) and app redesign planned as V1-4, V1-5.
+- 2026-11-15 V1-4: home mode daemon (home folder <-> Fedora Link, top-level files only via strict filters, sizes + suggested folders, new cloud folders created in ~, Pair.home_mode).
+- 2026-11-15 V1-5: app redesign (welcome, cloud folder name, sign-in + 2FA, choose folders with sizes, preview, start with per-folder progress, live main screen).

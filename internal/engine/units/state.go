@@ -41,6 +41,16 @@ type State struct {
 	Mode  string `json:"mode"`
 	Root  Unit   `json:"root"`
 	Units []Unit `json:"units"` // folder units
+	// HomeMode (D-048): the pair's local side is the user's home folder. Every
+	// folder unit is a home folder, and the root unit is off until the user
+	// switches the files directly in the home folder on (its filters see only
+	// those files).
+	HomeMode bool `json:"home_mode,omitempty"`
+	// Baselined and Seen (home mode): the cloud folders that existed when the
+	// first sync could look. Only a folder not in Seen counts as new on another
+	// device and is created in the home folder automatically (D-048 d).
+	Baselined bool     `json:"baselined,omitempty"`
+	Seen      []string `json:"seen,omitempty"`
 }
 
 // Store reads and writes the state file of one pair. Dir is the pair's engine

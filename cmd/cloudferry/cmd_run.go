@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 	"github.com/ArkanArsalan/CloudFerry/internal/filestatus"
 	"github.com/ArkanArsalan/CloudFerry/internal/history"
 	"github.com/ArkanArsalan/CloudFerry/internal/ipc"
@@ -147,6 +149,11 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	if problems != nil {
 		return fail(fmt.Errorf("refused: %s", strings.Join(problems, "; ")))
 	}
+	if p.HomeMode {
+		if err := initHomeMode(pp); err != nil {
+			return fail(err)
+		}
+	}
 	st, err := readState(pp.State)
 	if err != nil {
 		return fail(err)
@@ -161,7 +168,12 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	if j.Damaged() {
 		log.Warn("the change journal was damaged; the next sync will treat everything as changed", "pair", p.Name)
 	}
-	w, err := watcher.New(local, p.IgnorePatterns())
+	var w *watcher.Watcher
+	if p.HomeMode { // D-048: only the top level of ~, never hidden entries; the folders switched on have their own watchers
+		w, err = watcher.NewShallow(local, append(p.IgnorePatterns(), ".*"))
+	} else {
+		w, err = watcher.New(local, p.IgnorePatterns())
+	}
 	if err != nil {
 		j.Close()
 		return fail(fmt.Errorf("cannot watch the local folder: %w", err))
@@ -341,7 +353,11 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			defer wg.Done()
 			// Background and bounded: never delays the watcher or a sync.
 			_ = runRecovered(func() error {
-				d.clashes.Scan(ctx, d.pair.IgnorePatterns(), scanMaxDirs, scanMaxTime)
+				maxDirs := scanMaxDirs
+				if d.pair.HomeMode {
+					maxDirs = 1 // only the top level of ~
+				}
+				d.clashes.Scan(ctx, d.pair.IgnorePatterns(), maxDirs, scanMaxTime)
 				return nil
 			}, log, d.pair.Name, "name-clash scan")
 		}()
@@ -475,4 +491,36 @@ func (a *app) repairSupported(ctx context.Context) (ok bool, version string) {
 		return false, ""
 	}
 	return rclonecmd.RepairSupported(v), v
+}
+
+// initHomeMode prepares the state of a home mode pair (D-048) when it starts:
+// folder mode from the start with nothing switched on, and a pair that counts
+// as linked (each folder and the files in ~ get their own safe first link when
+// the user switches them on). A pair that was linked as a whole pair before, or
+// is a normal folder mode pair, is refused: it must never inherit that state.
+func initHomeMode(pp pairPaths) error {
+	store := units.Store{Dir: pp.WorkDir}
+	us, err := store.Load()
+	if err != nil {
+		return err
+	}
+	ps, err := readState(pp.State)
+	if err != nil {
+		return err
+	}
+	switch {
+	case us.Mode == units.ModeUnits && !us.HomeMode:
+		return errors.New("this name already syncs folder by folder as a normal pair; choose another name for the home mode pair")
+	case us.Mode != units.ModeUnits && ps.Linked:
+		return errors.New("this name was linked as a normal pair before; choose another name for the home mode pair")
+	case us.Mode != units.ModeUnits:
+		if err := store.Save(units.State{Mode: units.ModeUnits, HomeMode: true, Root: units.Unit{ID: units.RootID}}); err != nil {
+			return err
+		}
+	}
+	if !ps.Linked {
+		ps.Linked, ps.LinkedAt = true, time.Now()
+		return writeState(pp.State, ps)
+	}
+	return nil
 }

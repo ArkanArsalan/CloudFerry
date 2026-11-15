@@ -43,6 +43,7 @@ type Watcher struct {
 	root    string
 	ignore  []string
 	rootDev uint64
+	shallow bool // watch only the root directory, never a folder inside it (D-048)
 	events  chan Event
 
 	fsw  *fsnotify.Watcher
@@ -82,6 +83,18 @@ func New(root string, ignore []string) (*Watcher, error) {
 		events:  make(chan Event, eventBuffer),
 		dirs:    make(map[string]bool),
 	}, nil
+}
+
+// NewShallow is New for a folder whose subfolders must not be read or watched
+// (the home folder of a home mode pair, D-048): only the entries directly in
+// root are watched. A new folder directly in root is reported as created; its
+// contents are not.
+func NewShallow(root string, ignore []string) (*Watcher, error) {
+	w, err := New(root, ignore)
+	if w != nil {
+		w.shallow = true
+	}
+	return w, err
 }
 
 // Events returns the event channel; it is closed when Run returns.
@@ -230,7 +243,7 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 		}
 		// A directory may have been recreated (rename-over, quick rm+mkdir)
 		// without a Create event we could act on: pick it up now.
-		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() && !w.dirs[rel] && w.sameDevice(fi) {
+		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() && !w.dirs[rel] && w.sameDevice(fi) && !w.shallow {
 			if !w.emit(ctx, OpCreate, rel, true) {
 				return nil
 			}
@@ -251,6 +264,9 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 			return nil
 		}
 		if !w.emit(ctx, OpCreate, rel, true) {
+			return nil
+		}
+		if w.shallow {
 			return nil
 		}
 		return w.scan(ctx, rel, false)
@@ -312,6 +328,9 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 				return nil
 			}
 			continue
+		}
+		if w.shallow {
+			continue // a folder is not entered
 		}
 		if fi, err := e.Info(); err == nil && !w.sameDevice(fi) {
 			w.skip(child)

@@ -25,6 +25,7 @@ const foldersUsageText = `Usage: cloudferry folders <list|enable|disable|on|off>
   home <pair>                          list the folders of your home folder (e.g. Documents) and whether each syncs
   home on [--yes] <pair> <folder>      sync ~/<folder> two-way with <cloud folder>/<folder>, in place
   home off <pair> <folder>             stop syncing it; ~/<folder> and the cloud copy are never touched
+  home files on|off [--yes] <pair>     (home mode pairs) sync only the visible files directly in your home folder
 
 These commands need the running CloudFerry. A pair that is named like one of
 the words above can be listed with the app. Every command takes --config <file>.
@@ -39,6 +40,7 @@ const (
 	homeListSynopsis       = "cloudferry folders home [--config file] <pair>"
 	homeOnSynopsis         = "cloudferry folders home on [--yes] [--config file] <pair> <folder>"
 	homeOffSynopsis        = "cloudferry folders home off [--config file] <pair> <folder>"
+	homeFilesSynopsis      = "cloudferry folders home files on|off [--yes] [--config file] <pair>"
 )
 
 func cmdFolders(args []string, stdout, stderr io.Writer) int {
@@ -298,6 +300,10 @@ func foldersHome(args []string, stdout, stderr io.Writer) int {
 			return homeOn(args[1:], stdout, stderr)
 		case "off":
 			return homeOff(args[1:], stdout, stderr)
+		case "files":
+			if len(args) > 1 && (args[1] == "on" || args[1] == "off") {
+				return homeFiles(args[1] == "on", args[2:], stdout, stderr)
+			}
 		}
 	}
 	fs, cfgFlag := cmdFlags("folders home")
@@ -315,6 +321,9 @@ func foldersHome(args []string, stdout, stderr io.Writer) int {
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "FOLDER\tSTATE\tNOTE")
+	if l.RootFiles != nil {
+		fmt.Fprintf(tw, "(files in your home folder)\t%s\t%d file(s)\n", l.RootFiles.State, l.RootFiles.Count)
+	}
 	for _, f := range l.Folders {
 		note := f.Reason
 		if note == "" && f.Outcome != "" && f.Outcome != "OK" {
@@ -373,5 +382,45 @@ func homeOff(args []string, stdout, stderr io.Writer) int {
 		return foldersFail("folders home off", err, stderr)
 	}
 	fmt.Fprintf(stdout, "~/%s is off. It and the cloud copy were not touched.\n", rest[1])
+	return 0
+}
+
+// homeFiles handles "cloudferry folders home files on|off <pair>" (D-048).
+func homeFiles(on bool, args []string, stdout, stderr io.Writer) int {
+	fs, cfgFlag := cmdFlags("folders home files")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	rest, code, done := parseArgs(fs, "folders home files", homeFilesSynopsis, args, 1, 1, stdout, stderr)
+	if done {
+		return code
+	}
+	cl, p, code := foldersClient("folders home files", *cfgFlag, rest[0], stderr)
+	if cl == nil {
+		return code
+	}
+	if !on {
+		if _, err := cl.HomeFilesOff(p.Name); err != nil {
+			return foldersFail("folders home files", err, stderr)
+		}
+		fmt.Fprintln(stdout, "The files in your home folder are off. Nothing was touched on either side.")
+		return 0
+	}
+	fmt.Fprintln(stdout, "Checking what differs in the files directly in your home folder ...")
+	pv, err := cl.HomeFilesPreview(p.Name)
+	if err != nil {
+		return foldersFail("folders home files", err, stderr)
+	}
+	printFolderPreview(stdout, "(files in your home folder)", pv)
+	if !*yes {
+		fmt.Fprint(stdout, "Switch on now? [y/N] ")
+		line, _ := bufio.NewReader(stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			fmt.Fprintln(stdout, "Not switched on. No files were uploaded, downloaded, renamed or deleted.")
+			return 1
+		}
+	}
+	if _, err := cl.HomeFilesApply(p.Name, pv.Token); err != nil {
+		return foldersFail("folders home files", err, stderr)
+	}
+	fmt.Fprintln(stdout, "The files in your home folder are on; the pair syncs them now.")
 	return 0
 }

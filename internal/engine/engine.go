@@ -74,8 +74,14 @@ type Request struct {
 	// in the pair root. Empty means a full cycle: every unit. The units engine
 	// honours it only when ForceDeletes is false; whole mode and the rclone
 	// runner ignore it. It cannot express a resync or a link.
-	Only       []string
-	OnProgress func(Progress)
+	Only []string
+	// TopLevelOnly (D-048) marks the root unit of a home mode pair: Local is the
+	// user's home folder, and the filters file excludes every folder and every
+	// hidden entry, so only the visible files directly in Local are ever read.
+	// The runner then allows mount points and the trash inside Local (they are
+	// hidden and excluded), which it refuses for any other unit.
+	TopLevelOnly bool
+	OnProgress   func(Progress)
 }
 
 // MaxErrorPaths caps Result.ErrorPaths.
@@ -144,6 +150,7 @@ type Progress struct {
 // or force fields: a link deletes nothing).
 type LinkRequest struct {
 	Local, Dest, WorkDir, TrashRoot, FiltersFile string
+	TopLevelOnly                                 bool // see Request.TopLevelOnly
 }
 
 // Preview is the read-only picture of what a first link will do (FR-10).

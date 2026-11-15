@@ -36,6 +36,8 @@ const (
 type UnitsView struct {
 	On    map[string]bool // folders that are switched on
 	Known map[string]bool // every folder the pair has a unit for
+	// RootOn (home mode): the files directly in the home folder are switched on.
+	RootOn bool
 }
 
 // Config configures one pair's Tracker.
@@ -52,6 +54,10 @@ type Config struct {
 	// when there are too many to list. Called outside any lock.
 	Emit  func(paths []string, all bool)
 	Delay time.Duration // 0: DefaultDelay
+	// HomeMode (D-048): Roots[0] is the user's home folder. Only the files of
+	// switched-on home folders (Mounts) and the visible files directly in it are
+	// inside; everything else, hidden or not, is "outside".
+	HomeMode bool
 }
 
 // pathSet is a set of relative paths that also knows which folders contain a member.
@@ -330,9 +336,12 @@ func (t *Tracker) Rel(abs string) (rel string, ok bool) {
 		if within(r, abs) {
 			rel, _ = filepath.Rel(r, abs)
 			if rel == "." {
-				return "", true
+				return "", !t.cfg.HomeMode
 			}
 			rel = filepath.ToSlash(rel)
+			if t.cfg.HomeMode && !t.homeTopFile(rel) {
+				return "", false
+			}
 			if m.Has(homemap.Top(rel)) {
 				return "", false // that name is the home folder, not a folder of the pair's local folder
 			}
@@ -340,6 +349,17 @@ func (t *Tracker) Rel(abs string) (rel string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// homeTopFile reports whether rel is a visible entry directly in the home
+// folder that is not a folder (home mode): the only part of it that is inside
+// besides the switched-on home folders.
+func (t *Tracker) homeTopFile(rel string) bool {
+	if rel == "" || strings.Contains(rel, "/") || strings.HasPrefix(rel, ".") {
+		return false
+	}
+	fi, err := os.Lstat(t.abs(rel))
+	return err != nil || !fi.IsDir()
 }
 
 func within(dir, p string) bool {
@@ -379,6 +399,9 @@ func (t *Tracker) off(rel string, uv *UnitsView) bool {
 		return false
 	}
 	top, _, nested := strings.Cut(rel, "/")
+	if t.cfg.HomeMode { // Rel has left only switched-on folders and top-level files
+		return !uv.On[top] && !nested && !uv.RootOn
+	}
 	switch {
 	case uv.On[top]:
 		return false

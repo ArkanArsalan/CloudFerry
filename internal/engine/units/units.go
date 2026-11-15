@@ -175,11 +175,19 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		return engine.Result{}, fmt.Errorf("%w: units: Local, Dest, WorkDir and TrashRoot are required", engine.ErrCannotRun)
 	}
 	if e.Lister != nil && len(req.Only) == 0 && !req.ForceDeletes {
-		e.autoNew(ctx, req, &st)
+		if st.HomeMode {
+			e.autoNewHome(ctx, req, &st)
+		} else {
+			e.autoNew(ctx, req, &st)
+		}
 	}
 	// Prepare every filters file before any unit runs, so a rule that cannot
 	// be translated stops the whole run before anything moves.
-	files := map[string][]byte{unitFiltersPath(req.FiltersFile, RootID): rootFilters(pairFilters)}
+	files := map[string][]byte{}
+	rootRuns := !st.HomeMode || (st.Root.On && st.Root.Linked) // home mode: the files in ~ only when switched on (D-048)
+	if rootRuns {
+		files[unitFiltersPath(req.FiltersFile, RootID)] = rootFiltersFor(st, pairFilters)
+	}
 	folders := st.sortedOn()
 	for _, u := range folders {
 		b, err := folderFilters(pairFilters, u.Folder)
@@ -224,17 +232,21 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			return false, nil
 		}
 		var res engine.Result
-		if u.Home != "" { // D-046: the path checks run before every run
+		if u.Home != "" || (st.HomeMode && u.Folder == "") { // D-046: the path checks run before every run
+			want, what := u.Home, "home folder "+u.Folder
+			if u.Folder == "" { // home mode root unit: the home folder itself
+				want, what = req.Local, "the files in your home folder"
+			}
 			real, cerr := "", errors.New("home folders are not supported by this daemon")
 			if e.HomeCheck != nil {
 				real, cerr = e.HomeCheck(req.WorkDir, u.Folder)
 			}
-			if cerr == nil && real != u.Home {
-				cerr = fmt.Errorf("it now resolves to %s, not %s", real, u.Home)
+			if cerr == nil && real != want {
+				cerr = fmt.Errorf("it now resolves to %s, not %s", real, want)
 			}
 			if cerr != nil {
 				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1,
-					Message: fmt.Sprintf("home folder %s is not safe to sync any more (%v); nothing was changed. Switch it off or fix it", u.Folder, cerr)}
+					Message: fmt.Sprintf("%s is not safe to sync any more (%v); nothing was changed. Switch it off or fix it", what, cerr)}
 				m.add(u.Folder, label, res)
 				u.LastOutcome, u.LastMessage = res.Outcome.String(), res.Message
 				return false, store.Save(st)
@@ -273,14 +285,18 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		return res.Outcome == engine.AuthRequired || res.Outcome == engine.Offline || res.Outcome == engine.KeyUnavailable, nil
 	}
 
-	// Root first (unless a targeted run does not touch it).
+	// Root first (unless a targeted run does not touch it, or in home mode it is off).
 	if only != nil && !only[""] {
 		m.listBlocked(st.Root)
+		return e.runFolders(ctx, req, &st, folders, only, run, &m)
+	}
+	if !rootRuns {
 		return e.runFolders(ctx, req, &st, folders, only, run, &m)
 	}
 	rr := req
 	rr.WorkDir = unitWorkDir(req.WorkDir, RootID)
 	rr.FiltersFile = unitFiltersPath(req.FiltersFile, RootID)
+	rr.TopLevelOnly = st.HomeMode
 	stop, err := run(&st.Root, rr)
 	if err != nil || stop {
 		return m.result(), err

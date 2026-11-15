@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/homemap"
 	"github.com/ArkanArsalan/CloudFerry/internal/journal"
 )
 
@@ -203,4 +204,28 @@ func TestSetErrorsMarksExactlyThoseFiles(t *testing.T) {
 			t.Errorf("%q = %s, want %s", rel, got, w)
 		}
 	}
+}
+
+// Home mode (D-048): only switched-on home folders and visible top-level files
+// are inside; everything else in ~ (hidden, other folders, ~ itself) is outside.
+func TestHomeModeInsideAndOutside(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "Docs"), 0o755)
+	os.MkdirAll(filepath.Join(root, "Other"), 0o755)
+	os.WriteFile(filepath.Join(root, "top.txt"), nil, 0o644)
+	uv := &UnitsView{On: map[string]bool{"Docs": true}, Known: map[string]bool{"Docs": true}}
+	tr := New(Config{Roots: []string{root}, HomeMode: true, Units: func() *UnitsView { return uv },
+		Mounts: func() homemap.Mounts { return homemap.Mounts{"Docs": filepath.Join(root, "Docs")} }})
+	want := map[string]string{"Docs/a.txt": Synced, "Docs": Synced, "top.txt": Off, "Other": Outside, "Other/x": Outside,
+		".bashrc": Outside, ".ssh/id": Outside, "": Outside}
+	check := func() {
+		for rel, w := range want {
+			if got := state(t, tr, root, rel); got != w {
+				t.Errorf("%q: %s, want %s", rel, got, w)
+			}
+		}
+	}
+	check()
+	uv.RootOn, want["top.txt"] = true, Synced
+	check()
 }

@@ -39,7 +39,7 @@ func (h *homePair) check(_, name string) (string, error) {
 
 func (h *homePair) engine() *Engine {
 	e := New(h.r)
-	e.HomeCheck, e.Lister = h.check, h.r
+	e.HomeCheck, e.Lister, e.HomeDir = h.check, h.r, h.home
 	return e
 }
 

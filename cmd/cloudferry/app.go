@@ -276,6 +276,9 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 // The returned path is what every later step must use. Any problem refuses
 // the pair; the reasons are plain English.
 func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
+	if p.HomeMode {
+		return a.checkHomePair(p)
+	}
 	real, err := filepath.EvalSymlinks(p.Local)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -287,6 +290,33 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 		return "", []string{fmt.Sprintf("the local path %s is not a folder", real)}
 	}
 	problems = a.localProblems(real, p.Name)
+	if len(problems) > 0 {
+		return "", problems
+	}
+	return real, nil
+}
+
+// checkHomePair is checkPair for a home mode pair (D-048): its local folder
+// must still be the user's home folder, a plain folder, and pass the home
+// folder rules of config.CheckHomeLocal. Mount points inside it are not looked
+// at: only the files directly in it and the switched-on folders (each checked
+// by checkHome) are ever read.
+func (a *app) checkHomePair(p config.Pair) (string, []string) {
+	real, err := filepath.EvalSymlinks(p.Local)
+	if err != nil {
+		return "", []string{fmt.Sprintf("cannot resolve your home folder %s: %v", p.Local, err)}
+	}
+	realHome, err := filepath.EvalSymlinks(a.env.Dirs.Home)
+	if err != nil || realHome != real {
+		return "", []string{fmt.Sprintf("the local side of a home mode pair must be your home folder %s, not %s", a.env.Dirs.Home, real)}
+	}
+	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
+		return "", []string{fmt.Sprintf("the local path %s is not a folder", real)}
+	}
+	var problems []string
+	for _, e := range config.CheckHomeLocal(real, a.env, a.resolved()) {
+		problems = append(problems, e.Error())
+	}
 	if len(problems) > 0 {
 		return "", problems
 	}
@@ -321,6 +351,18 @@ func (a *app) localProblems(real, self string) (problems []string) {
 // pair's local folder) and not overlap another home folder unit. It returns
 // the resolved path.
 func (a *app) checkHome(pairWorkDir, name string) (string, error) {
+	if name == "" { // the files directly in the home folder (home mode root unit)
+		for _, pr := range a.resolved().Pairs { // includes pairs added while the daemon runs
+			if a.paths(pr.Name).WorkDir == pairWorkDir && pr.HomeMode {
+				real, probs := a.checkHomePair(pr)
+				if len(probs) > 0 {
+					return "", fmt.Errorf("%s", strings.Join(probs, "; "))
+				}
+				return real, nil
+			}
+		}
+		return "", errors.New("the files in the home folder can only be synced by a home mode pair")
+	}
 	if name == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\\x00") {
 		return "", fmt.Errorf("%q is not a visible folder directly in your home folder", name)
 	}

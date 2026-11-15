@@ -370,3 +370,45 @@ func TestUnreadableDirNotFatal(t *testing.T) {
 	default:
 	}
 }
+
+// A shallow watcher (home mode, D-048) reports the entries directly in the
+// root, tells that a folder was created, and never looks inside a folder.
+func TestShallowWatcher(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "root")
+	os.MkdirAll(filepath.Join(root, "old"), 0o755)
+	w, err := NewShallow(root, []string{".*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+	time.Sleep(200 * time.Millisecond)
+	os.WriteFile(filepath.Join(root, "old", "inside.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, ".hidden"), []byte("x"), 0o644)
+	os.Mkdir(filepath.Join(root, "newdir"), 0o755)
+	time.Sleep(200 * time.Millisecond)
+	os.WriteFile(filepath.Join(root, "newdir", "deep.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "top.txt"), []byte("x"), 0o644)
+	got := map[string]bool{}
+	deadline := time.After(3 * time.Second)
+loop:
+	for {
+		select {
+		case ev := <-w.Events():
+			got[ev.Path] = true
+			if got["top.txt"] {
+				break loop
+			}
+		case <-deadline:
+			t.Fatalf("no event for top.txt: %v", got)
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	for len(w.Events()) > 0 {
+		got[(<-w.Events()).Path] = true
+	}
+	if !got["newdir"] || !got["top.txt"] || got["old/inside.txt"] || got[".hidden"] || got["newdir/deep.txt"] {
+		t.Fatalf("events: %v", got)
+	}
+}
