@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RCLONE_VERSION: 1.75.2
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install rclone ${{ env.RCLONE_VERSION }} (for the end-to-end tests)
+        run: |
+          d="$(mktemp -d)"
+          curl -fsSL -o "$d/rclone.zip" "https://downloads.rclone.org/v${RCLONE_VERSION}/rclone-v${RCLONE_VERSION}-linux-amd64.zip"
+          unzip -q "$d/rclone.zip" -d "$d"
+          sudo install -m 0755 "$d"/rclone-v*/rclone /usr/local/bin/rclone
+          rclone version | head -1
+      - name: gofmt
+        run: |
+          out="$(gofmt -l . | grep -v '/vendor/' || true)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+      - run: go vet ./...
+      - run: GOOS=windows go vet ./...
+      - run: go test ./...
+      - name: Nautilus extension tests
+        run: make nautilus-test
+
+  app:
+    name: Desktop app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - name: Frontend type check
+        working-directory: app/frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+      - name: Go vet (no cgo, no GTK needed)
+        working-directory: app
+        run: CGO_ENABLED=0 go vet -tags purego ./...

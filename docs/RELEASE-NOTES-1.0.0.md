@@ -1,28 +1,34 @@
 # CloudFerry 1.0.0
 
-CloudFerry carries your files between your cloud and your desktop, both ways. It is a two-way sync app for Fedora (iCloud Drive first), made of a sync daemon with a `cloudferry` command, a desktop app with tray icon, and a Nautilus extension.
+CloudFerry carries your files between iCloud Drive and your Fedora desktop, both ways. It is made of a background sync service with a `cloudferry` command, a desktop app with a tray icon, and a Nautilus extension.
 
-Licensed under Apache-2.0.
+Licensed under Apache-2.0. Not affiliated with Apple; iCloud is a trademark of Apple Inc.
 
 ## What it does
 
-- Syncs a dedicated iCloud Drive folder (default `Fedora Link`) with a local folder (default `~/Fedora Link`), in both directions. Nothing outside it is touched.
-- Home folders: switch on top-level folders of your home folder (Documents, Pictures, ...) and they sync in place with `Fedora Link/<name>`. Folders you do not switch on never leave the laptop.
-- Safety first: a preview before the first link, a max-delete guard, conflict copies instead of overwrites, a journal, and a local trash (30 days) for anything sync removes.
-- Desktop app (window and tray), systemd user service, Nautilus emblems, column and right-click actions.
-- Installs from COPR as three packages: `cloudferry`, `cloudferry-app`, `cloudferry-nautilus`.
+- **Home mode.** Your home folder is synced with one iCloud Drive folder (default `Fedora Link`, chosen at setup). Switch on top-level folders (Documents, Pictures, ...) and they sync in place: `~/Documents` with `Fedora Link/Documents`. Visible files directly in your home folder sync too. Hidden folders never do. Folders you do not switch on never leave your computer.
+- **Folders from other devices.** A folder created in `Fedora Link` on another device appears in your home folder (at most 3 at a time automatically).
+- **Background check first.** Every folder is compared with iCloud in the background before its first sync, with live progress and Cancel. It then waits for your Start. For folders over 5 GB a quick check runs on both sides first.
+- **Newest version wins.** If a file changed on both sides, the newer one stays and the older one goes to CloudFerry's trash (restorable for 30 days). With equal times both are kept. `conflicts = "keep-both"` gives the old behaviour (both versions side by side).
+- **Delete guard.** A sync that would delete more than 25% of a folder asks first. It never asks for fewer than 5 deletes, unless they would empty the folder.
+- **Trash.** Everything a sync removes or replaces on your computer is kept 30 days and can be restored from the app or `cloudferry trash restore`.
+- **New desktop app.** Status, activity, conflicts, trash and settings, plus a five-step setup with iCloud sign-in and 2FA inside the app. Tray icon.
+- **Everyday tools.** Command line, systemd user service, Nautilus emblems and right-click menu.
+- **Private by design.** CloudFerry keeps its own rclone configuration, encrypted, with the key in the GNOME keyring. It never touches your own rclone setup. No telemetry. It uses rclone's `iclouddrive` backend underneath (rclone 1.69 or newer).
 
-## New in 1.0.0
+## Install
 
-- Apache-2.0 license, offline-buildable source tarball with vendored dependencies, COPR packaging.
-- `Fedora Link` default folder names and the home folders feature (`cloudferry folders home ...`, and a Home folders screen in the app).
-- A new top-level folder that exists on one side only is switched on automatically; one that exists on both sides asks first.
-- The delete guard no longer trips on fewer than 5 deletes.
+- From source with one command: `scripts/install.sh` (or `make install`). Remove with `scripts/uninstall.sh`.
+- From COPR as three packages (`cloudferry`, `cloudferry-app`, `cloudferry-nautilus`): coming soon.
+
+See [INSTALL.md](INSTALL.md).
 
 ## Known limits
 
-- Download-on-click (placeholder files) is planned for v2.0. For now, synced folders hold full local copies.
-- Testing against a real iCloud account is still pending. Use a throwaway folder first, and keep a backup of anything you cannot lose.
-- iCloud only; other providers are future work.
+- Fedora with GNOME only for now. iCloud only.
+- Every synced file is downloaded in full. Download-on-click is planned for v2.0.
+- Accounts with Advanced Data Protection are not supported by rclone.
+- Apple's sign-in expires about every 30 days; the app asks you to sign in again.
+- Changes from your iPhone arrive by polling (every 2 minutes by default).
+- Testing against real iCloud accounts is still limited. Try a test folder first and keep a backup of anything you cannot lose.
 - On GNOME the tray icon needs the AppIndicator extension.
-- Target is Fedora 45 x86_64.
