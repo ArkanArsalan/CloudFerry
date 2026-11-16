@@ -135,7 +135,7 @@ These hold in every milestone. The code reviewer checks each change against them
 - **I5.** At most one sync per pair at a time, across processes (lock), including CLI-triggered syncs.
 - **I6.** A journal entry is cleared only by a successful sync that started after it was written.
 - **I7.** CloudFerry deletes nothing outside the sync folders and its own state/trash dirs.
-- **I8.** A conflict always leaves both versions on disk somewhere the user can find.
+- **I8.** A conflict always leaves both versions on disk somewhere the user can find: by default the newer version stays in place and the older one is kept in CloudFerry's trash (D-051); with `conflicts = "keep-both"` both stay side by side.
 
 ### 4.2 Performance
 - Idle daemon: < 1 % of one core averaged over 10 min, < 50 MB RSS (rclone runs excluded), with 10 000 dirs / 100 000 files watched.

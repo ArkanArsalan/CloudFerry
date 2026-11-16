@@ -83,3 +83,4 @@ One line per completed task, newest last.
 - 2026-11-16 T-1.0.10: background checks (5-step setup, live check counts, every folder waits for Start, quick check for large folders, Review/Start/Cancel, in-app toasts, desktop pop-ups for checked/synced/stopped, locks while a folder is set up).
 - 2026-11-16 T-1.0.1 fix 4: sign-in errors in plain words (Apple busy/limiting, wrong password, wrong code, account check, offline, ADP); raw rclone text only in the log (secrets scrubbed).
 - 2026-11-16 Housekeeping (D-050): one naming scheme for tasks and reports (`T-<version>.<n>`, `M-<version>`); follow-up codes renumbered, v0.2 milestone reports merged into `M-0.2.md`, `docs/reports/README.md` rewritten as an index.
+- 2026-11-17 D-051: newest version wins on conflicts (older one to the trash; tie keeps both; setting keep-both); T-1.0.12, T-1.0.13 started.

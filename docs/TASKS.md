@@ -151,6 +151,8 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.8 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
 | T-1.0.9 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
 | T-1.0.10 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | done |
+| T-1.0.12 | **Newest version wins (D-051):** first sync and normal sync; older version to the trash (cloud loser downloaded first); tie keeps both; `conflicts` setting; preview/app wording | 7, 9, 10 | in-progress |
+| T-1.0.13 | **Public readiness:** complete compact README, easy install (one command from source), CONTRIBUTING, SECURITY, issue templates, CI | 32 | in-progress |
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
