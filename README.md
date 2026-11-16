@@ -1,14 +1,72 @@
 # CloudFerry
 
-Carries your files between your cloud and your desktop, both ways.
+[![CI](https://github.com/ArkanArsalan/CloudFerry/actions/workflows/ci.yml/badge.svg)](https://github.com/ArkanArsalan/CloudFerry/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-## Status
+**Carries your files between iCloud Drive and your Fedora desktop, both ways.**
 
-Version 1.0.0 (see [docs/RELEASE-NOTES-1.0.0.md](docs/RELEASE-NOTES-1.0.0.md)). Licensed under Apache-2.0. Test on a throwaway folder first.
+![CloudFerry status window](docs/screenshots/10-status-ok-light.png)
+
+Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in your home folder (Documents, Pictures, ...) in step with iCloud Drive, in the background, and never loses a file quietly.
+
+> Status: version 1.0. Fedora with GNOME only, for now. Try it on a test folder first, and keep a backup of anything you cannot lose.
+
+## What it does
+
+- **Two-way sync.** Edit a file on your laptop and it shows up on your iPhone. Edit it on your iPhone and it shows up on your laptop.
+- **You choose the folders.** Switch on the folders you want (Documents, Pictures, ...). Everything inside syncs, in place. Folders you leave off never leave your computer.
+- **Checks first.** Before a folder syncs for the first time, CloudFerry compares it with iCloud in the background and shows you what would happen. Nothing moves until you press Start.
+- **Safe by design.** Older versions go to a trash you can restore from. Big deletions are stopped and you are asked first.
+- **Runs by itself.** A background service starts at login. The desktop app shows the status, the activity and anything that needs you. A command line is there too.
+- **Shows up in Files.** Small emblems on files and folders show if they are synced, and the right-click menu has CloudFerry actions (needs `nautilus-python`).
+
+## How it works in detail
+
+### The folder model
+
+CloudFerry syncs your **home folder** with **one folder in iCloud Drive**. That cloud folder is called `Fedora Link` by default; you pick the name during setup.
+
+```
+  Fedora (your home folder)          iCloud Drive
+  ~                           <-->   Fedora Link
+  ├── Documents   (switched on) <-->   ├── Documents
+  ├── Pictures    (switched on) <-->   ├── Pictures
+  ├── Downloads   (off)                │
+  ├── notes.txt   (visible file)<-->   ├── notes.txt
+  └── .ssh        (hidden)             └── (never synced)
+```
+
+- Switch on a top-level folder of your home folder and everything inside it syncs both ways, in place: `~/Documents` is `Fedora Link/Documents`.
+- Visible files lying directly in your home folder sync too.
+- **Hidden folders (`.ssh`, `.config`, ...) never sync.**
+- Nothing outside `Fedora Link` in iCloud is touched.
+- A folder you create on another device in `Fedora Link` appears in your home folder (at most 3 at a time automatically, so a large cloud cannot flood your disk).
+
+### The first check
+
+When you switch a folder on, CloudFerry checks it against iCloud in the background and shows how many files would be uploaded, downloaded, replaced or left as they are. You can cancel at any time. **Every folder waits for your Start** after its check. For folders over 5 GB there is a quick check on both sides first, so you see the size before the full check.
+
+### When the same file changed on both sides
+
+The **newest version wins**: the file with the newer modification time replaces the other one. The older version is never lost: it goes to CloudFerry's trash on your computer, where you can restore it. If the two times are equal, CloudFerry cannot tell which is newer and keeps both side by side. If you prefer the old behaviour for everything, set `conflicts = "keep-both"` in the settings file (`~/.config/cloudferry/config.toml`).
+
+### Deletes, the trash and the delete guard
+
+- A file removed or replaced on your computer *by a sync* goes to CloudFerry's trash first, and stays there 30 days. Restore it from the app (Trash) or with `cloudferry trash restore`.
+- A file you delete yourself is deleted in iCloud too. iCloud keeps it in Recently Deleted for a while.
+- **Delete guard:** if one sync would delete more than 25% of a folder, it stops and asks you first. It never asks for fewer than 5 deletes, unless they would empty the whole folder.
+
+### What is never touched
+
+- Folders you did not switch on, and hidden folders.
+- Anything in iCloud outside your `Fedora Link` folder.
+- Your own rclone setup. CloudFerry has a private one (see Privacy).
 
 ## Install
 
-Fedora 45 from COPR (`<fas-user>` is the owner of the COPR project):
+### From COPR (coming soon)
+
+> Not published yet. `<fas-user>` will be replaced with the owner of the COPR project when it is.
 
 ```
 sudo dnf copr enable <fas-user>/cloudferry
@@ -16,67 +74,120 @@ sudo dnf install cloudferry cloudferry-app cloudferry-nautilus
 systemctl --user enable --now cloudferry.service
 ```
 
-From the release tarball (it carries `vendor/` and the built frontend, so no network is needed; needs Go 1.27, rclone):
+### From source (one command)
+
+Requirements: Fedora 4x with GNOME, `rclone` 1.69 or newer, and to build: `golang` and `nodejs` with `npm`. `nautilus-python` is optional (emblems and right-click menu).
 
 ```
-tar xf cloudferry-1.0.0.tar.gz && cd cloudferry-1.0.0
-GOFLAGS=-mod=vendor make build                         # bin/cloudferry
-(cd app && GOFLAGS=-mod=vendor CGO_ENABLED=0 go build -tags purego,production -trimpath -o ../bin/cloudferry-app .)
+git clone https://github.com/ArkanArsalan/CloudFerry.git
+cd CloudFerry
+scripts/install.sh            # or: make install
 ```
 
-From source (git checkout): see Build and Desktop app below. Details, upgrade and uninstall: [docs/INSTALL.md](docs/INSTALL.md).
+The script needs no sudo. If something is missing it prints the exact `sudo dnf install ...` line (or run it with `--deps` to let it run that line, after showing it). It builds CloudFerry, installs it into `~/.local/bin` and your app menu, and starts the background service. More options and manual steps: [docs/INSTALL.md](docs/INSTALL.md).
 
-## Quickstart (v0.1, Linux)
+## First start
 
-Try it on a throwaway folder first, never on files you cannot lose.
+1. Open **CloudFerry** from the app menu.
+2. **Welcome**, then choose the iCloud folder name (the default `Fedora Link` is fine).
+3. **Sign in** with your Apple ID and password. Apple sends a code to your devices: type it in the next step.
+4. **Choose folders**: switch on the home folders you want to sync. Nothing moves yet.
+5. Each folder is checked against iCloud. Read the summary and press **Start**. The first sync begins.
 
-Requirements: Fedora (or another systemd Linux), Go 1.27+, rclone 1.69 or newer with a working iCloud remote.
+Start with a small folder you can afford to experiment with.
+
+## Everyday use
+
+- **Status:** the main page and the tray icon say whether everything is up to date, syncing, paused or needs you.
+- **Sync now:** do not wait for the next automatic check (every 2 minutes).
+- **Pause / resume:** stops syncing; your changes are still noticed and sent later.
+- **Folders on/off:** switching a folder off stops syncing it. Both copies stay as they are.
+- **Conflicts:** the screen lists files that changed on both sides and which version won.
+- **Trash:** list what sync removed, restore a file, or empty the trash.
+- **Settings:** shows your sign-in age, the cloud folder, the delete guard and trash settings. The rest (check interval, `conflicts = "keep-both"`) lives in the settings file `~/.config/cloudferry/config.toml`; see `packaging/config.example.toml`.
+
+## Command line
+
+The app and the command line talk to the same background service.
+
+| Command | What it does |
+|---|---|
+| `cloudferry status` | State of every pair |
+| `cloudferry sync` | Sync now |
+| `cloudferry pause <pair>` / `resume <pair>` | Pause or resume |
+| `cloudferry folders home <pair>` | List home folders and which ones sync |
+| `cloudferry folders home on <pair> Documents` | Switch a folder on (`off` to stop) |
+| `cloudferry log` | What was synced, deleted, in conflict or failed |
+| `cloudferry trash list` / `restore` / `empty` | Work with the local trash |
+| `cloudferry login <pair>` | Sign in to iCloud again |
+| `cloudferry auth status` | Sign-in state and age |
+| `cloudferry service install` / `uninstall` | Background service (systemd user) |
+| `cloudferry integration install` / `uninstall` | Nautilus extension |
+
+`cloudferry help` lists everything; `cloudferry <command> --help` has the details.
+
+## Safety promises
+
+These are tested and are not switched off by any setting:
+
+1. A file is never silently lost. When a file changed on both sides, the older version is kept in the trash (or beside it, with `keep-both`).
+2. Everything a sync removes or overwrites on your computer goes to the trash first (30 days).
+3. A sync that would delete a lot asks you first (delete guard).
+4. A sign-in problem, a network error or an unreadable listing is never read as "the other side is empty", so it can never delete your files.
+5. CloudFerry never starts a first sync by itself. Every folder waits for your Start.
+6. At most one sync runs per folder at a time.
+7. Changes made while the app was off, offline or crashed are noticed and sent later.
+8. CloudFerry deletes nothing outside the folders you switched on and its own state and trash folders.
+
+## Limits and known issues
+
+- Fedora with GNOME only for now. iCloud only.
+- **Every synced file is downloaded in full.** Download-on-click is planned for v2.0. Mind your disk space.
+- **Advanced Data Protection** accounts are not supported (rclone's iCloud backend cannot read them).
+- Apple's sign-in expires about every 30 days. CloudFerry notices and asks you to sign in again.
+- Changes made on your iPhone arrive by polling, so allow a couple of minutes.
+- Apple has no public API for this. It can change or break without notice.
+- The tray icon needs the AppIndicator extension on GNOME.
+
+## Uninstall
 
 ```
-make build                       # produces ./bin/cloudferry
-mkdir -p ~/.config/cloudferry
-cat > ~/.config/cloudferry/config.toml <<'EOF'
-[[pair]]
-name        = "test"
-local       = "~/CloudFerryTest"
-provider    = "icloud"
-remote      = "icloud"           # your rclone remote
-remote_path = "CloudFerry-Test"  # a folder in iCloud Drive
-EOF
-./bin/cloudferry link test       # preview, then confirm
-./bin/cloudferry run             # in a terminal, or: ./bin/cloudferry service install
-./bin/cloudferry status
+scripts/uninstall.sh          # or: make uninstall
 ```
 
-Full walkthrough: [docs/TESTING-v0.1.md](docs/TESTING-v0.1.md). End-to-end tests: `make e2e`.
+It stops the service and removes the programs, menu entry and Nautilus extension. **Your synced files, settings and trash stay.** Add `--purge-settings` to also delete settings and the trash (it asks first; your synced folders are never deleted). If you installed the RPM, see [docs/INSTALL.md](docs/INSTALL.md#uninstall).
 
-## Documentation
+## Troubleshooting
 
-- Product requirements: [docs/PRD.md](docs/PRD.md)
-- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Install (RPM, source), upgrade, uninstall: [docs/INSTALL.md](docs/INSTALL.md); release checklist: [docs/RELEASE.md](docs/RELEASE.md)
+- **Sign-in fails with 503 or "Apple is busy":** Apple is rate-limiting you. Wait about 30 minutes and try once, not many times.
+- **"Sign in again":** the Apple session expired (about every 30 days). Open the app and sign in; your folders keep their settings. Or run `cloudferry login <pair>`.
+- **Nothing syncs, the app says the service is not running:** run `systemctl --user status cloudferry`, and `systemctl --user restart cloudferry`.
+- **Logs:** `journalctl --user -u cloudferry -n 50`. Raw errors and details are only here, never in notifications. Remove personal file names before you share a log.
+- **Sync stopped with "too many deletes":** the delete guard. Look at what is going to be deleted, then allow it in the app or run `cloudferry sync --confirm-deletes`.
+- **No emblems in Files:** install `nautilus-python`, run `cloudferry integration install`, then `nautilus -q`.
 
-## Build
+## Privacy
 
-Requires Go 1.27 or newer.
+- **No telemetry.** CloudFerry sends nothing about you or your files anywhere.
+- Your Apple ID password goes only to Apple's servers. CloudFerry does not store it; only the session that Apple returns is kept.
+- CloudFerry keeps its own rclone configuration, encrypted, in `~/.config/cloudferry/`. The key is in the GNOME keyring (login keyring, entry "CloudFerry"). It never reads or writes your own rclone config.
+- Settings: `~/.config/cloudferry/`. State and history: `~/.local/state/cloudferry/`. Trash: `~/.local/share/cloudferry/trash/`.
+- Your files go to iCloud and nowhere else. This tool uses rclone's `iclouddrive` backend.
+
+## Contributing, building and tests
+
+Pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the requirements in [docs/PRD.md](docs/PRD.md).
 
 ```
-make build   # produces ./bin/cloudferry
-make test
-make lint
+make build        # bin/cloudferry
+make app          # the desktop app (needs: make app-deps)
+make test         # unit tests (no cloud account needed)
+make selftest     # sandboxed end-to-end run: fake HOME, a local folder plays iCloud
+make lint         # gofmt and go vet
 ```
 
-## Desktop app (preview)
+Tests never use a real cloud account. Security issues: [SECURITY.md](SECURITY.md).
 
-A window and tray icon that show the live status of the running daemon. It is a separate Go module in `app/` (Wails v3, React); `make test` and `go build ./...` in the root never need it. Choice and reasons: [docs/spikes/desktop-app.md](docs/spikes/desktop-app.md).
+## License
 
-Requirements: Go 1.27, node 22 with npm, and the run-time libraries GTK 4 and WebKitGTK 6.0 (`sudo dnf install gtk4 webkitgtk6.0`; usually already there). The default build is cgo-free (`-tags purego`), so no `-devel` packages are needed. On GNOME the tray icon needs the AppIndicator extension.
-
-```
-make app-deps    # Wails CLI v3.1.0 (into ~/go/bin; put it on PATH) and npm ci
-make app         # builds app/build/bin/cloudferry-app
-cloudferry run   # in one terminal: the daemon (the app never starts it)
-./app/build/bin/cloudferry-app
-```
-
-`make app-dev` runs the frontend with hot reload. If the daemon is not running the app says so and connects by itself when it starts. Closing the window hides it to the tray; use the tray menu to quit.
+Apache-2.0, see [LICENSE](LICENSE). CloudFerry is not affiliated with, endorsed by or sponsored by Apple. iCloud is a trademark of Apple Inc. CloudFerry uses [rclone](https://rclone.org) (MIT license) to talk to iCloud.

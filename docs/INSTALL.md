@@ -31,20 +31,42 @@ sudo dnf install dist/rpmbuild/RPMS/x86_64/cloudferry-*.rpm dist/rpmbuild/RPMS/n
 
 `make rpm` builds from the last commit (`git archive HEAD`), not from uncommitted changes.
 
-## 3. From source (no package)
+## 3. From source (one command, no sudo)
+
+Needs `rclone` 1.69 or newer, and to build: `golang` (the version in `go.mod`), `nodejs` and `npm`. The app also needs `gtk4` and `webkitgtk6.0` at run time (usually already installed). `nautilus-python` is optional.
 
 ```
-make build                   # bin/cloudferry
-make app-deps && make app    # optional: app/build/bin/cloudferry-app
-sudo dnf install rclone
-./bin/cloudferry service install        # per-user systemd unit
+git clone https://github.com/ArkanArsalan/CloudFerry.git && cd CloudFerry
+scripts/install.sh            # same as: make install
+```
+
+What the script does, in order:
+
+1. Refuses to run as root. Checks for Fedora, `go`, `node`, `npm` and `rclone` (and the rclone version). If something is missing it prints the exact `sudo dnf install ...` line and stops. With `--deps` it shows that line and runs it with sudo.
+2. Builds `bin/cloudferry` and the app (`make build app`, which installs the Wails build tool with `make app-deps` if `wails3` is not found; this needs network the first time).
+3. Installs `cloudferry` and `cloudferry-app` into `~/.local/bin`, the menu entry `cloudferry-app.desktop` (with the full path to the app) into `~/.local/share/applications` and the icon into `~/.local/share/icons/hicolor/scalable/apps`.
+4. Runs `cloudferry service install`: a per-user systemd unit that runs the binary in `~/.local/bin`, starts it now and at every login.
+5. Nautilus: asks whether to run `cloudferry integration install` (only if `nautilus-python` is present and you are at a terminal), or does it with `--nautilus`, or skips it with `--no-nautilus`. Then run `nautilus -q` once.
+
+Running it again is safe: it rebuilds and replaces the files. Other options: `--no-service`, `--skip-build` (use the binaries already built), `--dry-run` (show everything, change nothing), `make install ARGS="--nautilus"`.
+
+Make sure `~/.local/bin` is on your `PATH` to use `cloudferry` in a terminal (Fedora's default `~/.bashrc` does this at the next login). The menu entry works either way.
+
+Manual steps instead of the script:
+
+```
+make build
+make app-deps && make app
+./bin/cloudferry service install        # per-user systemd unit (uses the path of this binary)
 ./bin/cloudferry integration install    # per-user Nautilus extension (needs nautilus-python)
 ```
 
 ## After installing
 
+RPM install only: start the sync daemon (it then also starts at every login). The install script does this for you.
+
 ```
-systemctl --user enable --now cloudferry.service   # start the sync daemon (and at every login)
+systemctl --user enable --now cloudferry.service
 ```
 
 Then open **CloudFerry** from the app grid and connect iCloud. The setup syncs your home folder in home mode: nothing moves until you switch a folder on, and only the folders you choose are synced with the iCloud folder `Fedora Link` (you can change that name). No `rclone config` is needed: CloudFerry keeps its own encrypted rclone config.
@@ -63,6 +85,10 @@ The package ships the unit and the extension system-wide. Do not also run `cloud
 
 ## Upgrade
 
+From source: `git pull && scripts/install.sh --no-nautilus` (it replaces the programs and restarts nothing by itself; then `systemctl --user restart cloudferry.service`).
+
+RPM:
+
 ```
 sudo dnf upgrade cloudferry     # or: dnf install the new local RPMs
 systemctl --user restart cloudferry.service
@@ -72,6 +98,17 @@ nautilus -q
 The package does not restart a running daemon for you (it is a per-user service). Pending changes are in the journal and survive the restart.
 
 ## Uninstall
+
+Installed with `scripts/install.sh`:
+
+```
+scripts/uninstall.sh                    # same as: make uninstall
+scripts/uninstall.sh --purge-settings   # also settings, state and TRASH (asks you to type "delete")
+```
+
+This removes the service, the two programs, the menu entry, the icon and the Nautilus extension. It never removes your synced folders, and without `--purge-settings` it keeps settings, state and trash (see the table below). Use `--dry-run` to see what it would do.
+
+Installed from the RPM:
 
 ```
 systemctl --user disable --now cloudferry.service

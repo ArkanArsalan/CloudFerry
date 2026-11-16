@@ -9,7 +9,14 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm
+.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm install uninstall
+
+# Per-user install from source, no sudo (scripts/install.sh). Options: make install ARGS="--nautilus".
+install:
+	scripts/install.sh $(ARGS)
+
+uninstall:
+	scripts/uninstall.sh $(ARGS)
 
 # Sandboxed end-to-end self-test (fake HOME, local directory as the cloud; docs/TESTING-v1.0.md).
 selftest: build
