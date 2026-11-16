@@ -167,7 +167,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
 	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
 	if err == nil {
-		trashLosers(req, &res)
+		r.trashLosers(req, &res)
 	}
 	return res, err
 }

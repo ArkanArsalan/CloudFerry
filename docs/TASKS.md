@@ -151,8 +151,8 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.8 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
 | T-1.0.9 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
 | T-1.0.10 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | done |
-| T-1.0.12 | **Newest version wins (D-051):** first sync and normal sync; older version to the trash (cloud loser downloaded first); tie keeps both; `conflicts` setting; preview/app wording | 7, 9, 10 | in-progress |
-| T-1.0.13 | **Public readiness:** complete compact README, easy install (one command from source), CONTRIBUTING, SECURITY, issue templates, CI | 32 | in-progress |
+| T-1.0.12 | **Newest version wins (D-051):** first sync and normal sync; older version to the trash (cloud loser downloaded first); tie keeps both; `conflicts` setting; preview/app wording | 7, 9, 10 | done |
+| T-1.0.13 | **Public readiness:** complete compact README, easy install (one command from source), CONTRIBUTING, SECURITY, issue templates, CI | 32 | done |
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
@@ -174,3 +174,4 @@ Old notes (v0.1–v0.6) are in `docs/reports/carry-over-archive.md`. Still open,
 | T-1.0.6/5 QA | later (minor) | Home mode: a cloud folder `documents` next to a local `Documents` is created as a second folder `~/documents` (the name check is case-sensitive). The "Files directly in your home folder" row is pre-selected in setup (Planner: kept, it goes through the preview like every folder). |
 | T-1.0.1 fix 3 | later (minor) | Failure/stop notes of a folder switch-on are kept in memory only (gone after a daemon restart; the folder is then just off). Between two queued switch-ons one normal sync may run. Apply needs the preview from the same daemon run (Planner decision: accepted, a restart asks for a new preview). |
 | T-1.0.10 | later (minor) | Onboarding always starts a full check (a huge folder that exists on both sides gets the Quick choice only when switched on from the Status tab). The app computes "N ahead" itself; switch it to CheckInfo.queue_pos. A quick check holds both file listings in memory (fine for normal folders). Login is allowed while a check only waits as "checked". |
+| T-1.0.12 QA | later (minor) | The home-watch event forwarder sends to its output without a stop case (could block if the consumer stopped reading; no hang reproduced). Winner detection reads rclone's "The winner is" log line (rclone pinned; a change falls back to keep-both). |

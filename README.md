@@ -48,7 +48,7 @@ When you switch a folder on, CloudFerry checks it against iCloud in the backgrou
 
 ### When the same file changed on both sides
 
-The **newest version wins**: the file with the newer modification time replaces the other one. The older version is never lost: it goes to CloudFerry's trash on your computer, where you can restore it. If the two times are equal, CloudFerry cannot tell which is newer and keeps both side by side. If you prefer the old behaviour for everything, set `conflicts = "keep-both"` in the settings file (`~/.config/cloudferry/config.toml`).
+The **newest version wins**: the file with the newer modification time replaces the other one. The older version is never lost: whichever side it was on, it goes to CloudFerry's trash on your computer, and you can get it back from the **Trash** tab or with `cloudferry trash restore`. If the two times are equal (within about 1 second), CloudFerry cannot tell which is newer and keeps both side by side. If you prefer the old behaviour for everything, set `conflicts = "keep-both"` in the settings file (`~/.config/cloudferry/config.toml`).
 
 ### Deletes, the trash and the delete guard
 
@@ -102,7 +102,7 @@ Start with a small folder you can afford to experiment with.
 - **Sync now:** do not wait for the next automatic check (every 2 minutes).
 - **Pause / resume:** stops syncing; your changes are still noticed and sent later.
 - **Folders on/off:** switching a folder off stops syncing it. Both copies stay as they are.
-- **Conflicts:** the screen lists files that changed on both sides and which version won.
+- **Conflicts:** lists only the ties, files kept twice because the times were equal. A file where the newest version replaced the older one shows in Activity and in the history (`cloudferry log`); the older version is in the Trash tab.
 - **Trash:** list what sync removed, restore a file, or empty the trash.
 - **Settings:** shows your sign-in age, the cloud folder, the delete guard and trash settings. The rest (check interval, `conflicts = "keep-both"`) lives in the settings file `~/.config/cloudferry/config.toml`; see `packaging/config.example.toml`.
 

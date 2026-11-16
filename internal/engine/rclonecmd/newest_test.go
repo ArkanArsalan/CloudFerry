@@ -70,9 +70,12 @@ func TestNewestCloudWinsLocalLoserToTrash(t *testing.T) {
 	if len(items) != 1 || items[0].Path != "dir/doc.txt" || e.read(res.TrashDir, "dir/doc.txt") != "local edit" {
 		t.Fatalf("trash = %+v", items)
 	}
-	// The next sync removes the renamed cloud copy; nothing else changes.
+	// The cloud copy was removed in the same run, so the next sync has nothing to do.
 	res2 := e.sync(false)
 	e.want(res2, engine.OK)
+	if res2.Deleted != 0 || res2.Copied != 0 {
+		t.Fatalf("next sync not clean: deleted %d copied %d", res2.Deleted, res2.Copied)
+	}
 	if e.exists(e.remote, "dir/doc.conflict1.txt") || e.read(e.remote, "dir/doc.txt") != "cloud edit!" || e.read(e.local, "dir/doc.txt") != "cloud edit!" {
 		t.Fatalf("after the second sync: local %v cloud %v", files(t, e.local), files(t, e.remote))
 	}
@@ -166,9 +169,9 @@ func TestNewestCrashBeforeTrashKeepsAllVersions(t *testing.T) {
 	}
 	nr := e.req(false)
 	nr.KeepBoth = false
-	trashLosers(nr, &res)
-	if e.read(res.TrashDir, "dir/doc.txt") != "cloud edit!" || e.read(e.remote, cp) != "cloud edit!" || e.exists(e.local, cp) {
-		t.Fatal("the loser must be in the trash while the cloud copy still exists")
+	e.runner.trashLosers(nr, &res)
+	if e.read(res.TrashDir, "dir/doc.txt") != "cloud edit!" || e.exists(e.remote, cp) || e.exists(e.local, cp) {
+		t.Fatal("the loser must be in the trash; the cloud copy is removed only after that")
 	}
 }
 
@@ -261,5 +264,40 @@ func TestFirstLinkTieStaleAndKeepBoth(t *testing.T) {
 	kp, err := e.runner.PreviewLink(context.Background(), req)
 	if err != nil || len(kp.Replaced) != 0 || !reflect.DeepEqual(kp.Differ, []string{"doc.txt"}) {
 		t.Fatalf("keep-both preview: %v %+v", err, kp)
+	}
+}
+
+// Home mode root unit (TopLevelOnly): the trash lies inside the local folder
+// (~/.local/...), which the filters exclude. The loser is trashed there, the
+// cloud copy is removed in the same run and the next sync is clean.
+func TestNewestHomeModeRootUnit(t *testing.T) {
+	e := newReal(t)
+	e.trash = filepath.Join(e.local, ".local", "state", "trash")
+	if err := os.WriteFile(e.filters, []byte("- /.local/**\n- /*/**\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.write(e.local, "note.txt", "base")
+	e.link()
+	e.write(e.local, "note.txt", "local edit")
+	e.write(e.remote, "note.txt", "cloud edit!")
+	e.touch(e.local, "note.txt", tOld)
+	e.touch(e.remote, "note.txt", tNew)
+	req := e.req(false)
+	req.TopLevelOnly = true
+	res, err := e.runner.Sync(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(res, engine.OK)
+	if e.read(res.TrashDir, "note.txt") != "local edit" || e.exists(e.local, "note.conflict1.txt") || e.exists(e.remote, "note.conflict1.txt") {
+		t.Fatalf("local %v cloud %v", files(t, e.local), files(t, e.remote))
+	}
+	res2, err := e.runner.Sync(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(res2, engine.OK)
+	if res2.Deleted != 0 || e.read(e.local, "note.txt") != "cloud edit!" {
+		t.Fatalf("next sync not clean: %d", res2.Deleted)
 	}
 }
