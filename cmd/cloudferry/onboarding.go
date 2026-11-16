@@ -341,7 +341,7 @@ func (b *daemonBackend) linkTarget(name string) (*pairDaemon, engine.LinkRequest
 		return nil, engine.LinkRequest{}, conflictErr("pair %q is refused: %s", name, strings.Join(problems, "; "))
 	}
 	pp := b.onb.a.paths(name)
-	return d, engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}, nil
+	return d, engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(d.pair)}, nil
 }
 
 func (d *pairDaemon) isLinked() bool {
@@ -386,12 +386,19 @@ func apiPreview(p config.Pair, local string, pv engine.Preview) api.LinkPreview 
 		Uploads: capList(pv.OnlyLocal), UploadCount: len(pv.OnlyLocal),
 		Downloads: capList(pv.OnlyRemote), DownloadCount: len(pv.OnlyRemote),
 		Renames: []api.LinkRename{}, RenameCount: len(pv.Differ),
+		Replaced: []api.LinkReplace{}, ReplacedCount: len(pv.Replaced),
 		Identical: pv.Same, CreatedRemote: pv.CreatedRemote, SizeOnly: pv.SizeOnly, Token: pv.Token}
 	for i, path := range pv.Differ {
 		if i == api.LinkListMax {
 			break
 		}
 		out.Renames = append(out.Renames, api.LinkRename{Path: path, LocalBecomes: pv.LocalRenames[path]})
+	}
+	for i, rp := range pv.Replaced {
+		if i == api.LinkListMax {
+			break
+		}
+		out.Replaced = append(out.Replaced, api.LinkReplace{Path: rp.Path, Newer: rp.Newer})
 	}
 	return out
 }
@@ -451,6 +458,7 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (api.
 		}
 		return api.Pair{}, errors.New(msg + ". No file was deleted")
 	}
+	b.noteReplaced(name, "", res)
 	return b.pair(d), nil
 }
 

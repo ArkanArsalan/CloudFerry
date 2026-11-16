@@ -48,6 +48,9 @@ export default function Settings(props: { store: Store }) {
           <>
             <Row label="Notifications">{config.daemon.notifications ? "On" : "Off"}</Row>
             <Row label="Delete guard">Ask before deleting more than {cp?.max_delete_percent ?? 25}% of a folder</Row>
+            <Row label="When a file changed in both places">
+              {cp?.conflicts === "keep-both" ? "Keep both versions (side by side)" : "Keep the newer version (the older one goes to the trash)"}
+            </Row>
             <Row label="Trash">{days ? `Kept for ${days} days` : "Kept until you remove it"}</Row>
             <p className="muted">These come from the settings file. To change one, open the file under Advanced and restart CloudFerry.</p>
           </>

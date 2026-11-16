@@ -165,7 +165,7 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 	if err != nil {
 		return engine.Preview{}, err
 	}
-	cmp.fill(&p, req.Local)
+	cmp.fill(&p, req.Local, req.KeepBoth)
 	return p, nil
 }
 
@@ -185,7 +185,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		return engine.Result{}, err
 	}
 	var now engine.Preview
-	cmp.fill(&now, req.Local)
+	cmp.fill(&now, req.Local, req.KeepBoth)
 	if now.Token != p.Token {
 		return engine.Result{}, engine.ErrPreviewStale
 	}
@@ -206,6 +206,11 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 			err = fmt.Errorf("%w; local files already renamed: %s", err, strings.Join(done, ", "))
 		}
 		return res, err
+	}
+	// D-051: the older version of each file changed on both sides goes to the
+	// trash first. Nothing is overwritten before its old content is saved.
+	if err := r.saveReplaced(ctx, req, now.Replaced); err != nil {
+		return engine.Result{}, err
 	}
 	for _, from := range sortedKeys(now.LocalRenames) {
 		to := now.LocalRenames[from]
@@ -243,6 +248,11 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		return fail(res, err)
 	}
 	res.LocalRenamed = done
+	if res.Outcome == engine.OK {
+		for _, rp := range now.Replaced {
+			res.Transfers = append(res.Transfers, engine.Transfer{Op: engine.OpReplaced, Path: rp.Path, Winner: rp.Newer})
+		}
+	}
 	if res.Outcome != engine.OK && len(done) > 0 {
 		res.Message += " (local files already renamed: " + strings.Join(done, ", ") + ")"
 	}
@@ -303,6 +313,7 @@ type compareResult struct {
 	onlyLocal, onlyRemote, differ []string
 	same                          int
 	sizeOnly                      bool
+	times                         map[string]fileTimes // differing files only; nil with keep-both
 }
 
 // quickModWindow is how far apart two modification times may be and still
@@ -361,11 +372,96 @@ func (t *tally) stats(totalChecks int) {
 }
 
 // compare runs rclone check, retrying once with --download when the sides
-// share no hash type. With req.Quick it only compares size and time.
+// share no hash type. With req.Quick it only compares size and time. Unless
+// the pair keeps both versions, it also reads the modification times of the
+// differing files (D-051).
 func (r *Runner) compare(ctx context.Context, req engine.LinkRequest) (compareResult, error) {
 	if req.Quick {
 		return r.quickCompare(ctx, req)
 	}
+	c, err := r.checkCompare(ctx, req)
+	if err != nil || req.KeepBoth || len(c.differ) == 0 {
+		return c, err
+	}
+	c.times, err = r.modTimes(ctx, req, c.differ)
+	return c, err
+}
+
+// modTimes lists the modification time of each file on both sides (lsjson
+// --files-from-raw: only these files are looked at). A file that is not listed
+// or has no readable time gets the zero time, which decides as a tie.
+func (r *Runner) modTimes(ctx context.Context, req engine.LinkRequest, files []string) (map[string]fileTimes, error) {
+	tmp, err := os.CreateTemp("", "cloudferry-files-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	for _, f := range files {
+		if !strings.ContainsAny(f, "\n\r") { // such a name cannot be listed: it stays a tie
+			fmt.Fprintln(tmp, f)
+		}
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	list := func(dir string) (map[string]time.Time, error) {
+		out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--files-only", "--no-mimetype", "--files-from-raw", tmp.Name(), dir)
+		if err != nil {
+			return nil, err
+		}
+		if exit != 0 {
+			return nil, fmt.Errorf("rclonecmd: reading the times in %s failed (exit %d): %s", dir, exit, strings.TrimSpace(plainLog(errOut)))
+		}
+		var items []struct {
+			Path    string
+			ModTime time.Time
+		}
+		if err := json.Unmarshal([]byte(out), &items); err != nil {
+			return nil, fmt.Errorf("rclonecmd: reading the times of %s: %w", dir, err)
+		}
+		m := make(map[string]time.Time, len(items))
+		for _, it := range items {
+			m[it.Path] = it.ModTime
+		}
+		return m, nil
+	}
+	l, err := list(req.Local)
+	if err != nil {
+		return nil, err
+	}
+	rm, err := list(req.Dest)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]fileTimes, len(files))
+	for _, f := range files {
+		out[f] = fileTimes{l[f], rm[f]}
+	}
+	return out, nil
+}
+
+// fileTimes are the modification times of one file on this computer and in the
+// cloud; the zero time means "could not be read".
+type fileTimes struct{ local, remote time.Time }
+
+// newer says which side has the newer version: engine.SideLocal, engine.SideCloud,
+// or "" when the times are unreadable or within quickModWindow of each other
+// (a tie: both versions are kept, D-051 c).
+func (f fileTimes) newer() string {
+	if f.local.IsZero() || f.remote.IsZero() {
+		return ""
+	}
+	switch d := f.local.Sub(f.remote); {
+	case d > quickModWindow:
+		return engine.SideLocal
+	case d < -quickModWindow:
+		return engine.SideCloud
+	}
+	return ""
+}
+
+// checkCompare is the content comparison with rclone check.
+func (r *Runner) checkCompare(ctx context.Context, req engine.LinkRequest) (compareResult, error) {
 	run := func(download bool) (compareResult, bool, error) {
 		t := &tally{total: -1, fn: req.OnCheck}
 		args := []string{"check", req.Local, req.Dest, "--combined", "-", "--filter-from", req.FiltersFile,
@@ -465,6 +561,7 @@ func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (comp
 		size int64
 		mod  time.Time
 	}
+	var times map[string]fileTimes
 	list := func(dir string) (map[string]entry, error) {
 		out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--files-only", "--no-mimetype", "--filter-from", req.FiltersFile, dir)
 		if err != nil {
@@ -523,6 +620,10 @@ func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (comp
 			c.onlyRemote = append(c.onlyRemote, n)
 		case l.size != rm.size || l.mod.Sub(rm.mod).Abs() > quickModWindow:
 			c.differ = append(c.differ, n)
+			if times == nil {
+				times = map[string]fileTimes{}
+			}
+			times[n] = fileTimes{l.mod, rm.mod}
 		default:
 			c.same++
 		}
@@ -530,6 +631,7 @@ func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (comp
 			t.set(i+1, n)
 		}
 	}
+	c.times = times
 	return c, nil
 }
 
@@ -589,17 +691,27 @@ func parseCombined(out string) (compareResult, error) {
 	return c, nil
 }
 
-// fill copies the lists into p, plans the renames and computes the token.
-func (c compareResult) fill(p *engine.Preview, local string) {
-	p.OnlyLocal, p.OnlyRemote, p.Differ, p.Same, p.SizeOnly = c.onlyLocal, c.onlyRemote, c.differ, c.same, c.sizeOnly
+// fill copies the lists into p, decides every differing file (D-051: the
+// newer side wins unless keepBoth or the times tie), plans the renames of the
+// ones kept twice and computes the token.
+func (c compareResult) fill(p *engine.Preview, local string, keepBoth bool) {
+	p.OnlyLocal, p.OnlyRemote, p.Same, p.SizeOnly = c.onlyLocal, c.onlyRemote, c.same, c.sizeOnly
+	p.Differ, p.Replaced = nil, nil
+	for _, n := range c.differ {
+		if side := c.times[n].newer(); !keepBoth && side != "" {
+			p.Replaced = append(p.Replaced, engine.Replace{Path: n, Newer: side})
+		} else {
+			p.Differ = append(p.Differ, n)
+		}
+	}
 	taken := map[string]bool{}
 	for _, l := range [][]string{c.onlyLocal, c.onlyRemote, c.differ} {
 		for _, n := range l {
 			taken[n] = true
 		}
 	}
-	p.LocalRenames = planRenames(c.differ, taken, local)
-	p.Token = token(p)
+	p.LocalRenames = planRenames(p.Differ, taken, local)
+	p.Token = token(p, c.times)
 }
 
 // planRenames gives every differing path a free name (D-030):
@@ -649,8 +761,9 @@ func sortedKeys(m map[string]string) []string {
 	return k
 }
 
-// token hashes the sorted lists and the renames; entries are NUL separated.
-func token(p *engine.Preview) string {
+// token hashes the sorted lists, the renames and the decisions with the times
+// they rest on (a changed time makes the preview stale); entries are NUL separated.
+func token(p *engine.Preview, times map[string]fileTimes) string {
 	h := sha256.New()
 	for i, l := range [][]string{p.OnlyLocal, p.OnlyRemote, p.Differ} {
 		fmt.Fprintf(h, "list%d\x00", i)
@@ -661,5 +774,62 @@ func token(p *engine.Preview) string {
 	for _, k := range sortedKeys(p.LocalRenames) {
 		fmt.Fprintf(h, "rename\x00%s\x00%s\x00", k, p.LocalRenames[k])
 	}
+	for _, rp := range p.Replaced {
+		t := times[rp.Path]
+		fmt.Fprintf(h, "replace\x00%s\x00%s\x00%d\x00%d\x00", rp.Path, rp.Newer, t.local.UnixNano(), t.remote.UnixNano())
+	}
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// saveReplaced prepares the files that changed on both sides (D-051) before
+// the resync, which lets the cloud win every remaining difference:
+//   - cloud newer: nothing to do here. The resync downloads the cloud version and
+//     --backup-dir1 moves the overwritten local file into the trash (pinned by a
+//     real-rclone test); a failed resync leaves the local file in place.
+//   - local newer: the cloud (older) version is downloaded into a new trash run
+//     and checked, and only then the local file is uploaded over it. The resync
+//     then finds the two sides equal.
+//
+// Nothing is deleted. On any error it stops: what was already done is safe
+// (every overwritten version is in the trash), and previewing again is fine.
+func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files []engine.Replace) error {
+	if len(files) == 0 {
+		return nil
+	}
+	dir, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dir) // only if empty
+	for _, f := range files {
+		if !filepath.IsLocal(filepath.FromSlash(f.Path)) {
+			return fmt.Errorf("rclonecmd: refusing the path %q", f.Path)
+		}
+		local := filepath.Join(req.Local, filepath.FromSlash(f.Path))
+		switch f.Newer {
+		case engine.SideCloud: // the resync downloads it; the local file goes to the trash via --backup-dir1
+		case engine.SideLocal: // the cloud file is the older one
+			saved := filepath.Join(dir, filepath.FromSlash(f.Path))
+			cloud := strings.TrimRight(req.Dest, "/") + "/" + f.Path
+			if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
+				return err
+			}
+			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", cloud, saved); err != nil {
+				return err
+			} else if exit != 0 {
+				return fmt.Errorf("rclonecmd: saving the cloud version of %s in the trash failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut)))
+			}
+			if fi, err := os.Lstat(saved); err != nil || !fi.Mode().IsRegular() {
+				return fmt.Errorf("rclonecmd: the cloud version of %s was not saved in the trash; nothing was overwritten", f.Path)
+			}
+			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", local, cloud); err != nil {
+				return err
+			} else if exit != 0 {
+				return fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut)))
+			}
+		default:
+			return fmt.Errorf("rclonecmd: no newer side for %s", f.Path)
+		}
+	}
+	return nil
 }

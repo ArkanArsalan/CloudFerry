@@ -48,6 +48,7 @@ func TestDefaults(t *testing.T) {
 		Name: "icloud", Local: "/home/u/CloudFerry", Provider: "icloud", Remote: "icloud",
 		RemotePath: "Fedora Link", Debounce: 5 * time.Second, MaxWait: 60 * time.Second,
 		PollInterval: 2 * time.Minute, MaxDeletePercent: 25, TrashRetention: 30 * 24 * time.Hour,
+		Conflicts: ConflictsNewest,
 	}
 	if len(cfg.Pairs) != 1 || !reflect.DeepEqual(cfg.Pairs[0], want) {
 		t.Errorf("got %+v\nwant %+v", cfg.Pairs, want)
@@ -465,5 +466,20 @@ func TestIgnoreEverything(t *testing.T) {
 	}
 	if _, err := Parse([]byte(pairWith(`ignore = ["*.bak", "a*"]`)), testEnv()); err != nil {
 		t.Error(err)
+	}
+}
+
+// conflicts = "newest" (default) or "keep-both" (D-051); anything else is refused.
+func TestConflictsSetting(t *testing.T) {
+	for extra, want := range map[string]string{"": ConflictsNewest, `conflicts = "newest"`: ConflictsNewest, `conflicts = "keep-both"`: ConflictsKeepBoth} {
+		cfg, err := Parse([]byte(pairWith(extra)), testEnv())
+		if err != nil || cfg.Pairs[0].Conflicts != want {
+			t.Errorf("%q: got %v, %v, want %s", extra, cfg, err, want)
+		}
+	}
+	for _, bad := range []string{`conflicts = "older"`, `conflicts = ""`, `conflicts = 1`} {
+		if _, err := Parse([]byte(pairWith(bad)), testEnv()); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }

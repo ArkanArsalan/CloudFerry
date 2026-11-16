@@ -552,8 +552,12 @@ func dest(p config.Pair) string { return p.Remote + ":" + p.RemotePath }
 
 func (a *app) request(p config.Pair, local string, pp pairPaths) engine.Request {
 	return engine.Request{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash,
-		FiltersFile: pp.Filters, MaxDeletePercent: p.MaxDeletePercent}
+		FiltersFile: pp.Filters, MaxDeletePercent: p.MaxDeletePercent, KeepBoth: keepBoth(p)}
 }
+
+// keepBoth reports whether the pair keeps both versions of a file changed on
+// both sides (config conflicts = "keep-both", D-051) instead of the newer one.
+func keepBoth(p config.Pair) bool { return p.Conflicts == config.ConflictsKeepBoth }
 
 // describeOutcome explains a bisync outcome in plain English.
 func describeOutcome(o engine.Outcome, pair string, maxDelete int) string {

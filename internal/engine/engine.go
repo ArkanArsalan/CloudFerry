@@ -81,7 +81,11 @@ type Request struct {
 	// The runner then allows mount points and the trash inside Local (they are
 	// hidden and excluded), which it refuses for any other unit.
 	TopLevelOnly bool
-	OnProgress   func(Progress)
+	// KeepBoth (config conflicts = "keep-both") keeps both versions of a file
+	// changed on both sides, side by side. Left false, the newer version wins
+	// and the older one is moved to the trash (D-051; invariant I8).
+	KeepBoth   bool
+	OnProgress func(Progress)
 }
 
 // MaxErrorPaths caps Result.ErrorPaths.
@@ -163,6 +167,16 @@ const (
 	OpDeleteLocal  = "delete-local"
 	OpDeleteRemote = "delete-remote"
 	OpConflict     = "conflict"
+	// OpReplaced: a file changed on both sides and the newer version replaced
+	// the older one (D-051). Path is the file; Winner says which side was newer;
+	// the older version is in the trash.
+	OpReplaced = "replaced"
+)
+
+// Sides, for Transfer.Winner and Replace.Newer.
+const (
+	SideLocal = "local" // this computer
+	SideCloud = "cloud"
 )
 
 // Transfer is one file change of a run. Path is relative to the sync folder,
@@ -172,6 +186,10 @@ type Transfer struct {
 	Op   string
 	Path string
 	Copy string
+	// Winner is SideLocal or SideCloud: the side whose version won a conflict
+	// (OpReplaced; also set on an OpConflict whose winner rclone knew but whose
+	// loser could not be moved to the trash). "" for a tie.
+	Winner string
 }
 
 // Progress is a best-effort snapshot of a running sync.
@@ -186,6 +204,7 @@ type Progress struct {
 type LinkRequest struct {
 	Local, Dest, WorkDir, TrashRoot, FiltersFile string
 	TopLevelOnly                                 bool // see Request.TopLevelOnly
+	KeepBoth                                     bool // see Request.KeepBoth; the preview and the apply must use the same setting
 	// OnProgress, if set, gets rclone's progress during ApplyLink (the stats
 	// of the resync); the preview and the comparison do not report any.
 	OnProgress func(Progress)
@@ -209,12 +228,19 @@ type CheckProgress struct {
 type Preview struct {
 	OnlyLocal     []string          // will be uploaded
 	OnlyRemote    []string          // will be downloaded
-	Differ        []string          // on both sides with different content: local copy renamed, both kept
+	Differ        []string          // on both sides with different content and no usable newer side (equal or unreadable times, or keep-both): local copy renamed, both kept
+	Replaced      []Replace         // on both sides with different content: the newer version wins, the older goes to the trash (D-051)
 	Same          int               // identical on both sides
 	LocalRenames  map[string]string // original local path -> new free name (D-030)
 	SizeOnly      bool              // no common hash even with --download
 	CreatedRemote bool              // the cloud folder did not exist and was created
 	Token         string            // fingerprint of the lists and renames
+}
+
+// Replace is one file of Preview.Replaced. Newer is SideLocal or SideCloud.
+type Replace struct {
+	Path  string
+	Newer string
 }
 
 // Outcome is the classified result of one run.

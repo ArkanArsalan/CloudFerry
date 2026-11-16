@@ -129,12 +129,13 @@ export default function HomeFolders(props: {
             {onFor?.name === f.name && (
               <div className="confirm" role="alertdialog">
                 <p>Switching <strong>{f.name}</strong> on would:</p>
-                {onFor.preview.upload_count + onFor.preview.download_count + onFor.preview.rename_count === 0
+                {onFor.preview.upload_count + onFor.preview.download_count + (onFor.preview.replaced_count ?? 0) + onFor.preview.rename_count === 0
                   ? <p className="muted">Change nothing: both sides are already the same ({onFor.preview.identical} identical files).</p>
                   : (
                     <ul>
                       <li><strong>{onFor.preview.upload_count}</strong> files to upload</li>
                       <li><strong>{onFor.preview.download_count}</strong> files to download</li>
+                      {(onFor.preview.replaced_count ?? 0) > 0 && <li><strong>{onFor.preview.replaced_count}</strong> files that differ: the newer version wins, the older goes to the trash</li>}
                       <li><strong>{onFor.preview.rename_count}</strong> files that differ and will be kept as both versions</li>
                     </ul>
                   )}

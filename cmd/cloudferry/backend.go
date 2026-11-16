@@ -246,6 +246,9 @@ func (b *daemonBackend) Conflicts(pair string) ([]api.Conflict, error) {
 					seen[e.Path] = true
 					continue
 				}
+				if strings.HasPrefix(e.Op, opReplacedPrefix) { // a newer version replaced an older one; there is no copy
+					continue
+				}
 				if e.Message == "" || seen[e.Message] || !filepath.IsLocal(filepath.FromSlash(e.Message)) {
 					continue
 				}
@@ -427,6 +430,12 @@ func (s *eventSink) handler(name string, pair func() api.Pair) func(kind string,
 			if kind == "conflict" {
 				s.hub.Publish(name, "conflict", api.ConflictData{Path: v.Path, Copy: v.Copy})
 				s.store(history.Entry{Time: now, Pair: name, Kind: history.KindConflict, Path: v.Path, Message: v.Copy})
+				return
+			}
+			if v.Op == engine.OpReplaced {
+				op := replacedOp(v.Winner)
+				s.hub.Publish(name, "transfer", api.TransferData{Op: op, Path: v.Path})
+				s.store(replacedEntry(now, name, v.Path, v.Winner))
 				return
 			}
 			s.hub.Publish(name, "transfer", api.TransferData{Op: v.Op, Path: v.Path})

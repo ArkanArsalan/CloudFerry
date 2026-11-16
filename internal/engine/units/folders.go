@@ -205,12 +205,12 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 func unitReq(pr engine.LinkRequest, folder string) engine.LinkRequest {
 	if folder == "" {
 		return engine.LinkRequest{Local: pr.Local, Dest: pr.Dest, TrashRoot: pr.TrashRoot,
-			WorkDir: unitWorkDir(pr.WorkDir, RootID), FiltersFile: unitFiltersPath(pr.FiltersFile, RootID)}
+			WorkDir: unitWorkDir(pr.WorkDir, RootID), FiltersFile: unitFiltersPath(pr.FiltersFile, RootID), KeepBoth: pr.KeepBoth}
 	}
 	id := FolderID(folder)
 	return engine.LinkRequest{Local: filepath.Join(pr.Local, folder), Dest: joinDest(pr.Dest, folder),
 		TrashRoot: filepath.Join(pr.TrashRoot, ".units-"+id),
-		WorkDir:   unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id)}
+		WorkDir:   unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id), KeepBoth: pr.KeepBoth}
 }
 
 func stamp() string { return time.Now().UTC().Format("20060102T150405.000000000Z") }
@@ -283,10 +283,19 @@ func differences(pv engine.Preview) string {
 	if n := len(pv.OnlyRemote); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d only in the cloud (%s)", n, listSome(pv.OnlyRemote)))
 	}
-	if n := len(pv.Differ); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d with different content (%s)", n, listSome(pv.Differ)))
+	if all := append(append([]string{}, pv.Differ...), replacedPaths(pv)...); len(all) > 0 {
+		parts = append(parts, fmt.Sprintf("%d with different content (%s)", len(all), listSome(all)))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// replacedPaths are the files of a preview that the newer version would replace (D-051).
+func replacedPaths(pv engine.Preview) []string {
+	out := make([]string, 0, len(pv.Replaced))
+	for _, r := range pv.Replaced {
+		out = append(out, r.Path)
+	}
+	return out
 }
 
 // LinkError is a failed first link (an error or an outcome other than OK). It

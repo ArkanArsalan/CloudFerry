@@ -28,6 +28,9 @@ debounce = "5s"            # default 5s; 1s to 10m
 max_wait = "60s"           # default 60s; at least debounce
 poll_interval = "2m"       # default 2m; at least 30s
 max_delete_percent = 25    # default 25; 1 to 99; larger deletes are blocked
+conflicts = "newest"       # default "newest": when a file changed in both places, the newer version wins and the older
+                           # one goes to the CloudFerry trash on this computer; "keep-both" keeps both side by side
+                           # (name.conflict1.ext). Equal times always keep both.
 trash_retention = "30d"    # default 30d; "forever" keeps the local trash; otherwise at least 24h ("d" = days, "m" = minutes)
 ignore = ["*.bak"]         # extra patterns added to the built-in ignore list; one file-name pattern per entry,
                            # no "/", "{", "}" or "**"

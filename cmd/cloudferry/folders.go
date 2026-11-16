@@ -37,7 +37,7 @@ func (b *daemonBackend) foldersTarget(name string) (*pairDaemon, engine.LinkRequ
 	}
 	a := b.onb.a
 	pp := a.paths(name)
-	pr := engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
+	pr := engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(d.pair)}
 	return d, pr, &units.Manager{Inner: a.runner, Lister: a.runner, HomeDir: a.env.Dirs.Home, HomeCheck: a.checkHome}, pp, nil
 }
 
@@ -196,7 +196,10 @@ func (b *daemonBackend) FolderApply(ctx context.Context, name, folder, token str
 		return api.Pair{}, err
 	}
 	err = b.idle(ctx, d, func(c context.Context) error {
-		_, err := m.SwitchOnApply(c, pr, folder, token)
+		res, err := m.SwitchOnApply(c, pr, folder, token)
+		if err == nil {
+			b.noteReplaced(name, folder, res)
+		}
 		return err
 	})
 	b.noteLinkFailure(name, folder, err)

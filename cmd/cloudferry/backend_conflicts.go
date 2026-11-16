@@ -14,6 +14,7 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 	"github.com/ArkanArsalan/CloudFerry/internal/history"
 	"github.com/ArkanArsalan/CloudFerry/internal/homemap"
@@ -22,6 +23,41 @@ import (
 
 // opResolved is the history op of a resolved conflict (kind "conflict").
 const opResolved = "resolved"
+
+// History ops of "the newer version replaced the older one" (D-051): kind
+// "conflict", op "replaced-local" or "replaced-cloud" (the side whose version
+// won), path = the file, message = plain words. There is no conflict copy.
+const opReplacedPrefix = "replaced-"
+
+func replacedOp(winner string) string { return opReplacedPrefix + winner }
+
+// replacedEntry is the history entry of one file replaced by its newer version.
+func replacedEntry(t time.Time, pair, path, winner string) history.Entry {
+	msg := "the newer version from this computer was kept; the older cloud version is in the trash"
+	if winner == engine.SideCloud {
+		msg = "the newer cloud version was kept; the older version on this computer is in the trash"
+	}
+	return history.Entry{Time: t, Pair: pair, Kind: history.KindConflict, Op: replacedOp(winner), Path: path, Message: msg}
+}
+
+// noteReplaced records the files a first sync replaced by their newer version
+// (res.Transfers of an ApplyLink). folder is the top-level folder the link was
+// for ("" for the pair root or the files directly in the home folder).
+func (b *daemonBackend) noteReplaced(pair, folder string, res engine.Result) {
+	if b.sink == nil {
+		return
+	}
+	for _, t := range res.Transfers {
+		if t.Op != engine.OpReplaced {
+			continue
+		}
+		p := t.Path
+		if folder != "" {
+			p = path.Join(folder, p)
+		}
+		b.sink.store(replacedEntry(time.Now(), pair, p, t.Winner))
+	}
+}
 
 // resolveWait bounds how long a resolve waits for a running sync (the client
 // allows a little more).
@@ -235,7 +271,7 @@ func apiConfig(cfg *config.Config, cfgPath string) api.Config {
 		out.Pairs = append(out.Pairs, api.ConfigPair{
 			Name: p.Name, Local: p.Local, Remote: dest(p), Provider: p.Provider,
 			Debounce: int(p.Debounce.Seconds()), MaxWait: int(p.MaxWait.Seconds()), PollInterval: int(p.PollInterval.Seconds()),
-			MaxDeletePercent: p.MaxDeletePercent, TrashRetention: retention, Ignore: p.IgnorePatterns(),
+			MaxDeletePercent: p.MaxDeletePercent, TrashRetention: retention, Ignore: p.IgnorePatterns(), Conflicts: p.Conflicts,
 		})
 	}
 	return out

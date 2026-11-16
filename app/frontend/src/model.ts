@@ -102,6 +102,8 @@ const OP_TEXT: Record<string, string> = {
   "delete-local": "Deleted here (moved to trash)",
   "delete-remote": "Deleted in the cloud",
   conflict: "Conflict",
+  "replaced-local": "Replaced by the newer version from this computer (older cloud version in the trash):",
+  "replaced-cloud": "Replaced by the newer cloud version (older version on this computer in the trash):",
 };
 
 export function activityFromEvent(ev: DaemonEvent): Activity | null {

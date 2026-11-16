@@ -25,6 +25,7 @@ type realEnv struct {
 	rclone, cfg                         string
 	local, remote, work, trash, filters string
 	runner                              *Runner
+	keepBoth                            bool // Request.KeepBoth for sync()
 }
 
 var ignoreList = []string{".cloudferry-*", "*.partial", "*.tmp"}
@@ -124,7 +125,7 @@ func (e *realEnv) link() {
 
 func (e *realEnv) req(force bool) engine.Request {
 	return engine.Request{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters,
-		MaxDeletePercent: 25, ForceDeletes: force}
+		MaxDeletePercent: 25, ForceDeletes: force, KeepBoth: e.keepBoth}
 }
 
 func (e *realEnv) sync(force bool) engine.Result {
@@ -203,6 +204,7 @@ func TestRealRemoteDeleteGoesToTrash(t *testing.T) {
 
 func TestRealConflict(t *testing.T) {
 	e := newReal(t)
+	e.keepBoth = true // conflicts = "keep-both": the loser stays next to the winner (D-051)
 	e.write(e.local, "doc.txt", "base")
 	e.link()
 	e.write(e.local, "doc.txt", "local edit")

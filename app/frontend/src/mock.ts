@@ -71,13 +71,14 @@ const PATHS = [
 
 function makeHistory(): HistoryEntry[] {
   const out: HistoryEntry[] = [];
-  const ops = ["upload", "download", "upload", "delete-local", "download", "upload", "conflict", "error"];
+  const ops = ["upload", "download", "upload", "delete-local", "download", "upload", "conflict", "error", "upload", "replaced"];
   for (let i = 0; i < 130; i++) {
     const op = ops[i % ops.length];
     const path = PATHS[i % PATHS.length].replace(".", i > 9 ? `-${i}.` : ".");
     const time = iso(i * 17 * MIN + 40_000);
     const id = 130 - i;
     if (op === "conflict") out.push({ id, time, pair: "icloud", kind: "conflict", op: i % 16 === 6 ? "resolved" : "detected", path, message: i % 16 === 6 ? "kept both" : path.replace(".", ".conflict1.") } as HistoryEntry);
+    else if (op === "replaced") out.push({ id, time, pair: "icloud", kind: "conflict", op: i % 20 === 9 ? "replaced-local" : "replaced-cloud", path, message: "the newer version was kept; the older one is in the trash" } as HistoryEntry);
     else if (op === "error") out.push({ id, time, pair: "icloud", kind: "error", op: "", path: "", message: "Could not reach iCloud. Trying again soon." } as HistoryEntry);
     else out.push({ id, time, pair: "icloud", kind: "transfer", op, path, message: "" } as HistoryEntry);
   }
@@ -106,7 +107,7 @@ function makeConflicts(n: number): Conflict[] {
 const config = (): Config => ({
   config_path: "/home/arkan/.config/cloudferry/config.toml",
   daemon: { notifications: true, rclone_mode: "own", rclone_config_encrypted: true },
-  pairs: [{ name: "icloud", local: "/home/arkan", remote: "icloud:Fedora Link", provider: "icloud", debounce: 5, max_wait: 60, poll_interval: 300, max_delete_percent: 25, trash_retention: "30d", ignore: [] }],
+  pairs: [{ name: "icloud", local: "/home/arkan", remote: "icloud:Fedora Link", provider: "icloud", debounce: 5, max_wait: 60, poll_interval: 300, max_delete_percent: 25, trash_retention: "30d", ignore: [], conflicts: "newest" }],
 } as Config);
 
 function base(): World {
@@ -117,7 +118,7 @@ function base(): World {
 }
 
 /** Puts a folder (or the home files) into a stage of D-049, with a finished result when it is "checked". */
-function setStage(w: World, name: string, state: string, check?: Partial<CheckInfo>, counts?: { up: number; down: number; ren: number }) {
+function setStage(w: World, name: string, state: string, check?: Partial<CheckInfo>, counts?: { up: number; down: number; ren: number; rep?: number }) {
   const i = w.folders.findIndex((f) => f.name === name);
   const c = check ? ({ mode: "full", checked: 0, total: -1, file: "", ...check } as CheckInfo) : undefined;
   if (c && state === "checked") c.result = makePreview(name, counts, c.mode === "quick");
@@ -125,19 +126,21 @@ function setStage(w: World, name: string, state: string, check?: Partial<CheckIn
 }
 
 /** What Start would do for a folder; `counts` overrides the default numbers. */
-function makePreview(key: string, counts?: { up: number; down: number; ren: number }, quick = false): LinkPreview {
+function makePreview(key: string, counts?: { up: number; down: number; ren: number; rep?: number }, quick = false): LinkPreview {
   const heavy = key === "Documents";
   const nUp = counts ? counts.up : heavy ? 312 : 12;
   const nDown = counts ? counts.down : key === "Shared with family" ? 30 : heavy ? 12 : 2;
   const nRen = counts ? counts.ren : heavy ? 2 : 0;
+  const nRep = counts ? (counts.rep ?? 0) : heavy ? 3 : 0;
   const prefix = key === ROOT_KEY ? "" : key + "/";
   const ups = Array.from({ length: Math.min(nUp, 200) }, (_, i) => `${prefix}file-${i + 1}.txt`);
   const downs = Array.from({ length: Math.min(nDown, 30) }, (_, i) => `${prefix}from-iphone-${i + 1}.pdf`);
   const renames = Array.from({ length: nRen }, (_, i) => ({ path: `${prefix}notes-${i + 1}.txt`, local_becomes: `${prefix}notes-${i + 1}.conflict1.txt` }));
+  const replaced = Array.from({ length: nRep }, (_, i) => ({ path: `${prefix}report-${i + 1}.docx`, newer: i % 2 === 0 ? "cloud" : "local" }));
   return {
     local: `/home/arkan/${key}`, remote: `icloud:Fedora Link/${key}`,
     uploads: ups, upload_count: nUp, downloads: downs, download_count: nDown,
-    renames, rename_count: nRen, identical: quick ? 0 : 40,
+    renames, rename_count: nRen, replaced, replaced_count: nRep, identical: quick ? 0 : 40,
     created_remote: false, size_only: false, token: `tok-${key}`,
   } as LinkPreview;
 }

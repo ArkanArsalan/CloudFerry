@@ -196,6 +196,8 @@ type ConfigPair struct {
 	MaxDeletePercent int      `json:"max_delete_percent"`
 	TrashRetention   string   `json:"trash_retention"`
 	Ignore           []string `json:"ignore"`
+	// Conflicts is "newest" or "keep-both" (D-051).
+	Conflicts string `json:"conflicts"`
 }
 
 // TrashItem is one file in a pair's local trash (GET /v1/trash).
@@ -294,6 +296,14 @@ type LinkRename struct {
 	LocalBecomes string `json:"local_becomes"`
 }
 
+// LinkReplace is one file that changed on both sides at a folder's first sync
+// (D-051): the newer version wins and the older one goes to the trash. Newer is
+// "local" (this computer) or "cloud".
+type LinkReplace struct {
+	Path  string `json:"path"`
+	Newer string `json:"newer"`
+}
+
 // LinkPreview is the answer of POST /v1/pairs/{name}/link/preview. Each list
 // holds at most LinkListMax entries; the *_count fields are the real totals.
 type LinkPreview struct {
@@ -305,10 +315,14 @@ type LinkPreview struct {
 	DownloadCount int          `json:"download_count"`
 	Renames       []LinkRename `json:"renames"`
 	RenameCount   int          `json:"rename_count"`
-	Identical     int          `json:"identical"`
-	CreatedRemote bool         `json:"created_remote"`
-	SizeOnly      bool         `json:"size_only"`
-	Token         string       `json:"token"`
+	// Replaced are the files whose newer version wins (D-051); Renames only
+	// holds the ones kept twice (equal times, or conflicts = "keep-both").
+	Replaced      []LinkReplace `json:"replaced"`
+	ReplacedCount int           `json:"replaced_count"`
+	Identical     int           `json:"identical"`
+	CreatedRemote bool          `json:"created_remote"`
+	SizeOnly      bool          `json:"size_only"`
+	Token         string        `json:"token"`
 }
 
 // LinkListMax caps each list of a LinkPreview.

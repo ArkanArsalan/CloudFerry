@@ -118,7 +118,7 @@ func (m *Manager) DisableFolders(ctx context.Context, pr engine.LinkRequest, inc
 		return out, fmt.Errorf("cannot compare both sides: %w. Folder mode was not changed (only marker files may have been added)", err)
 	}
 	var stray []string
-	for _, l := range [][]string{pv.OnlyLocal, pv.OnlyRemote, pv.Differ} {
+	for _, l := range [][]string{pv.OnlyLocal, pv.OnlyRemote, pv.Differ, replacedPaths(pv)} {
 		for _, p := range l {
 			if top, _, nested := strings.Cut(p, "/"); !nested || !slices.Contains(include, top) {
 				stray = append(stray, p)

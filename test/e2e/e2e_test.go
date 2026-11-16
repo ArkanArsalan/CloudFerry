@@ -320,7 +320,8 @@ func TestUC3OfflineCatchUp(t *testing.T) {
 	stop()
 }
 
-// UC-4
+// UC-4: both sides edited; the newer (cloud) version wins on both sides and the
+// older (local) version is in CloudFerry's trash (D-051, default conflicts = "newest").
 func TestUC4Conflict(t *testing.T) {
 	e := env(t)
 	put(t, e.local, "doc.txt", "original")
@@ -336,9 +337,22 @@ func TestUC4Conflict(t *testing.T) {
 		if !hasContent(dir, "doc.txt", "cloud edit") {
 			t.Errorf("%s: doc.txt should hold the newer (cloud) content; files: %v", name, files(t, dir))
 		}
-		if !hasContent(dir, "doc.conflict1.txt", "local edit") {
-			t.Errorf("%s: doc.conflict1.txt should hold the older (local) content; files: %v", name, files(t, dir))
+	}
+	for _, f := range files(t, e.local) {
+		if strings.Contains(f, "conflict") {
+			t.Errorf("a conflict copy is left on this computer: %v", files(t, e.local))
 		}
+	}
+	found := false
+	filepath.Walk(filepath.Join(e.dataHome, "cloudferry", "trash", "t"), func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && filepath.Base(p) == "doc.txt" {
+			b, _ := os.ReadFile(p)
+			found = found || string(b) == "local edit"
+		}
+		return nil
+	})
+	if !found {
+		t.Errorf("the older local version is not in the trash")
 	}
 }
 

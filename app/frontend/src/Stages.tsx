@@ -14,11 +14,12 @@ export const moving = (state: string) => MOVING.has(state);
 
 const num = (n: number) => n.toLocaleString("en-US");
 
-/** "312 to upload · 12 to download · 2 kept twice", or "Nothing to change". */
+/** "312 to upload · 12 to download · 3 replaced by a newer version (older kept in the trash) · 2 kept twice", or "Nothing to change". */
 export function checkSummary(r: LinkPreview): string {
   const parts = [
     r.upload_count > 0 ? `${num(r.upload_count)} to upload` : "",
     r.download_count > 0 ? `${num(r.download_count)} to download` : "",
+    (r.replaced_count ?? 0) > 0 ? `${num(r.replaced_count)} replaced by a newer version (older kept in the trash)` : "",
     r.rename_count > 0 ? `${num(r.rename_count)} kept twice` : "",
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : "Nothing to change";

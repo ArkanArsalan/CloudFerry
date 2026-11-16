@@ -98,6 +98,11 @@ export interface ConfigPair {
     "max_delete_percent": number;
     "trash_retention": string;
     "ignore": string[] | null;
+
+    /**
+     * Conflicts is "newest" or "keep-both" (D-051).
+     */
+    "conflicts": string;
 }
 
 /**
@@ -380,6 +385,13 @@ export interface LinkPreview {
     "download_count": number;
     "renames": LinkRename[] | null;
     "rename_count": number;
+
+    /**
+     * Replaced are the files whose newer version wins (D-051); Renames only
+     * holds the ones kept twice (equal times, or conflicts = "keep-both").
+     */
+    "replaced": LinkReplace[] | null;
+    "replaced_count": number;
     "identical": number;
     "created_remote": boolean;
     "size_only": boolean;
@@ -393,6 +405,16 @@ export interface LinkPreview {
 export interface LinkRename {
     "path": string;
     "local_becomes": string;
+}
+
+/**
+ * LinkReplace is one file that changed on both sides at a folder's first sync
+ * (D-051): the newer version wins and the older one goes to the trash. Newer is
+ * "local" (this computer) or "cloud".
+ */
+export interface LinkReplace {
+    "path": string;
+    "newer": string;
 }
 
 /**

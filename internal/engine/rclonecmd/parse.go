@@ -68,11 +68,12 @@ type logState struct {
 	// latest "Do queued copies to PathN" line.
 	dir       string
 	transfers []engine.Transfer
-	copyOf    map[string]int // conflict original -> index in transfers
+	copyOf    map[string]int    // conflict original -> index in transfers
+	winner    map[string]string // conflict original -> engine.SideLocal or SideCloud (absent: a tie)
 }
 
 func newLogState(onProgress func(engine.Progress)) *logState {
-	return &logState{onProgress: onProgress, seenConflict: map[string]bool{}, seenErrPath: map[string]bool{}, copyOf: map[string]int{}}
+	return &logState{onProgress: onProgress, seenConflict: map[string]bool{}, seenErrPath: map[string]bool{}, copyOf: map[string]int{}, winner: map[string]string{}}
 }
 
 // readLines feeds every line of r to st. Lines longer than maxLine are cut.
@@ -279,6 +280,16 @@ func (st *logState) noteTransfer(msg, low, object string) {
 		return
 	case object == "":
 		return
+	case strings.HasPrefix(low, "the winner is: path"):
+		// bisync's --conflict-resolve newer: "<file>: The winner is: Path1|Path2".
+		// A tie logs "A winner could not be determined." instead (no entry).
+		switch strings.TrimPrefix(low, "the winner is: path") {
+		case "1":
+			st.winner[object] = engine.SideLocal
+		case "2":
+			st.winner[object] = engine.SideCloud
+		}
+		return
 	case strings.HasPrefix(msg, "Moved (server-side) to: "):
 		cp := strings.TrimSpace(strings.TrimPrefix(msg, "Moved (server-side) to: "))
 		if !conflictCopyRe.MatchString(cp) {
@@ -322,6 +333,9 @@ func (st *logState) result() []engine.Transfer {
 	}
 	var out []engine.Transfer
 	for _, t := range st.transfers {
+		if t.Op == engine.OpConflict {
+			t.Winner = st.winner[t.Path]
+		}
 		switch {
 		case (t.Op == engine.OpUpload || t.Op == engine.OpDownload) && conflictCopyRe.MatchString(t.Path):
 		case t.Op == engine.OpDeleteLocal && downloaded[t.Path]:

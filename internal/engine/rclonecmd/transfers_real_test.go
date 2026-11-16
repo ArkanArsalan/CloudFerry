@@ -16,6 +16,7 @@ import (
 // "Deleted" (remote), conflicts from "Moved (server-side) to: <name>.conflictN".
 func TestRealTransfers(t *testing.T) {
 	e := newReal(t)
+	e.keepBoth = true
 	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"} {
 		e.write(e.local, n+".txt", n)
 	}
@@ -36,7 +37,7 @@ func TestRealTransfers(t *testing.T) {
 	res := e.sync(false)
 	e.want(res, engine.OK)
 	want := []engine.Transfer{
-		{Op: engine.OpConflict, Path: "sub/doc.txt", Copy: "sub/doc.conflict1.txt"},
+		{Op: engine.OpConflict, Path: "sub/doc.txt", Copy: "sub/doc.conflict1.txt", Winner: engine.SideCloud},
 		{Op: engine.OpDeleteLocal, Path: "gone-local.txt"},
 		{Op: engine.OpDeleteRemote, Path: "gone-remote.txt"},
 		{Op: engine.OpDownload, Path: "sub/doc.txt"}, // the newer remote edit won

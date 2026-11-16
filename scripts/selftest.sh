@@ -277,26 +277,47 @@ else
 fi
 settle
 
-# ---- 7. conflict ------------------------------------------------------------
+# ---- 7. conflict: the newer version wins, the older goes to the trash (D-051) --
+# The default is conflicts = "newest". Times are set explicitly: the cloud copy is
+# newer, so the local version is the loser and must end in CloudFerry's trash.
 echo "local version" >"$H/Documents/Work/deep/d.txt"
 echo "cloud version" >"$CF_CLOUD/Documents/Work/deep/d.txt"
+touch -d '2 hours ago' "$H/Documents/Work/deep/d.txt"
+touch -d '1 hour ago' "$CF_CLOUD/Documents/Work/deep/d.txt"
 do_sync || true
+settle
+do_sync || true # the second sync removes the renamed copy from the cloud
 settle
 nloc="$(find "$H/Documents/Work/deep" -type f | wc -l)"
 ncld="$(find "$CF_CLOUD/Documents/Work/deep" -type f | wc -l)"
-allcontent="$(cat "$H"/Documents/Work/deep/* 2>/dev/null)"
-if [ "$nloc" -ge 2 ] && echo "$allcontent" | grep -q 'local version' && echo "$allcontent" | grep -q 'cloud version'; then
-	pass "7a conflict: both versions kept ($nloc files locally, $ncld in the cloud: $(ls "$H/Documents/Work/deep" | tr '\n' ' '))"
+cfq trash list sb
+TL7="$OUT"
+if has_content "$H/Documents/Work/deep/d.txt" "cloud version" && has_content "$CF_CLOUD/Documents/Work/deep/d.txt" "cloud version" \
+	&& [ "$nloc" = "$ncld" ] && ! ls "$H/Documents/Work/deep" | grep -q 'conflict'; then
+	pass "7a conflict: the newer (cloud) version won on both sides, no conflict copy left ($nloc file(s): $(ls "$H/Documents/Work/deep" | tr '\n' ' '))"
 else
-	fail "7a conflict: expected both versions kept, local has: $(ls "$H/Documents/Work/deep" | tr '\n' ' ') content=$(echo "$allcontent" | tr '\n' '|')"
+	fail "7a conflict: local has $(ls "$H/Documents/Work/deep" | tr '\n' ' ') d.txt='$(cat "$H/Documents/Work/deep/d.txt" 2>&1)', cloud has $(ls "$CF_CLOUD/Documents/Work/deep" | tr '\n' ' ')"
+fi
+RUN7="$(echo "$TL7" | awk '/Documents\/Work\/deep\/d.txt/ {print $1}' | sort | tail -1)"
+if [ -n "$RUN7" ]; then
+	cfq trash restore sb "$RUN7" "Documents/Work/deep/d.txt"
+	RESTORED="$(find "$H/Documents/Work/deep" -name 'd.restored*.txt' | head -1)"
+	if [ -n "$RESTORED" ] && has_content "$RESTORED" "local version"; then
+		pass "7b the older (local) version is in the trash and restores with its content"
+		rm -f "$RESTORED" # the next sync would upload it; keep the later steps simple
+	else
+		fail "7b trash restore of the older version: $(echo "$OUT" | head -2 | tr '\n' ' ')"
+	fi
+else
+	fail "7b the older version is not in the trash: $(echo "$TL7" | tr '\n' '|')"
 fi
 cfq log --kind conflict
-if echo "$OUT" | grep -q 'd.txt'; then
-	pass "7b conflict is shown in the log"
+if echo "$OUT" | grep -q 'replaced-cloud' && echo "$OUT" | grep -q 'd.txt'; then
+	pass "7c the log says the newer cloud version replaced the older one"
 else
-	cfq status sb
-	if echo "$OUT" | grep -qi 'conflict'; then pass "7b conflict is shown in status"; else fail "7b conflict is not shown by log --kind conflict or status: $(cf log --kind conflict 2>&1 | head -2 | tr '\n' ' ')"; fi
+	fail "7c log --kind conflict: $(echo "$OUT" | head -3 | tr '\n' ' ')"
 fi
+settle
 
 # ---- 8. deletes and the trash -----------------------------------------------
 # CloudFerry's trash (FR-9, I3) holds what a SYNC removes or overwrites on this
@@ -311,16 +332,15 @@ if absent "$CF_CLOUD/Documents/my file with spaces.txt" && absent "$CF_CLOUD/Doc
 else
 	fail "8a 2 local deletes did not reach the cloud"
 fi
-# The conflict copy's name depends on the timestamps (d.conflict1.txt, or
-# d.conflict2.txt on an exact tie): take whichever exists.
-CONF_COPY="$(find "$CF_CLOUD/Documents/Work/deep" -maxdepth 1 -name 'd.conflict*.txt' | sort | tail -1)"
-CONF_NAME="$(basename "${CONF_COPY:-d.conflict1.txt}")"
-rm -f "$CF_CLOUD/Documents/Work/plan.txt" "$CF_CLOUD/Documents/Work/deep/$CONF_NAME"
+echo "second cloud-side file" >"$CF_CLOUD/Documents/Work/deep/e8.txt"
+do_sync || true
+settle
+rm -f "$CF_CLOUD/Documents/Work/plan.txt" "$CF_CLOUD/Documents/Work/deep/e8.txt"
 do_sync || true
 settle
 cfq trash list sb
 TL="$OUT"
-if absent "$H/Documents/Work/plan.txt" && echo "$TL" | grep -q 'Documents/Work/plan.txt' && echo "$TL" | grep -qF "$CONF_NAME"; then
+if absent "$H/Documents/Work/plan.txt" && echo "$TL" | grep -q 'Documents/Work/plan.txt' && echo "$TL" | grep -qF "deep/e8.txt"; then
 	pass "8b 2 cloud deletes pass the guard; both files left this computer through CloudFerry's trash (trash list shows them)"
 else
 	fail "8b cloud deletes: local plan.txt exists=$(exists "$H/Documents/Work/plan.txt" && echo yes || echo no); trash=$(echo "$TL" | tr '\n' '|')"

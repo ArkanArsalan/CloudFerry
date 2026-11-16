@@ -81,7 +81,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry link: %v\n", err)
 		return 1
 	}
-	lreq := engine.LinkRequest{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters}
+	lreq := engine.LinkRequest{Local: local, Dest: dest(p), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(p)}
 
 	if t, err := fsType(local); err == nil && (t == "tmpfs" || t == "ramfs") {
 		fmt.Fprintf(stdout, "WARNING: %s is on a %s filesystem (kept in memory): its contents vanish on reboot, and CloudFerry would then see an empty folder.\n", local, t)
@@ -166,7 +166,21 @@ func printPreview(w io.Writer, p config.Pair, local string, pv engine.Preview) {
 	printList(w, pv.OnlyLocal)
 	fmt.Fprintf(w, "  %d file(s) will be downloaded to this computer:\n", len(pv.OnlyRemote))
 	printList(w, pv.OnlyRemote)
-	fmt.Fprintf(w, "  %d file(s) exist on both sides with different content. Both versions are kept:\n", len(pv.Differ))
+	if len(pv.Replaced) > 0 {
+		fmt.Fprintf(w, "  %d file(s) exist on both sides with different content. The newer version wins; the older one goes to the CloudFerry trash:\n", len(pv.Replaced))
+		for i, r := range pv.Replaced {
+			if i == listMax {
+				fmt.Fprintf(w, "    and %d more\n", len(pv.Replaced)-listMax)
+				break
+			}
+			fmt.Fprintf(w, "    %s: the newer version is %s\n", r.Path, sideName(r.Newer))
+		}
+	}
+	why := ""
+	if !keepBoth(p) {
+		why = " and no newer one (equal times)"
+	}
+	fmt.Fprintf(w, "  %d file(s) exist on both sides with different content%s. Both versions are kept:\n", len(pv.Differ), why)
 	for i, d := range pv.Differ {
 		if i == listMax {
 			fmt.Fprintf(w, "    and %d more\n", len(pv.Differ)-listMax)
@@ -179,6 +193,14 @@ func printPreview(w io.Writer, p config.Pair, local string, pv engine.Preview) {
 		fmt.Fprintln(w, "\n  WARNING: the cloud offers no checksums, so files were compared by size only.\n  A file whose content changed but whose size did not could be treated as identical.")
 	}
 	fmt.Fprintln(w, "\nNo file will be deleted by the link.")
+}
+
+// sideName is the plain name of a winner side.
+func sideName(side string) string {
+	if side == engine.SideLocal {
+		return "on this computer"
+	}
+	return "in the cloud"
 }
 
 // notLinkedNote says honestly what a link that did not happen left behind.

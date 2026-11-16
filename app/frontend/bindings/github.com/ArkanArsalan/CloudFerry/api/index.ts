@@ -21,6 +21,7 @@ export type {
     HomeRootFiles,
     LinkPreview,
     LinkRename,
+    LinkReplace,
     LoginContinueRequest,
     LoginQuestion,
     LoginStartRequest,

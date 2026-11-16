@@ -122,7 +122,17 @@ type Pair struct {
 	// Local is that folder. Only switched-on top-level folders and the visible
 	// files directly in it sync; nothing else in it is ever read.
 	HomeMode bool
+	// Conflicts is what happens when a file changed on both sides (D-051):
+	// ConflictsNewest (default) keeps the newer version in place and moves the
+	// older one to the trash; ConflictsKeepBoth keeps both side by side.
+	Conflicts string
 }
+
+// Values of Pair.Conflicts.
+const (
+	ConflictsNewest   = "newest"
+	ConflictsKeepBoth = "keep-both"
+)
 
 // TrashExpired reports whether a trashed file of the given age may be
 // purged. It is false when trash is kept forever, and false when the age
@@ -204,7 +214,7 @@ var (
 	pairKeys   = []string{
 		"name", "local", "provider", "remote", "remote_path", "allow_drive_root",
 		"debounce", "max_wait", "poll_interval", "max_delete_percent",
-		"trash_retention", "ignore", "home_mode",
+		"trash_retention", "ignore", "home_mode", "conflicts",
 	}
 )
 
@@ -233,6 +243,7 @@ type rawPair struct {
 	TrashRetention   *string  `toml:"trash_retention"`
 	Ignore           []string `toml:"ignore"`
 	HomeMode         bool     `toml:"home_mode"`
+	Conflicts        *string  `toml:"conflicts"`
 }
 
 // Load reads and validates the config file at path. A missing file gives an
@@ -542,6 +553,17 @@ func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
 			fail("max_delete_percent", "must be between 1 and %d, got %d (100 would disable the delete guard)", maxDelPercentLimit, v)
 		} else {
 			p.MaxDeletePercent = v
+		}
+	}
+
+	// conflicts: "newest" (default) or "keep-both"
+	p.Conflicts = ConflictsNewest
+	if rp.Conflicts != nil {
+		switch v := *rp.Conflicts; v {
+		case ConflictsNewest, ConflictsKeepBoth:
+			p.Conflicts = v
+		default:
+			fail("conflicts", "must be %q or %q, got %q", ConflictsNewest, ConflictsKeepBoth, v)
 		}
 	}
 

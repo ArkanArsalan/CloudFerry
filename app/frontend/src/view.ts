@@ -156,6 +156,8 @@ const TRANSFER: Record<string, { kind: ActKind; text: string }> = {
   download: { kind: "download", text: "Downloaded to this computer" },
   "delete-local": { kind: "trash", text: "Moved to the CloudFerry trash" },
   "delete-remote": { kind: "cloud-trash", text: "Moved to Recently Deleted in iCloud" },
+  "replaced-local": { kind: "conflict", text: "Replaced by the newer version from this computer (the older cloud version is in the trash)" },
+  "replaced-cloud": { kind: "conflict", text: "Replaced by the newer cloud version (the older version on this computer is in the trash)" },
 };
 
 export function actFromHistory(e: { id: number; time: string; kind: string; op: string; path: string; message: string }): Act | null {
@@ -163,6 +165,10 @@ export function actFromHistory(e: { id: number; time: string; kind: string; op: 
   if (e.kind === "transfer") {
     const t = TRANSFER[e.op];
     return t ? { ...base, ...t } : { ...base, kind: "upload", text: e.op };
+  }
+  if (e.kind === "conflict" && e.op.startsWith("replaced-")) {
+    const t = TRANSFER[e.op];
+    return t ? { ...base, ...t } : { ...base, kind: "conflict", text: e.message };
   }
   if (e.kind === "conflict") {
     return { ...base, kind: "conflict", text: e.op === "resolved" ? `Conflict resolved: ${e.message}` : `Both versions kept (${e.message})` };

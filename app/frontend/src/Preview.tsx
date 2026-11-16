@@ -8,7 +8,8 @@ export const SIZE_ONLY_WARNING =
 /** Upload / download / kept-twice counts with the (capped) file names behind them. */
 export function PreviewBody(props: { preview: LinkPreview; compact?: boolean }) {
   const { preview: pv, compact } = props;
-  const nothing = pv.upload_count + pv.download_count + pv.rename_count === 0;
+  const replaced = pv.replaced_count ?? 0;
+  const nothing = pv.upload_count + pv.download_count + replaced + pv.rename_count === 0;
   return (
     <div className="preview-body">
       {pv.size_only && (
@@ -20,11 +21,14 @@ export function PreviewBody(props: { preview: LinkPreview; compact?: boolean }) 
         <div className={compact ? "counts compact" : "counts"}>
           <div><Icon name="upload" size={18} /><b>{pv.upload_count}</b><span>Upload to iCloud</span></div>
           <div><Icon name="download" size={18} /><b>{pv.download_count}</b><span>Download to this computer</span></div>
+          {replaced > 0 && <div><Icon name="conflict" size={18} /><b>{replaced}</b><span>Replaced by a newer version (older kept in the trash)</span></div>}
           <div><Icon name="conflict" size={18} /><b>{pv.rename_count}</b><span>Kept twice (both versions saved)</span></div>
         </div>
       )}
       <FileList title="Files to upload" names={pv.uploads ?? []} total={pv.upload_count} />
       <FileList title="Files to download" names={pv.downloads ?? []} total={pv.download_count} />
+      <FileList title="Files replaced by a newer version (the older one goes to the trash)"
+        names={(pv.replaced ?? []).map((r) => `${r.path}  (newer: ${r.newer === "local" ? "this computer" : "cloud"})`)} total={replaced} />
       <FileList title="Files kept twice" names={(pv.renames ?? []).map((r) => `${r.path}  →  ${r.local_becomes}`)} total={pv.rename_count} />
     </div>
   );

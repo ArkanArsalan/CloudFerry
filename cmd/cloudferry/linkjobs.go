@@ -363,10 +363,14 @@ func (b *daemonBackend) runLinkJob(d *pairDaemon, j *linkJob) {
 				b.hub.Publish(d.pair.Name, "progress", pd)
 			}
 		}
+		var lres engine.Result
 		if j.key == "" {
-			_, lerr = m.RootApply(j.ctx, j.pr, j.token)
+			lres, lerr = m.RootApply(j.ctx, j.pr, j.token)
 		} else {
-			_, lerr = m.HomeApply(j.ctx, j.pr, j.key, j.token)
+			lres, lerr = m.HomeApply(j.ctx, j.pr, j.key, j.token)
+		}
+		if lerr == nil {
+			b.noteReplaced(d.pair.Name, j.key, lres)
 		}
 		return nil
 	})

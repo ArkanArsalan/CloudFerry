@@ -217,12 +217,14 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
                 {onFor?.name === f.name && (
                   <div className="confirm" role="alertdialog">
                     <p>Switching <strong>{f.name}</strong> on would:</p>
-                    {onFor.preview.upload_count + onFor.preview.download_count + onFor.preview.rename_count === 0
+                    {onFor.preview.upload_count + onFor.preview.download_count + (onFor.preview.replaced_count ?? 0) + onFor.preview.rename_count === 0
                       ? <p className="muted">Change nothing: both sides are already the same ({onFor.preview.identical} identical files).</p>
                       : (
                         <ul>
                           <Names title="files to upload" names={onFor.preview.uploads} count={onFor.preview.upload_count} />
                           <Names title="files to download" names={onFor.preview.downloads} count={onFor.preview.download_count} />
+                          <Names title="files that differ: the newer version wins, the older goes to the trash"
+                            names={(onFor.preview.replaced ?? []).map((r) => `${r.path} (newer: ${r.newer === "local" ? "this computer" : "cloud"})`)} count={onFor.preview.replaced_count ?? 0} />
                           <Names title="files that differ and will be kept as both versions"
                             names={(onFor.preview.renames ?? []).map((r) => r.path)} count={onFor.preview.rename_count} />
                         </ul>

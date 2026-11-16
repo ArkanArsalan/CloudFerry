@@ -41,7 +41,7 @@ func New(inner engine.Engine) *Engine { return &Engine{inner: inner} }
 // is done when anything about it is unexpected (the folder then stays "new"
 // and asks the user). Full runs only; the caller holds the pair lock.
 func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
-	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile}
+	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile, KeepBoth: req.KeepBoth}
 	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck}
 	_, fl, err := m.List(ctx, pr)
 	if err != nil {
@@ -55,7 +55,7 @@ func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
 			continue
 		}
 		pv, err := m.SwitchOnPreview(ctx, pr, f.Name)
-		if err != nil || len(pv.Differ) > 0 ||
+		if err != nil || len(pv.Differ) > 0 || len(pv.Replaced) > 0 ||
 			(f.Where == "local" && len(pv.OnlyRemote) > 0) || (f.Where == "cloud" && len(pv.OnlyLocal) > 0) {
 			continue
 		}

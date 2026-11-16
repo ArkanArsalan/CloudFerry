@@ -165,7 +165,11 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 	// D-045 a: fewer than DeleteFloor deletes never trip the guard.
 	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
-	return r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
+	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
+	if err == nil {
+		trashLosers(req, &res)
+	}
+	return res, err
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.

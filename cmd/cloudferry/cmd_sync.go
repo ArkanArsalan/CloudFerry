@@ -232,6 +232,11 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 		return syncFailed
 	}
 	fmt.Fprintf(stdout, "pair %q is in sync: %d copied, %d deleted (moved to the trash), %d renamed.\n", p.Name, res.Copied, res.Deleted, res.Renamed)
+	for _, t := range res.Transfers {
+		if t.Op == engine.OpReplaced {
+			fmt.Fprintf(stdout, "  replaced by the newer version %s: %s (the older one is in the trash)\n", sideName(t.Winner), t.Path)
+		}
+	}
 	for _, c := range res.Conflicts {
 		fmt.Fprintf(stdout, "  conflict (both versions kept): %s\n", c)
 	}

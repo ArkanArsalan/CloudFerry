@@ -122,7 +122,7 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 	}
 	id := FolderID(name)
 	req := engine.LinkRequest{Local: real, Dest: joinDest(pr.Dest, name), TrashRoot: filepath.Join(pr.TrashRoot, ".units-"+id),
-		WorkDir: unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id), Quick: pr.Quick, OnCheck: pr.OnCheck}
+		WorkDir: unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id), Quick: pr.Quick, OnCheck: pr.OnCheck, KeepBoth: pr.KeepBoth}
 	if dry {
 		return req, nil
 	}
@@ -424,7 +424,7 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 	if e.HomeDir == "" {
 		return
 	}
-	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile}
+	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile, KeepBoth: req.KeepBoth}
 	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck, HomeDir: e.HomeDir}
 	filters, err := os.ReadFile(req.FiltersFile)
 	if err != nil {
@@ -485,7 +485,7 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 		if err != nil {
 			continue // HomePreview has removed what it made
 		}
-		if len(pv.Differ) > 0 || len(pv.OnlyLocal) > 0 {
+		if len(pv.Differ) > 0 || len(pv.Replaced) > 0 || len(pv.OnlyLocal) > 0 {
 			removeCreated(e.HomeDir, n) // backing off: the folder was made for this preview
 			continue
 		}
