@@ -26,11 +26,12 @@ const maxLoginQuestions = 5
 
 // loginQuestion is one question rclone asked in its non-interactive protocol.
 type loginQuestion struct {
-	Name    string
-	Help    string
-	Error   string // shown together with the question (for example a wrong code)
-	Secret  bool   // the answer must not be echoed
-	Default string
+	Name      string
+	Help      string
+	Error     string // plain text shown together with the question (for example a wrong code)
+	ErrorCode string // machine code of Error
+	Secret    bool   // the answer must not be echoed
+	Default   string
 }
 
 // loginStep is rclone's JSON answer to `config create/update --non-interactive`.
@@ -57,6 +58,11 @@ type loginOpts struct {
 	// Crypt, when set, keeps the own config encrypted (FR-23c): rclone gets its
 	// password command, and begin decrypts for the edit and encrypts again.
 	Crypt *rclonecmd.ConfigCrypt
+	// Scrub lists secrets (password, 2FA code) removed from any rclone text
+	// that is kept or shown.
+	Scrub []string
+	// answering is set by next: a refusal then means a wrong 2FA code.
+	answering bool
 }
 
 // loginEnv is the child environment: no RCLONE_* variable (one could point
@@ -95,7 +101,9 @@ func (o loginOpts) rcloneStep(ctx context.Context, args ...string) (loginStep, e
 		if ctx.Err() != nil {
 			return loginStep{}, ctx.Err()
 		}
-		return loginStep{}, fmt.Errorf("rclone failed (%v): %s", err, clip(stderr.String(), 400))
+		raw := scrubSecrets(clip(stderr.String(), 4000), o.Scrub...)
+		raw = fmt.Sprintf("rclone failed (%v): %s", err, raw)
+		return loginStep{}, classifyLogin(raw, o.answering)
 	}
 	out := bytes.TrimSpace(stdout.Bytes())
 	if len(out) == 0 {
@@ -219,12 +227,6 @@ func upsertRemote(path, name, remoteType, appleID, obscured string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// loginRefused is a sign-in that rclone (or the cloud) turned down: the user
-// can fix it (a wrong password), so the API reports it as a bad request.
-type loginRefused struct{ msg string }
-
-func (e *loginRefused) Error() string { return e.msg }
-
 // loginResult is where the sign-in stands: done, or waiting for the answer to Question.
 type loginResult struct {
 	Done     bool
@@ -233,17 +235,29 @@ type loginResult struct {
 }
 
 // interpret turns one rclone answer into a loginResult or an error.
-func interpret(step loginStep) (loginResult, error) {
+func interpret(step loginStep, answering bool, scrub ...string) (loginResult, error) {
 	if step.State == "" {
 		if step.Error != "" {
-			return loginResult{}, &loginRefused{step.Error}
+			f := classifyLogin(scrubSecrets(step.Error, scrub...), answering)
+			if f.Code == codeOther {
+				f.Code = codeBadPassword // rclone itself turned it down: the user can fix it
+				f.Msg = codeMsgs[codeBadPassword]
+				if answering {
+					f.Code, f.Msg = codeBadCode, codeMsgs[codeBadCode]
+				}
+			}
+			return loginResult{}, f
 		}
 		return loginResult{Done: true}, nil
 	}
 	if step.Option == nil {
 		return loginResult{}, errors.New("rclone asked something CloudFerry does not understand (no question in its answer)")
 	}
-	q := loginQuestion{Name: step.Option.Name, Help: step.Option.Help, Error: step.Error, Secret: step.Option.IsPassword}
+	q := loginQuestion{Name: step.Option.Name, Help: step.Option.Help, Secret: step.Option.IsPassword}
+	if step.Error != "" {
+		f := classifyLogin(scrubSecrets(step.Error, scrub...), true)
+		q.Error, q.ErrorCode = f.Msg, f.Code
+	}
 	if step.Option.Default != nil {
 		q.Default = fmt.Sprint(step.Option.Default)
 	}
@@ -273,7 +287,7 @@ func (o loginOpts) begin(ctx context.Context) (loginResult, error) {
 	if err != nil {
 		return loginResult{}, err
 	}
-	return interpret(step)
+	return interpret(step, false, o.Scrub...)
 }
 
 // editConfig writes the remote into the own config. An encrypted config is
@@ -303,12 +317,14 @@ func (o loginOpts) editConfig(ctx context.Context, obscured string) error {
 // next answers rclone's question (the 2FA code, a short-lived one-time code
 // in --result; that exposure is accepted) and returns where the sign-in stands.
 func (o loginOpts) next(ctx context.Context, state, answer string) (loginResult, error) {
+	o.answering = true
+	o.Scrub = append(append([]string(nil), o.Scrub...), answer)
 	step, err := o.rcloneStep(ctx, "config", "update", o.Remote,
 		"--continue", "--state", state, "--result", answer, "--non-interactive")
 	if err != nil {
 		return loginResult{}, err
 	}
-	return interpret(step)
+	return interpret(step, true, o.Scrub...)
 }
 
 // runLogin is the terminal sign-in: begin, then every question goes to o.Ask
@@ -425,7 +441,7 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	o := loginOpts{Rclone: rpath, Config: s.cfg.Daemon.RcloneConfig, Remote: p.Remote, Crypt: crypt,
-		AppleID: id, Password: pw,
+		AppleID: id, Password: pw, Scrub: []string{pw},
 		Ask: func(q loginQuestion) (string, error) {
 			if q.Error != "" {
 				fmt.Fprintf(stdout, "\n%s\n", q.Error)
@@ -454,7 +470,12 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 		err = chErr
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "cloudferry login: sign-in did not finish: %v\nNothing was synced or deleted.\n", err)
+		var lf *loginFailure
+		if errors.As(err, &lf) {
+			fmt.Fprintf(stderr, "cloudferry login: %s\n", lf.Msg)
+		} else {
+			fmt.Fprintf(stderr, "cloudferry login: sign-in did not finish: %v\nNothing was synced or deleted.\n", err)
+		}
 		return 1
 	}
 

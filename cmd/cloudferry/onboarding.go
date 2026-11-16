@@ -16,6 +16,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/history"
 )
 
 // onboarder is what the daemon needs to set up a first folder while it runs
@@ -250,19 +251,25 @@ func (b *daemonBackend) loginAnswer(d *pairDaemon, o loginOpts, res loginResult,
 		err = chErr
 	}
 	if err != nil {
-		msg := err.Error()
-		if secret != "" {
-			msg = strings.ReplaceAll(msg, secret, "***")
+		var lf *loginFailure
+		if !errors.As(err, &lf) {
+			raw := scrubSecrets(err.Error(), secret)
+			lf = &loginFailure{Code: codeOther, Raw: raw,
+				Msg: "Sign-in did not finish: " + strings.TrimRight(firstErrorLine(raw), ".") + ". Nothing was changed."}
 		}
-		var lr *loginRefused
-		if errors.As(err, &lr) {
-			return api.LoginStep{}, badRequest("sign-in did not finish: %s", msg)
+		raw := scrubSecrets(lf.Raw, secret)
+		b.onb.log.Warn("sign-in failed", "pair", d.pair.Name, "code", lf.Code, "rclone", raw)
+		if b.onb.sink != nil {
+			b.onb.sink.store(history.Entry{Time: time.Now(), Pair: d.pair.Name, Kind: history.KindError, Op: "login", Message: clip(raw, 2000)})
 		}
-		return api.LoginStep{}, fmt.Errorf("sign-in did not finish: %s", msg)
+		if lf.fixable() {
+			return api.LoginStep{}, badRequest("%s", lf.Msg)
+		}
+		return api.LoginStep{}, errors.New(lf.Msg)
 	}
 	if !res.Done {
 		q := res.Question
-		return api.LoginStep{State: res.State, Error: q.Error,
+		return api.LoginStep{State: res.State, Error: q.Error, ErrorCode: q.ErrorCode,
 			Question: &api.LoginQuestion{Name: q.Name, Help: strings.TrimSpace(q.Help), Secret: q.Secret, Default: q.Default}}, nil
 	}
 	d.sw.mu.Lock()
@@ -292,7 +299,7 @@ func (b *daemonBackend) LoginStart(ctx context.Context, name string, req api.Log
 	if hasControl(id) || hasControl(pw) {
 		return api.LoginStep{}, badRequest("the Apple ID and the password must not contain control characters")
 	}
-	o.AppleID, o.Password = id, pw
+	o.AppleID, o.Password, o.Scrub = id, pw, []string{pw}
 	b.onb.loginMu.Lock()
 	defer b.onb.loginMu.Unlock()
 	res, err := o.begin(ctx)

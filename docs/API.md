@@ -52,7 +52,7 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
 // LoginStep (answer of both login endpoints)
 { "done": false, "state": "<rclone state, give it back to login/continue>",
   "question": { "name": "config_2fa", "help": "…", "secret": false, "default": "" },
-  "error": "" }            // error: why the previous answer was not accepted; done: true has no other fields
+  "error": "", "error_code": "" }   // error: plain text why the previous answer was not accepted (never rclone output); error_code: apple_busy | bad_password | bad_code | account_check | offline | adp | other (omitted when no error); done: true has no other fields. A sign-in that fails outright is an HTTP error whose message is the same plain text (400 for bad_password/bad_code/account_check/adp, 500 otherwise); the raw rclone text goes only to the daemon log and a history entry (kind error, op login)
 
 // LinkPreview
 { "local": "/home/u/Fedora Link", "remote": "cf-icloud:Fedora Link",

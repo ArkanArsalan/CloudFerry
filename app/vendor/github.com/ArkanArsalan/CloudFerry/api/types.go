@@ -282,6 +282,9 @@ type LoginStep struct {
 	State    string         `json:"state,omitempty"`
 	Question *LoginQuestion `json:"question,omitempty"`
 	Error    string         `json:"error,omitempty"`
+	// ErrorCode is the machine code of Error: apple_busy, bad_password,
+	// bad_code, account_check, offline, adp or other.
+	ErrorCode string `json:"error_code,omitempty"`
 }
 
 // LinkRename is one planned rename of the first link: the local copy of Path

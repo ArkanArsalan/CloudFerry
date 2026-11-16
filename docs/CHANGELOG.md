@@ -81,3 +81,4 @@ One line per completed task, newest last.
 - 2026-11-16 V1-7: sandbox self-test (make selftest, 23 pass / 1 skip), docs/TESTING-v1.0.md; M-1.0 addendum.
 - 2026-11-16 D-049: background check before a folder's first sync (planned as V1-8).
 - 2026-11-16 V1-8: background checks (5-step setup, live check counts, every folder waits for Start, quick check for large folders, Review/Start/Cancel, in-app toasts, desktop pop-ups for checked/synced/stopped, locks while a folder is set up).
+- 2026-11-16 V1-1 fix 4: sign-in errors in plain words (Apple busy/limiting, wrong password, wrong code, account check, offline, ADP); raw rclone text only in the log (secrets scrubbed).

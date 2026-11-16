@@ -433,6 +433,12 @@ export interface LoginStep {
     "state"?: string;
     "question"?: LoginQuestion | null;
     "error"?: string;
+
+    /**
+     * ErrorCode is the machine code of Error: apple_busy, bad_password,
+     * bad_code, account_check, offline, adp or other.
+     */
+    "error_code"?: string;
 }
 
 /**
