@@ -329,7 +329,7 @@ type FolderInfo struct {
 
 // HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
 type HomeFolderInfo struct {
-	Name      string `json:"name"`
+	Name string `json:"name"`
 	// State: "off", "check_queued", "checking", "checked" (waits for the user's
 	// Start, D-049), "queued", "linking" (first sync in the background) or "on".
 	State     string `json:"state"`
