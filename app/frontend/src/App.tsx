@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Tab } from "./api";
 import { useStore } from "./store";
-import { Empty, Skeleton } from "./ui";
+import { Empty, Skeleton, Toasts } from "./ui";
 import { Icon } from "./icons";
 import Onboarding from "./Onboarding";
 import Status from "./Status";
@@ -118,6 +118,7 @@ export default function App() {
         {up === true && ready && tab === "trash" && <Trash key={epoch} store={store} />}
         {up === true && ready && tab === "settings" && <Settings store={store} />}
       </main>
+      <Toasts items={store.toasts} onDismiss={store.dismissToast} />
       <DevSwitcher />
     </>
   );

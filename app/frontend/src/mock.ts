@@ -6,7 +6,7 @@ import type {
   Api, Handlers, MockStart,
 } from "./api";
 import type {
-  Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, LoginStep, Pair, TrashItem,
+  CheckInfo, Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, LoginStep, Pair, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { DaemonEvent, ROOT_KEY } from "./model";
 
@@ -31,7 +31,6 @@ interface World {
   progress?: { bytes: number; total_bytes: number; transfers: number; file: string };
   /** Nothing moves by itself (screenshots); only the user's actions animate. */
   frozen: boolean;
-  sizeOnly: boolean;
   loading: boolean;
   start: MockStart;
 }
@@ -50,12 +49,14 @@ const folder = (name: string, size: number, on: boolean, over: Partial<HomeFolde
   suggested: ["Desktop", "Documents", "Pictures", "Music", "Videos", "Downloads", "Projects"].includes(name), ...over,
 } as HomeFolderInfo);
 
+const both = { where: "both", quick_offered: true } as Partial<HomeFolderInfo>;
+
 function folders(on: boolean): HomeFolderInfo[] {
   return [
     folder("Desktop", 120 * MB, on), folder("Documents", 4.2 * GB, on), folder("Downloads", 1.8 * GB, on),
-    folder("Games", 38 * GB, false), folder("Music", 12.4 * GB, on), folder("Pictures", 23.5 * GB, on),
-    folder("Projects", 2.1 * GB, on), folder("Videos", 41 * GB, on),
-    folder("Work notes", 18 * MB, false, { where: "both", note: "A folder with this name already exists in iCloud. Check the preview before switching it on." }),
+    folder("Games", 38 * GB, false), folder("Music", 12.4 * GB, on, both), folder("Pictures", 23.5 * GB, on, both),
+    folder("Projects", 2.1 * GB, on), folder("Videos", 41 * GB, on, both),
+    folder("Work notes", 18 * MB, false, { where: "both", note: "A folder with this name already exists in iCloud. It is compared with the iCloud folder first." }),
     folder("Shared with family", 0, false, { where: "cloud", note: "Made on another device. It will be downloaded to your home folder." }),
   ];
 }
@@ -111,8 +112,34 @@ const config = (): Config => ({
 function base(): World {
   return {
     up: true, pairs: [pair()], folders: folders(true), root: root(true), conflicts: [], history: makeHistory(), trash: makeTrash(),
-    config: config(), frozen: false, sizeOnly: false, loading: false, start: {},
+    config: config(), frozen: false, loading: false, start: {},
   };
+}
+
+/** Puts a folder (or the home files) into a stage of D-049, with a finished result when it is "checked". */
+function setStage(w: World, name: string, state: string, check?: Partial<CheckInfo>, counts?: { up: number; down: number; ren: number }) {
+  const i = w.folders.findIndex((f) => f.name === name);
+  const c = check ? ({ mode: "full", checked: 0, total: -1, file: "", ...check } as CheckInfo) : undefined;
+  if (c && state === "checked") c.result = makePreview(name, counts, c.mode === "quick");
+  w.folders[i] = { ...w.folders[i], state, check: c, outcome: "" } as HomeFolderInfo;
+}
+
+/** What Start would do for a folder; `counts` overrides the default numbers. */
+function makePreview(key: string, counts?: { up: number; down: number; ren: number }, quick = false): LinkPreview {
+  const heavy = key === "Documents";
+  const nUp = counts ? counts.up : heavy ? 312 : 12;
+  const nDown = counts ? counts.down : key === "Shared with family" ? 30 : heavy ? 12 : 2;
+  const nRen = counts ? counts.ren : heavy ? 2 : 0;
+  const prefix = key === ROOT_KEY ? "" : key + "/";
+  const ups = Array.from({ length: Math.min(nUp, 200) }, (_, i) => `${prefix}file-${i + 1}.txt`);
+  const downs = Array.from({ length: Math.min(nDown, 30) }, (_, i) => `${prefix}from-iphone-${i + 1}.pdf`);
+  const renames = Array.from({ length: nRen }, (_, i) => ({ path: `${prefix}notes-${i + 1}.txt`, local_becomes: `${prefix}notes-${i + 1}.conflict1.txt` }));
+  return {
+    local: `/home/arkan/${key}`, remote: `icloud:Fedora Link/${key}`,
+    uploads: ups, upload_count: nUp, downloads: downs, download_count: nDown,
+    renames, rename_count: nRen, identical: quick ? 0 : 40,
+    created_remote: false, size_only: false, token: `tok-${key}`,
+  } as LinkPreview;
 }
 
 interface StateDef { label: string; build: (w: World) => void }
@@ -125,21 +152,82 @@ export const STATES: Record<string, StateDef> = {
   twofa: { label: "Setup: 2FA code", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [pair({ linked: false, state: "unlinked" })]; w.start = { step: "twofa" }; } },
   "twofa-error": { label: "Setup: wrong code", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [pair({ linked: false, state: "unlinked" })]; w.start = { step: "twofa", twofaError: "That code is not right. Check it and try again." }; } },
   choose: { label: "Setup: choose folders", build: (w) => { w.folders = folders(false); w.root = root(false); w.start = { step: "choose" }; } },
-  preview: { label: "Setup: preview", build: (w) => { w.folders = folders(false); w.root = root(false); w.start = { step: "preview" }; } },
-  "preview-warning": { label: "Setup: preview with warning", build: (w) => { w.folders = folders(false); w.root = root(false); w.sizeOnly = true; w.start = { step: "preview" }; } },
-  start: { label: "Setup: start", build: (w) => { w.folders = folders(false); w.root = root(false); w.start = { step: "start" }; } },
-  "start-progress": {
-    label: "Setup: first sync running",
+  ok: { label: "Status: up to date", build: () => {} },
+  checking: {
+    label: "Status: checking (counts)",
     build: (w) => {
-      w.folders = folders(false); w.root = root(false);
-      w.folders[0] = { ...w.folders[0], state: "on", outcome: "OK" };
-      w.folders[1] = { ...w.folders[1], state: "linking", progress: { bytes: 1.7 * GB, total_bytes: 4.2 * GB, transfers: 4, file: "Documents/Taxes 2025/scan-0042.pdf" } } as HomeFolderInfo;
-      w.folders[2] = { ...w.folders[2], state: "queued" };
-      w.pairs = [pair({ state: "syncing", reason: "Setting up Documents (first sync); other changes wait until it is done" })];
-      w.start = { step: "start", startRunning: true }; w.frozen = true;
+      w.frozen = true;
+      setStage(w, "Documents", "checking", { mode: "full", checked: 1240, total: 3500, file: "Documents/Taxes 2025/scan-0042.pdf" });
+      setStage(w, "Pictures", "check_queued");
+      setStage(w, "Music", "check_queued");
     },
   },
-  ok: { label: "Status: up to date", build: () => {} },
+  listing: {
+    label: "Status: checking (listing files)",
+    build: (w) => {
+      w.frozen = true;
+      setStage(w, "Documents", "checking", { mode: "full", checked: 0, total: -1, file: "" });
+    },
+  },
+  checked: {
+    label: "Status: checked (waits for Start)",
+    build: (w) => {
+      w.frozen = true;
+      setStage(w, "Documents", "checked", { mode: "full", checked: 3500, total: 3500, file: "" });
+      setStage(w, "Pictures", "checked", { mode: "full", checked: 900, total: 900, file: "" }, { up: 0, down: 0, ren: 0 });
+      setStage(w, "Desktop", "checked", { mode: "full", checked: 40, total: 40, file: "" }, { up: 12, down: 0, ren: 0 });
+    },
+  },
+  review: {
+    label: "Status: Review dialog of a checked folder",
+    build: (w) => {
+      w.frozen = true;
+      setStage(w, "Documents", "checked", { mode: "full", checked: 3500, total: 3500, file: "" });
+      w.start = { dialog: { kind: "review", key: "Documents" } };
+    },
+  },
+  quick: {
+    label: "Status: quick check offered (dialog)",
+    build: (w) => {
+      w.frozen = true;
+      w.start = { dialog: { kind: "quick", key: "Pictures" } };
+      const i = w.folders.findIndex((f) => f.name === "Pictures");
+      w.folders[i] = { ...w.folders[i], state: "off", outcome: "" };
+    },
+  },
+  "quick-result": {
+    label: "Status: quick check result",
+    build: (w) => {
+      w.frozen = true;
+      setStage(w, "Pictures", "checked", { mode: "quick", checked: 8120, total: 8120, file: "" }, { up: 36, down: 4, ren: 1 });
+    },
+  },
+  mixed: {
+    label: "Status: mixed stages (banner)",
+    build: (w) => {
+      w.frozen = true;
+      w.pairs = [pair({ state: "syncing", reason: "Setting up Pictures (first sync); other changes wait until it is done" })];
+      setStage(w, "Documents", "checking", { mode: "full", checked: 1240, total: 3500, file: "Documents/notes.txt" });
+      setStage(w, "Music", "queued");
+      setStage(w, "Desktop", "checked", { mode: "full", checked: 40, total: 40, file: "" });
+      setStage(w, "Downloads", "checked", { mode: "quick", checked: 200, total: 200, file: "" });
+      const i = w.folders.findIndex((f) => f.name === "Pictures");
+      w.folders[i] = { ...w.folders[i], state: "linking", progress: { bytes: 7.6 * GB, total_bytes: 23.5 * GB, transfers: 2, file: "Pictures/Holiday/IMG_2041.jpg" } } as HomeFolderInfo;
+    },
+  },
+  "check-failed": {
+    label: "Status: a check failed",
+    build: (w) => {
+      const i = w.folders.findIndex((f) => f.name === "Games");
+      w.folders[i] = { ...w.folders[i], state: "off", note: "The check stopped: iCloud did not answer. Nothing was changed. Switch it on to check again." } as HomeFolderInfo;
+    },
+  },
+  toast: {
+    label: "Status: a check finishes (toast)",
+    build: (w) => {
+      setStage(w, "Documents", "check_queued", { mode: "full" });
+    },
+  },
   syncing: {
     label: "Status: syncing + linking",
     build: (w) => {
@@ -210,7 +298,7 @@ export function mockApi(initial: string): Api {
   const home = () => w.pairs[0];
   const pushState = () => { if (home()) emit({ pair: home().name, kind: "state", data: { ...home() } }); };
   const find = (k: string) => (k === ROOT_KEY ? w.root : w.folders.find((f) => f.name === k));
-  const asList = (): HomeFolderList => ({ mode: "units", home_mode: true, folders: w.folders.map((f) => ({ ...f })), root_files: { ...w.root } });
+  const asList = (): HomeFolderList => JSON.parse(JSON.stringify({ mode: "units", home_mode: true, folders: w.folders, root_files: w.root }));
   const settled = () => {
     const busy = [w.root, ...w.folders].some((f) => f.state === "queued" || f.state === "linking");
     if (!busy && home()?.state === "syncing") { home().state = "idle"; home().reason = ""; home().last_sync = iso(0); }
@@ -242,18 +330,38 @@ export function mockApi(initial: string): Api {
     timers.add(t);
   };
 
-  const preview = (key: string): LinkPreview => {
-    const f = find(key);
-    const heavy = key === "Documents";
-    const ups = Array.from({ length: heavy ? 200 : 12 }, (_, i) => `${key === ROOT_KEY ? "" : key + "/"}file-${i + 1}.txt`);
-    const downs = key === "Shared with family" ? Array.from({ length: 30 }, (_, i) => `Shared with family/photo-${i + 1}.jpg`) : [`${key}/from-iphone.pdf`, `${key}/scan.jpg`];
-    const renames = key === "Documents" || key === "Work notes" ? [{ path: `${key}/notes.txt`, local_becomes: `${key}/notes.conflict1.txt` }, { path: `${key}/plan.md`, local_becomes: `${key}/plan.conflict1.md` }] : [];
-    return {
-      local: `/home/arkan/${key}`, remote: `icloud:Fedora Link/${key}`,
-      uploads: ups, upload_count: heavy ? 312 : ups.length, downloads: downs, download_count: downs.length,
-      renames, rename_count: renames.length, identical: f && "size_bytes" in f ? 40 : 0,
-      created_remote: false, size_only: w.sizeOnly && (key === "Documents" || key === "Pictures"), token: `tok-${key}`,
-    };
+  /** Runs the queue of checks: one at a time; the count moves every 300 ms (a folder named Games fails). */
+  const runChecks = () => {
+    if (w.frozen) return;
+    const all = [w.root, ...w.folders] as (HomeFolderInfo | HomeRootFiles)[];
+    if (all.some((f) => f.state === "checking")) return;
+    const next = all.find((f) => f.state === "check_queued");
+    if (!next) return;
+    const key = next === w.root ? ROOT_KEY : (next as HomeFolderInfo).name;
+    const quick = next.check?.mode === "quick";
+    const total = quick ? 600 : 2400;
+    next.state = "checking";
+    next.check = { mode: quick ? "quick" : "full", checked: 0, total: -1, file: "" } as CheckInfo;
+    let n = 0;
+    const t = window.setInterval(() => {
+      if (next.state !== "checking") { clearInterval(t); timers.delete(t); runChecks(); return; }
+      n++;
+      const c = next.check!;
+      c.total = total;
+      c.checked = Math.min(total, n * (total / 8));
+      c.file = `${key === ROOT_KEY ? "" : key + "/"}file-${c.checked}.txt`;
+      if (key === "Games" && n === 3) {
+        next.state = "off"; next.check = undefined;
+        next.note = "The check stopped: iCloud did not answer. Nothing was changed. Switch it on to check again.";
+        clearInterval(t); timers.delete(t); runChecks();
+      } else if (c.checked >= total) {
+        c.file = "";
+        c.result = makePreview(key, undefined, quick);
+        next.state = "checked";
+        clearInterval(t); timers.delete(t); runChecks();
+      }
+    }, 300);
+    timers.add(t);
   };
 
   const reset = () => hs.forEach((h) => h.onReset());
@@ -299,11 +407,18 @@ export function mockApi(initial: string): Api {
       timers.add(t);
     },
     async listFolders() { await sleep(250); return asList(); },
-    async previewFolder(_p, key) { await sleep(350); return preview(key); },
-    async applyFolder(_p, key) {
+    async checkFolder(_p, key, mode) {
+      await sleep(250);
+      const f = find(key)!;
+      f.state = "check_queued"; f.note = undefined as any;
+      f.check = { mode, checked: 0, total: -1, file: "" } as CheckInfo;
+      runChecks();
+    },
+    async applyFolder(_p, key, _t) {
       await sleep(300);
       const f = find(key)!;
-      f.state = "queued"; f.note = undefined as any;
+      if (f.state !== "checked" || f.check?.result?.token !== _t) throw new Error("This folder has no finished check to start. Check it again.");
+      f.state = "queued"; f.note = undefined as any; delete f.check;
       home().state = home().state === "idle" ? "syncing" : home().state;
       pushState();
       runQueue();
@@ -311,9 +426,10 @@ export function mockApi(initial: string): Api {
     async cancelFolder(_p, key) {
       await sleep(200);
       const f = find(key)!;
-      f.state = "off"; delete f.progress;
-      f.note = "Stopped by you. Nothing was deleted; switching it on again continues safely.";
+      f.state = "off"; delete f.progress; delete f.check;
+      f.note = "Cancelled by you. Nothing was changed or deleted.";
       settled();
+      runChecks();
       runQueue();
     },
     async folderOff(_p, key) { await sleep(300); const f = find(key)!; f.state = "off"; f.outcome = ""; },
@@ -349,6 +465,9 @@ export function mockApi(initial: string): Api {
     },
     async loginStart(_p, r) {
       await sleep(700);
+      if ([w.root, ...w.folders].some((f) => ["check_queued", "checking", "queued", "linking"].includes(f.state))) {
+        throw new Error("CloudFerry is setting up folders right now. Sign in again when that is done, or cancel the folders that are still working.");
+      }
       if (r.password === "wrong") throw new Error("Apple did not accept this password.");
       return { done: false, state: "s1", question: { name: "config_2fa", help: "Check your iPhone or other Apple device for the code.", secret: false, default: "" } };
     },
@@ -369,6 +488,7 @@ export function mockApi(initial: string): Api {
       const t = window.setTimeout(() => {
         if (w.progress && home()) h.onEvent({ seq: ++seq, time: new Date().toISOString(), pair: home().name, kind: "progress", data: { ...w.progress } });
         h.onDaemon(w.up);
+        runChecks();
       }, 0);
       return () => { clearTimeout(t); hs.delete(h); };
     },

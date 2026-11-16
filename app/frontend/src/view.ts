@@ -5,7 +5,8 @@ import {
 
 export type Tone = "ok" | "info" | "warn" | "bad";
 export type BannerKind =
-  | "ok" | "syncing" | "pending" | "paused" | "offline" | "retrying" | "keyring" | "signin" | "needs-you" | "error";
+  | "ok" | "syncing" | "pending" | "paused" | "offline" | "retrying" | "keyring" | "signin" | "needs-you" | "error"
+  | "setup" | "checked";
 
 export interface Banner {
   kind: BannerKind;
@@ -13,7 +14,7 @@ export interface Banner {
   title: string;
   detail?: string;
   /** The main action next to Sync now / Pause. */
-  action?: "signin" | "review";
+  action?: "signin" | "review" | "checked";
   progress?: Progress;
   linking?: boolean;
 }
@@ -41,8 +42,54 @@ function inMinutes(iso: string | null | undefined, now: number): string {
   return m <= 1 ? "a minute" : `${m} minutes`;
 }
 
-/** One line for the top of the main window. `linking` names a folder that is being set up. */
+/** The folders that are in a stage of D-049 (check queued, checking, checked, first sync queued/running). */
+export interface SetupSummary {
+  /** Folders with work going on, in the order they are shown. */
+  active: { name: string; state: string }[];
+  /** Folders whose check is done and that wait for the user's Start. */
+  checked: string[];
+}
+
+const STAGE_WORD: Record<string, string> = { check_queued: "waiting", checking: "checking", queued: "waiting", linking: "syncing" };
+const STAGE_ORDER = ["linking", "checking", "queued", "check_queued"];
+
+export function setupSummary(items: { name: string; state: string }[]): SetupSummary | null {
+  const active = items.filter((i) => i.state in STAGE_WORD)
+    .sort((a, b) => STAGE_ORDER.indexOf(a.state) - STAGE_ORDER.indexOf(b.state));
+  const checked = items.filter((i) => i.state === "checked").map((i) => i.name);
+  return active.length + checked.length > 0 ? { active, checked } : null;
+}
+
+/** "Setting up 3 folders: Documents checking, Pictures syncing, Music waiting". */
+export function setupTitle(active: { name: string; state: string }[]): string {
+  const shown = active.slice(0, 3).map((i) => `${i.name} ${STAGE_WORD[i.state]}`).join(", ");
+  const more = active.length > 3 ? ` and ${active.length - 3} more` : "";
+  return `Setting up ${active.length} folder${active.length === 1 ? "" : "s"}: ${shown}${more}`;
+}
+
+export function checkedText(names: string[]): string {
+  return names.length === 1 ? `${names[0]} is checked and waits for you` : `${names.length} folders are checked and wait for you`;
+}
+
+/** One line for the top of the main window: the pair's state, with the setup work of the folders on top of the calm states. */
 export function bannerFor(
+  pairs: Pair[], progress: Record<string, Progress>, linking: { name: string; waiting: number } | null, now: number,
+  setup: SetupSummary | null = null,
+): Banner {
+  const b = pairBanner(pairs, progress, linking, now);
+  if (!setup || !["ok", "pending", "syncing"].includes(b.kind)) return b; // trouble comes first
+  const checked = setup.checked.length > 0;
+  if (setup.active.length === 0) {
+    return { kind: "checked", tone: "info", title: `${checkedText(setup.checked)}.`, detail: "Nothing starts until you press Start.", action: "checked" };
+  }
+  return {
+    kind: b.kind === "syncing" ? "syncing" : "setup", tone: "info", title: `${setupTitle(setup.active)}.`, linking: b.linking, progress: b.progress,
+    detail: checked ? `${checkedText(setup.checked)}.` : undefined, action: checked ? "checked" : undefined,
+  };
+}
+
+/** The banner of the worst pair. `linking` names a folder that is being set up. */
+function pairBanner(
   pairs: Pair[], progress: Record<string, Progress>, linking: { name: string; waiting: number } | null, now: number,
 ): Banner {
   const p = worstPair(pairs);

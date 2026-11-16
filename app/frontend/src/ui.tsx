@@ -97,3 +97,18 @@ export function FileList(props: { title: string; names: string[]; total: number;
     </details>
   );
 }
+
+/** Messages at the bottom of the window. A polite live region: screen readers announce them, nothing steals focus. */
+export function Toasts(props: { items: { id: number; tone: "ok" | "info" | "bad"; text: string }[]; onDismiss: (id: number) => void }) {
+  return (
+    <div className="toasts" role="status" aria-live="polite" aria-atomic="false">
+      {props.items.map((t) => (
+        <div key={t.id} className={`toast ${t.tone}`}>
+          <Icon name={t.tone === "ok" ? "check-circle" : t.tone === "info" ? "info" : "alert"} size={18} />
+          <span>{t.text}</span>
+          <button className="icon-btn" onClick={() => props.onDismiss(t.id)} aria-label="Dismiss"><Icon name="x" size={16} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}

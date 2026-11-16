@@ -1,11 +1,16 @@
 // App state: what the daemon says (status, folders, conflicts, recent activity) kept fresh by events.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, Config, Conflict, HomeFolderList, Pair } from "./api";
-import { DaemonEvent, Progress } from "./model";
+import { DaemonEvent, Progress, ROOT_KEY } from "./model";
 import { Act, actFromEvent, actFromHistory } from "./view";
 import { errText } from "./ui";
+import { moving } from "./Stages";
 
 export const RECENT = 10;
+
+/** A short message at the bottom of the window that goes away by itself. */
+export interface Toast { id: number; tone: "ok" | "info" | "bad"; text: string }
+const TOAST_MS = 9000;
 
 export interface Store {
   up: boolean | null;
@@ -27,6 +32,11 @@ export interface Store {
   notice: string;
   setNotice: (m: string) => void;
   busy: boolean;
+  toasts: Toast[];
+  toast: (text: string, tone?: Toast["tone"]) => void;
+  dismissToast: (id: number) => void;
+  /** Tell the toasts that the user stopped this folder himself (no "stopped" toast for it). */
+  userStopped: (key: string) => void;
   nav: { view: string; path: string; n: number };
   refresh: () => Promise<void>;
   reloadFolders: () => Promise<void>;
@@ -51,12 +61,24 @@ export function useStore(): Store {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastId = useRef(0);
+  const prevStates = useRef<Record<string, string> | null>(null);
+  const stopped = useRef(new Set<string>());
   const [nav, setNav] = useState({ view: "", path: "", n: 0 });
   const homeName = useRef("");
 
   const home = pairs.find((p) => p.home_mode && p.linked);
   const legacy = pairs.filter((p) => !p.home_mode);
   homeName.current = home?.name ?? "";
+
+  const dismissToast = useCallback((id: number) => setToasts((cur) => cur.filter((t) => t.id !== id)), []);
+  const toast = useCallback((text: string, tone: Toast["tone"] = "ok") => {
+    const id = ++toastId.current;
+    setToasts((cur) => [...cur.slice(-2), { id, tone, text }]);
+    window.setTimeout(() => dismissToast(id), TOAST_MS);
+  }, [dismissToast]);
+  const userStopped = useCallback((key: string) => { stopped.current.add(key); }, []);
 
   const reloadConflicts = useCallback(async () => {
     try { setConflicts(await api.listConflicts()); } catch (e) { setError(errText(e)); }
@@ -126,6 +148,8 @@ export function useStore(): Store {
         setConflicts([]);
         setError("");
         setNotice("");
+        setToasts([]);
+        prevStates.current = null;
         setEpoch((n) => n + 1);
         refresh();
       },
@@ -139,8 +163,33 @@ export function useStore(): Store {
   const key = home ? `${home.name}|${home.state}|${home.last_sync}` : "";
   useEffect(() => { if (key) reloadFolders(); else setList(null); }, [key, reloadFolders, epoch]);
 
-  // While a first link runs, or sizes are still counted, ask again every few seconds.
-  const settingUp = !!list && [...(list.folders ?? []), ...(list.root_files ? [list.root_files] : [])].some((f) => f.state === "queued" || f.state === "linking");
+  // Toasts for what the daemon did on its own: a check finished, a first sync finished, a stop with a problem.
+  useEffect(() => {
+    if (!list) { prevStates.current = null; return; }
+    const cur: Record<string, string> = {};
+    const notes: Record<string, string> = {};
+    for (const f of list.folders ?? []) { cur[f.name] = f.state; notes[f.name] = f.note ?? ""; }
+    if (list.root_files) { cur[ROOT_KEY] = list.root_files.state; notes[ROOT_KEY] = list.root_files.note ?? ""; }
+    const prev = prevStates.current;
+    prevStates.current = cur;
+    if (!prev) return;
+    for (const [k, st] of Object.entries(cur)) {
+      const was = prev[k];
+      if (!was || was === st) continue;
+      const name = k === ROOT_KEY ? "Files in your home folder" : k;
+      const checkWas = was === "check_queued" || was === "checking";
+      const linkWas = was === "queued" || was === "linking";
+      if (st === "checked" && checkWas) toast(`${name} is checked. Review it and press Start.`, "info");
+      else if (st === "on" && linkWas) toast(`${name}: the first sync is finished.`, "ok");
+      else if (st === "off" && (checkWas || linkWas || was === "checked") && !stopped.current.has(k)) {
+        toast(`${name} stopped: ${notes[k] || "something went wrong. Nothing was deleted."}`, "bad");
+      }
+      stopped.current.delete(k);
+    }
+  }, [list, toast]);
+
+  // While a check or a first link runs, or sizes are still counted, ask again every few seconds.
+  const settingUp = !!list && [...(list.folders ?? []), ...(list.root_files ? [list.root_files] : [])].some((f) => moving(f.state));
   const counting = !!list && (list.folders ?? []).some((f) => f.size_bytes < 0);
   useEffect(() => {
     if (!settingUp && !counting) return;
@@ -164,6 +213,6 @@ export function useStore(): Store {
 
   return {
     up, loaded, pairs, home, legacy, version, progress, recent, conflicts, list, listErr, config, now, epoch, error, setError,
-    notice, setNotice, busy, nav, refresh, reloadFolders, reloadConflicts, act,
+    notice, setNotice, busy, toasts, toast, dismissToast, userStopped, nav, refresh, reloadFolders, reloadConflicts, act,
   };
 }

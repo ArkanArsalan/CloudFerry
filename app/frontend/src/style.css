@@ -316,3 +316,23 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 }
 
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
+
+/* ---- background checks (D-049): stages, choices, toasts ---- */
+.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.frow-link.checked { align-items: flex-start; flex-wrap: wrap; }
+.frow-link .summary { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stage-buttons { display: inline-flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.quick-chip { text-transform: none; }
+.choices { display: grid; gap: 10px; margin: 12px 0; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; width: 100%; padding: 10px 14px; height: auto; }
+.choice span { font-weight: 400; font-size: 13px; opacity: .9; }
+.toasts { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 30; display: grid; gap: 8px;
+  width: min(520px, calc(100vw - 24px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; font-size: 14px; --t: var(--info);
+  background: var(--card); color: var(--text); border: 1px solid color-mix(in srgb, var(--t) 55%, var(--line)); box-shadow: 0 6px 20px rgb(0 0 0 / .22); }
+.toast.ok { --t: var(--ok); } .toast.bad { --t: var(--bad); }
+.toast > .icon { color: var(--t); margin-top: 1px; flex: none; }
+.toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .frow-link.checked .stage-buttons { width: 100%; }
+}
