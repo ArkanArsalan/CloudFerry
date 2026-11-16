@@ -150,6 +150,7 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 | V1-5 | **App redesign (D-048):** welcome screen with Connect to iCloud, sign-in with 2FA step, cloud folder name, home folder list with toggles and sizes, preview, Start, live main screen | 27–31, 39 | done |
 | V1-6 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
 | V1-7 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
+| V1-8 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | in-progress |
 | V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 

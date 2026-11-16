@@ -431,3 +431,18 @@ func (c *Client) HomeFilesOff(name string) (FolderOffResult, error) {
 	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "home-files/off"), nil, &r)
 	return r, err
 }
+
+// HomeFolderCheck queues the background check of a home folder (D-049); the
+// result appears in HomeFolders as state "checked" with Check.Result.
+func (c *Client) HomeFolderCheck(name, folder, mode string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(2*time.Minute, "POST", homePath(name, folder, "check"), CheckRequest{Mode: mode}, &p)
+	return p, err
+}
+
+// HomeFilesCheck queues the background check of the files directly in the home folder (D-049).
+func (c *Client) HomeFilesCheck(name, mode string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "home-files/check"), CheckRequest{Mode: mode}, &p)
+	return p, err
+}

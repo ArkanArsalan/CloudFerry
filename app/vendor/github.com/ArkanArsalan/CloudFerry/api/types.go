@@ -330,7 +330,9 @@ type FolderInfo struct {
 // HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
 type HomeFolderInfo struct {
 	Name      string `json:"name"`
-	State     string `json:"state"`          // "on", "off", "queued" or "linking" (the first link runs in the background)
+	// State: "off", "check_queued", "checking", "checked" (waits for the user's
+	// Start, D-049), "queued", "linking" (first sync in the background) or "on".
+	State     string `json:"state"`
 	Reason    string `json:"reason"`         // why an "off" folder cannot be switched on now, "" if it can (hard refusal only)
 	Note      string `json:"note,omitempty"` // a soft hint; the folder can still be switched on (D-048)
 	Outcome   string `json:"outcome"`        // result of the folder's last sync, "" if none
@@ -339,17 +341,41 @@ type HomeFolderInfo struct {
 	Suggested bool   `json:"suggested"`      // pre-selected in setup: Desktop, Documents, Pictures, Music, Videos, Downloads, Projects (D-048)
 	// Progress is the last known progress of the first link while State is "linking".
 	Progress *ProgressData `json:"progress,omitempty"`
+	// Check is the background check (D-049) while State is "check_queued",
+	// "checking" or "checked".
+	Check *CheckInfo `json:"check,omitempty"`
+	// QuickOffered: the folder is large (over 5 GB) and exists on both sides,
+	// so a quick check (size and date only) is offered (D-049).
+	QuickOffered bool `json:"quick_offered,omitempty"`
+}
+
+// CheckInfo is the state of a folder's background check (D-049): the
+// comparison with the cloud that comes before its first sync.
+type CheckInfo struct {
+	Mode    string `json:"mode"`    // "full" (compares content) or "quick" (size and date only)
+	Checked int    `json:"checked"` // files compared so far
+	Total   int    `json:"total"`   // files to compare; -1 while still listing
+	File    string `json:"file"`    // file being compared now, "" if none
+	// Result is the outcome once State is "checked": what Start will do.
+	// Start = POST .../apply with Result.Token.
+	Result *LinkPreview `json:"result,omitempty"`
+}
+
+// CheckRequest is the body of POST .../home-folders/{f}/check and .../home-files/check.
+type CheckRequest struct {
+	Mode string `json:"mode,omitempty"` // "full" (default) or "quick" (only when quick_offered)
 }
 
 // HomeRootFiles is the state of the visible files directly in the home folder
 // (synced with the files directly in the cloud folder, D-048).
 type HomeRootFiles struct {
-	State     string        `json:"state"` // "on", "off", "queued" or "linking"
+	State     string        `json:"state"` // same values as HomeFolderInfo.State
 	Count     int           `json:"count"`
 	SizeBytes int64         `json:"size_bytes"`
 	Outcome   string        `json:"outcome"`
 	Note      string        `json:"note,omitempty"`     // why the last attempt to switch it on ended (failed or stopped)
 	Progress  *ProgressData `json:"progress,omitempty"` // while State is "linking"
+	Check     *CheckInfo    `json:"check,omitempty"`    // while checking or checked (D-049)
 }
 
 // HomeFolderList is the answer of GET /v1/pairs/{name}/home-folders.
