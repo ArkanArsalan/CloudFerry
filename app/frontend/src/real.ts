@@ -18,7 +18,7 @@ export function realApi(): Api {
     resumeAll: () => S.ResumeAll(),
     confirmDeletes: (p) => S.ConfirmDeletes(p),
     listFolders: (p) => S.HomeFolders(p),
-    previewFolder: (p, k) => (isRoot(k) ? S.HomeFilesPreview(p) : S.HomeFolderPreview(p, k)),
+    checkFolder: async (p, k, mode) => { await (isRoot(k) ? S.HomeFilesCheck(p, mode) : S.HomeFolderCheck(p, k, mode)); },
     applyFolder: async (p, k, token) => { await (isRoot(k) ? S.HomeFilesApply(p, token) : S.HomeFolderApply(p, k, token)); },
     cancelFolder: async (p, k) => { await (isRoot(k) ? S.HomeFilesCancel(p) : S.HomeFolderCancel(p, k)); },
     folderOff: async (p, k) => { await (isRoot(k) ? S.HomeFilesOff(p) : S.HomeFolderOff(p, k)); },

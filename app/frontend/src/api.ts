@@ -3,7 +3,7 @@
 // is chosen ONLY when the URL has ?mock=<state> (never by guessing, so the real app
 // can never show demo data by mistake).
 import type {
-  AddPairRequest, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderList, LinkPreview,
+  AddPairRequest, CheckInfo, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
   LoginContinueRequest, LoginStartRequest, LoginStep, Pair, ResolveRequest, Status, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import type { DaemonEvent } from "./model";
@@ -11,7 +11,7 @@ import { realApi } from "./real";
 import { mockApi } from "./mock";
 
 export type {
-  AddPairRequest, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderList, LinkPreview,
+  AddPairRequest, CheckInfo, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
   LoginStep, Pair, ResolveRequest, Status, TrashItem,
 };
 
@@ -35,7 +35,7 @@ export interface Handlers {
 }
 
 export type Tab = "status" | "activity" | "conflicts" | "trash" | "settings";
-export type SetupStep = "welcome" | "cloud" | "signin" | "twofa" | "choose" | "preview" | "start";
+export type SetupStep = "welcome" | "cloud" | "signin" | "twofa" | "choose";
 
 /** What a mock state asks the shell to show first (never set by the real api). */
 export interface MockStart {
@@ -45,7 +45,8 @@ export interface MockStart {
   signinError?: string;
   twofaError?: string;
   signInDialog?: boolean;
-  startRunning?: boolean;
+  /** Opens a dialog on a folder row at first paint (screenshots). */
+  dialog?: { kind: "quick" | "review"; key: string };
 }
 
 export interface Api {
@@ -60,9 +61,11 @@ export interface Api {
   confirmDeletes(pair: string): Promise<void>;
   /** The folders of the home folder; ROOT_KEY is the files directly in it (list.root_files). */
   listFolders(pair: string): Promise<HomeFolderList>;
-  previewFolder(pair: string, key: string): Promise<LinkPreview>;
-  /** Queues the first link (runs in the background; see listFolders for its state). */
+  /** Queues the background check (D-049); mode "full" or "quick" (only when quick_offered). */
+  checkFolder(pair: string, key: string, mode: "full" | "quick"): Promise<void>;
+  /** Start of a checked folder: queues the first sync with the token of its check result. */
   applyFolder(pair: string, key: string, token: string): Promise<void>;
+  /** Cancels a folder in any in-between state (check queued, checking, checked, queued, linking). */
   cancelFolder(pair: string, key: string): Promise<void>;
   folderOff(pair: string, key: string): Promise<void>;
   listConflicts(): Promise<Conflict[]>;

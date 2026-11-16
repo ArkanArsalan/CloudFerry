@@ -328,3 +328,38 @@ func TestHomeFoldersKeepsSizesAndRootFiles(t *testing.T) {
 		t.Fatalf("got %+v %v", l, err)
 	}
 }
+
+func TestHomeChecksReachTheDaemon(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(b))
+		mu.Unlock()
+		w.Write([]byte(`{}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	s := New(sock, &rec{})
+	if _, err := s.HomeFolderCheck("p", "Documents", "quick"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HomeFilesCheck("p", "full"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 || !strings.HasPrefix(got[0], "POST /v1/pairs/p/home-folders/Documents/check") || !strings.Contains(got[0], `"mode":"quick"`) ||
+		!strings.HasPrefix(got[1], "POST /v1/pairs/p/home-files/check") || !strings.Contains(got[1], `"mode":"full"`) {
+		t.Fatalf("got %q", got)
+	}
+}

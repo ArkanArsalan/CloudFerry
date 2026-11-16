@@ -242,6 +242,17 @@ func (s *Service) HomeFolderCancel(pair, folder string) (api.Pair, error) {
 	return s.client.HomeFolderCancel(pair, folder)
 }
 
+// HomeFolderCheck queues the background check of a home folder (D-049); mode is "full" or "quick".
+// The result shows up in HomeFolders as state "checked"; Start is HomeFolderApply with Check.Result.Token.
+func (s *Service) HomeFolderCheck(pair, folder, mode string) (api.Pair, error) {
+	return s.client.HomeFolderCheck(pair, folder, mode)
+}
+
+// HomeFilesCheck queues the background check of the files directly in the home folder (D-049).
+func (s *Service) HomeFilesCheck(pair, mode string) (api.Pair, error) {
+	return s.client.HomeFilesCheck(pair, mode)
+}
+
 // HomeFolderOff stops syncing a home folder; neither side is touched.
 func (s *Service) HomeFolderOff(pair, folder string) (api.FolderOffResult, error) {
 	return s.client.HomeFolderOff(pair, folder)

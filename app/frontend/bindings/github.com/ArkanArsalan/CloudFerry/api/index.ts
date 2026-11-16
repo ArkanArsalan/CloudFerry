@@ -3,6 +3,7 @@
 
 export type {
     AddPairRequest,
+    CheckInfo,
     Config,
     ConfigDaemon,
     ConfigPair,

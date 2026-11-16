@@ -18,6 +18,38 @@ export interface AddPairRequest {
 }
 
 /**
+ * CheckInfo is the state of a folder's background check (D-049): the
+ * comparison with the cloud that comes before its first sync.
+ */
+export interface CheckInfo {
+    /**
+     * "full" (compares content) or "quick" (size and date only)
+     */
+    "mode": string;
+
+    /**
+     * files compared so far
+     */
+    "checked": number;
+
+    /**
+     * files to compare; -1 while still listing
+     */
+    "total": number;
+
+    /**
+     * file being compared now, "" if none
+     */
+    "file": string;
+
+    /**
+     * Result is the outcome once State is "checked": what Start will do.
+     * Start = POST .../apply with Result.Token.
+     */
+    "result"?: LinkPreview | null;
+}
+
+/**
  * Config is the effective configuration (GET /v1/config). It holds no secrets.
  */
 export interface Config {
@@ -230,7 +262,8 @@ export interface HomeFolderInfo {
     "name": string;
 
     /**
-     * "on", "off", "queued" or "linking" (the first link runs in the background)
+     * State: "off", "check_queued", "checking", "checked" (waits for the user's
+     * Start, D-049), "queued", "linking" (first sync in the background) or "on".
      */
     "state": string;
 
@@ -268,6 +301,18 @@ export interface HomeFolderInfo {
      * Progress is the last known progress of the first link while State is "linking".
      */
     "progress"?: ProgressData | null;
+
+    /**
+     * Check is the background check (D-049) while State is "check_queued",
+     * "checking" or "checked".
+     */
+    "check"?: CheckInfo | null;
+
+    /**
+     * QuickOffered: the folder is large (over 5 GB) and exists on both sides,
+     * so a quick check (size and date only) is offered (D-049).
+     */
+    "quick_offered"?: boolean;
 }
 
 /**
@@ -293,7 +338,7 @@ export interface HomeFolderList {
  */
 export interface HomeRootFiles {
     /**
-     * "on", "off", "queued" or "linking"
+     * same values as HomeFolderInfo.State
      */
     "state": string;
     "count": number;
@@ -309,6 +354,11 @@ export interface HomeRootFiles {
      * while State is "linking"
      */
     "progress"?: ProgressData | null;
+
+    /**
+     * while checking or checked (D-049)
+     */
+    "check"?: CheckInfo | null;
 }
 
 /**

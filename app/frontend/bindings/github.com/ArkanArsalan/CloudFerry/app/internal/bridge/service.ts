@@ -134,6 +134,13 @@ export function HomeFilesCancel(pair: string): $CancellablePromise<api$0.Pair> {
 }
 
 /**
+ * HomeFilesCheck queues the background check of the files directly in the home folder (D-049).
+ */
+export function HomeFilesCheck(pair: string, mode: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(1204737464, pair, mode);
+}
+
+/**
  * HomeFilesOff stops syncing the files directly in the home folder; neither side is touched.
  */
 export function HomeFilesOff(pair: string): $CancellablePromise<api$0.FolderOffResult> {
@@ -160,6 +167,14 @@ export function HomeFolderApply(pair: string, folder: string, token: string): $C
  */
 export function HomeFolderCancel(pair: string, folder: string): $CancellablePromise<api$0.Pair> {
     return $Call.ByID(1392727331, pair, folder);
+}
+
+/**
+ * HomeFolderCheck queues the background check of a home folder (D-049); mode is "full" or "quick".
+ * The result shows up in HomeFolders as state "checked"; Start is HomeFolderApply with Check.Result.Token.
+ */
+export function HomeFolderCheck(pair: string, folder: string, mode: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(2978274367, pair, folder, mode);
 }
 
 /**
