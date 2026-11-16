@@ -3,11 +3,11 @@
 ## Where we are now
 
 - **Done:** v0.1 to v0.6 are built and passed QA (the COPR build moved into v1.0).
-- **Only one milestone is left: v1.0, the public release (3 tasks, D-043).**
+- **Only one milestone is left: v1.0, the public release (D-043).**
 - **Waiting for Arkan:**
-  1. Real-iCloud and on-screen tests: the app (`docs/reports/M-C.md`), folder toggles (`M-FT.md`), Nautilus (`docs/TESTING-v0.4.md`), keyring.
-  2. The four questions at the end of `docs/reports/M-R2.md`: new folders in folder mode, small-folder delete guard, fast single-file upload, license + COPR name.
-- **Status 2026-11-16:** everything buildable for v1.0 is done and reviewed (V1-2a–d, V1-4…V1-7, V1-3 preparation; `docs/reports/M-1.0.md` + addendum). **WAITING for Arkan:** `make selftest`, then the real-iCloud checklist in `docs/TESTING-v1.0.md` (findings become more V1-1 fixes), then publishing (Fedora account for COPR, tag, GitHub release).
+  1. Real-iCloud and on-screen tests: the app (`docs/reports/M-0.5.md`), folder toggles (`docs/reports/M-0.2.md`, part 1), Nautilus (`docs/TESTING-v0.4.md`), keyring.
+  2. The four questions at the end of `docs/reports/M-0.2.md` (part 3): new folders in folder mode, small-folder delete guard, fast single-file upload, license + COPR name.
+- **Status 2026-11-16:** everything buildable for v1.0 is done and reviewed (T-1.0.2–T-1.0.5, T-1.0.6…T-1.0.9, T-1.0.11 preparation; `docs/reports/M-1.0.md` + addendum). **WAITING for Arkan:** `make selftest`, then the real-iCloud checklist in `docs/TESTING-v1.0.md` (findings become more T-1.0.1 fixes), then publishing (Fedora account for COPR, tag, GitHub release).
 - **v2.0 (later):** download on click (D-046).
 
 ## How this file works
@@ -16,7 +16,7 @@
 - Status values: `todo` / `in-progress` / `done`.
 - Per task: developer → Planner checks (gofmt, vet, tests) → commit → short report (from v1.0: chat + CHANGELOG only, no report file).
 - One qa-reviewer pass per milestone, after its last task (D-032). Spikes write a note in `docs/spikes/`.
-- Follow-up tasks found during a milestone (fixes, small extras) are added to that milestone's table with a short ID (e.g. `FT-2`, `CO-1`).
+- **Naming:** a task is `T-<version>.<number>` (e.g. `T-0.2.13` = v0.2, task 13); a milestone is `M-<version>`. Follow-up tasks found during a milestone (fixes, small extras) get the next free number in their version. Reports use the same names: `docs/reports/T-0.2.13.md`, `docs/reports/M-0.2.md` (D-050).
 - Review notes that are not fixed right away go in **Carry-over notes** at the end of this file.
 
 Note on order: from 2026-11-14 the work jumped ahead to get the desktop app running first (D-037), so v0.3 and v0.5 were finished before parts of v0.2 and v0.4. The tables below show each task in its own version, whatever order it was built in.
@@ -64,12 +64,12 @@ Note on order: from 2026-11-14 the work jumped ahead to get the desktop app runn
 | T-0.2.10 | **Spike:** folder toggles as per-folder sync units (`docs/spikes/folder-toggles.md`) | 39 | done |
 | T-0.2.11 | Sync units: per-folder bisync state, root-files unit, selection in pair state | 39 | done |
 | T-0.2.12 | Toggle on/off flows (first link per folder, keep/remove local copy), new-folder rules, `cloudferry folders` CLI | 39 | done |
-| FT-2 | One blocked folder no longer blocks the whole pair | 39 | done |
-| FT-3 | Back from folder mode to "sync everything" (`cloudferry folders disable`) | 39 | done |
-| FX-1 | Fault-test follow-ups: rclone stops when the daemon dies; look-alike (NFC/NFD) name warning | 7, 11 | done |
-| HX-1 | Second, independent mount check (statfs) | 1 | done |
-| CO-1, CO-2 | Carry-over fixes | | done |
-| M-0.2 | Milestone QA + reports: `M-FT.md` (folder toggles), `M-R1.md`, `M-R2.md` | | done (real-iCloud test by Arkan pending) |
+| T-0.2.13 | One blocked folder no longer blocks the whole pair | 39 | done |
+| T-0.2.14 | Back from folder mode to "sync everything" (`cloudferry folders disable`) | 39 | done |
+| T-0.2.15 | Fault-test follow-ups: rclone stops when the daemon dies; look-alike (NFC/NFD) name warning | 7, 11 | done |
+| T-0.2.16 | Second, independent mount check (statfs) | 1 | done |
+| T-0.2.17, T-0.2.18 | Carry-over fixes | | done |
+| M-0.2 | Milestone QA + report: `M-0.2.md` (three parts: folder toggles, QA round, v0.2 complete) | | done (real-iCloud test by Arkan pending) |
 
 ## v0.3 Daemon API
 
@@ -90,8 +90,8 @@ Note on order: from 2026-11-14 the work jumped ahead to get the desktop app runn
 | T-0.3.13 | Folder endpoints: list folders with on/off, toggle | 39 | done (with T-0.2.12) |
 | T-0.3.14 | **Spike:** creating an `iclouddrive` remote non-interactively (`docs/spikes/icloud-login.md`) | 40 | done (real-account login UNVERIFIED) |
 | T-0.3.15 | `cloudferry login`: create/refresh the remote in CloudFerry's own encrypted rclone config | 23, 40 | done |
-| FS-2 | Exact per-file errors from rclone's JSON log | 20 | done |
-| M-0.3 | Milestone QA + report: `M-C.md` (covers v0.3 and v0.5) | | done |
+| T-0.3.16 | Exact per-file errors from rclone's JSON log | 20 | done |
+| M-0.3 | Milestone QA + report: `M-0.5.md` (covers v0.3 and v0.5) | | done |
 
 ## v0.4 Nautilus integration
 
@@ -121,38 +121,38 @@ Prerequisite: `sudo dnf install nautilus-python`.
 | T-0.5.7 | "Connect iCloud" onboarding in the app (Apple ID, password, 2FA) and first link with preview (D-035, D-039) | 31, 40 | done |
 | T-0.5.8 | Expiry notification with re-login | 22, 31 | done |
 | T-0.5.9 | Folder toggles screen: list, switch on (preview) / off (keep or remove local copy) | 30, 39 | done |
-| APP-1 | Confirm deletes in the app after the delete guard stops a sync | 9 | done |
-| APP-2 | Nautilus "Show conflict versions" opens the app on that conflict | 26, 29 | done |
-| M-0.5 | Milestone QA + report: `M-C.md` | | done (on-screen check by Arkan pending) |
+| T-0.5.10 | Confirm deletes in the app after the delete guard stops a sync | 9 | done |
+| T-0.5.11 | Nautilus "Show conflict versions" opens the app on that conflict | 26, 29 | done |
+| M-0.5 | Milestone QA + report: `M-0.5.md` | | done (on-screen check by Arkan pending) |
 
 ## v0.6 Packaging
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
 | T-0.6.1 | RPM spec: binary, user unit, extension, icons; rclone as a dependency (D-035) | 32, 40 | done (RPM not built yet: rpm-build missing) |
-| T-0.6.2 | COPR project and build | 32 | moved to V1-3 |
+| T-0.6.2 | COPR project and build | 32 | moved to T-1.0.11 |
 | T-0.6.3 | Flatpak feasibility + manifest for the desktop app | 32 | done (no Flatpak for now) |
 | T-0.6.4 | Install/upgrade/uninstall docs, release checklist | 32 | done |
 | M-0.6 | Milestone report | | merged into M-1.0 |
 
 ## v1.0 Public release (the last milestone)
 
-From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 QA pass, 1 report**. No per-task report files. Each task gets a few lines in chat and in `docs/CHANGELOG.md`, and everything goes into `docs/reports/M-1.0.md` at the end.
+From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**. No per-task report files. Each task gets a few lines in chat and in `docs/CHANGELOG.md`, and everything goes into `docs/reports/M-1.0.md` at the end.
 
 | ID | Task | FRs | Status |
 |---|---|---|---|
-| V1-1 | **Fix what Arkan's tests find:** the app, folder toggles, Nautilus, keyring, iCloud login/2FA. All findings in one batch, plus the open carry-over notes below | all | in-progress (fixes as Arkan tests) |
-| V1-2a | **Folder model (D-046), daemon side:** home folders (`~/Documents` ↔ `Fedora Link/Documents`), one-sided new folders switch on automatically, default name `Fedora Link`, API + CLI | 38, 39 | done |
-| V1-2b | **Delete-guard floor (D-045):** fewer than 5 deletes never trip the guard (computed `--max-delete`, no automatic force) | 9 | done |
-| V1-2d | **Home folders everywhere:** watcher (instant sync), per-file status/Nautilus emblems, conflict scanner, look-alike scan, trash restore back to the home folder | 2, 9, 20, 25, 39 | done |
-| V1-2c | **App:** setup default `Fedora Link`, Home folders screen (switch on/off with preview) | 30, 39 | done |
-| V1-4 | **Home mode, daemon (D-048):** home folder ↔ `Fedora Link`, top-level files, folder sizes and suggested folders for the tree, new cloud folders created in `~` | 38, 39, 40 | done |
-| V1-5 | **App redesign (D-048):** welcome screen with Connect to iCloud, sign-in with 2FA step, cloud folder name, home folder list with toggles and sizes, preview, Start, live main screen | 27–31, 39 | done |
-| V1-6 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
-| V1-7 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
-| V1-8 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | done |
-| V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
-| M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
+| T-1.0.1 | **Fix what Arkan's tests find:** the app, folder toggles, Nautilus, keyring, iCloud login/2FA. All findings in one batch, plus the open carry-over notes below | all | in-progress (fixes as Arkan tests) |
+| T-1.0.2 | **Folder model (D-046), daemon side:** home folders (`~/Documents` ↔ `Fedora Link/Documents`), one-sided new folders switch on automatically, default name `Fedora Link`, API + CLI | 38, 39 | done |
+| T-1.0.3 | **Delete-guard floor (D-045):** fewer than 5 deletes never trip the guard (computed `--max-delete`, no automatic force) | 9 | done |
+| T-1.0.4 | **App:** setup default `Fedora Link`, Home folders screen (switch on/off with preview) | 30, 39 | done |
+| T-1.0.5 | **Home folders everywhere:** watcher (instant sync), per-file status/Nautilus emblems, conflict scanner, look-alike scan, trash restore back to the home folder | 2, 9, 20, 25, 39 | done |
+| T-1.0.6 | **Home mode, daemon (D-048):** home folder ↔ `Fedora Link`, top-level files, folder sizes and suggested folders for the tree, new cloud folders created in `~` | 38, 39, 40 | done |
+| T-1.0.7 | **App redesign (D-048):** welcome screen with Connect to iCloud, sign-in with 2FA step, cloud folder name, home folder list with toggles and sizes, preview, Start, live main screen | 27–31, 39 | done |
+| T-1.0.8 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
+| T-1.0.9 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
+| T-1.0.10 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | done |
+| T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
+| M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
 ## After v1.0 (not planned)
 
@@ -164,11 +164,11 @@ Old notes (v0.1–v0.6) are in `docs/reports/carry-over-archive.md`. Still open,
 
 | From | Carry to | Note |
 |---|---|---|
-| T-0.2.11 | V1-1 if Arkan hits it | Pending count stays up for all folders while one is blocked; one confirm covers all guard-blocked folders. |
-| T-0.2.12 | V1-1 | Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed. Pairs named `enable`/`on`/`off` cannot be listed from the CLI. The app should say that a folder removed with "remove local copy" is purged with the trash after the retention period. |
-| M-FT QA | later (harmless) | An abandoned switch-on preview leaves an empty local folder and markers. |
-| M-1.0 QA | later (minor) | Small check-then-run gap for home folders (a symlink swap right after the check; delete guard + trash cover it). autoNew adds one cloud folder listing per full run. Trash entries trashed by home folders before V1-2d restore under the pair folder. Case-only name clash (`documents` vs `Documents`) between a home folder and an iCloud folder is not checked. A cloud-only new folder with the same name as a home folder that is off gets switched on as a normal folder, which then blocks switching that home folder on. |
+| T-0.2.11 | T-1.0.1 if Arkan hits it | Pending count stays up for all folders while one is blocked; one confirm covers all guard-blocked folders. |
+| T-0.2.12 | T-1.0.1 | Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed. Pairs named `enable`/`on`/`off` cannot be listed from the CLI. The app should say that a folder removed with "remove local copy" is purged with the trash after the retention period. |
+| M-0.2 QA | later (harmless) | An abandoned switch-on preview leaves an empty local folder and markers. |
+| M-1.0 QA | later (minor) | Small check-then-run gap for home folders (a symlink swap right after the check; delete guard + trash cover it). autoNew adds one cloud folder listing per full run. Trash entries trashed by home folders before T-1.0.5 restore under the pair folder. Case-only name clash (`documents` vs `Documents`) between a home folder and an iCloud folder is not checked. A cloud-only new folder with the same name as a home folder that is off gets switched on as a normal folder, which then blocks switching that home folder on. |
 | M-1.0 fixes | later (minor) | The delete floor counts folder entries too, so in a small folder that has subfolders, deleting all of its files (not the subfolders) can pass without asking. The files still go to the trash. |
-| V1-4/5 QA | later (minor) | Home mode: a cloud folder `documents` next to a local `Documents` is created as a second folder `~/documents` (the name check is case-sensitive). The "Files directly in your home folder" row is pre-selected in setup (Planner: kept, it goes through the preview like every folder). |
-| V1-1 fix 3 | later (minor) | Failure/stop notes of a folder switch-on are kept in memory only (gone after a daemon restart; the folder is then just off). Between two queued switch-ons one normal sync may run. Apply needs the preview from the same daemon run (Planner decision: accepted, a restart asks for a new preview). |
-| V1-8 | later (minor) | Onboarding always starts a full check (a huge folder that exists on both sides gets the Quick choice only when switched on from the Status tab). The app computes "N ahead" itself; switch it to CheckInfo.queue_pos. A quick check holds both file listings in memory (fine for normal folders). Login is allowed while a check only waits as "checked". |
+| T-1.0.6/5 QA | later (minor) | Home mode: a cloud folder `documents` next to a local `Documents` is created as a second folder `~/documents` (the name check is case-sensitive). The "Files directly in your home folder" row is pre-selected in setup (Planner: kept, it goes through the preview like every folder). |
+| T-1.0.1 fix 3 | later (minor) | Failure/stop notes of a folder switch-on are kept in memory only (gone after a daemon restart; the folder is then just off). Between two queued switch-ons one normal sync may run. Apply needs the preview from the same daemon run (Planner decision: accepted, a restart asks for a new preview). |
+| T-1.0.10 | later (minor) | Onboarding always starts a full check (a huge folder that exists on both sides gets the Quick choice only when switched on from the Status tab). The app computes "N ahead" itself; switch it to CheckInfo.queue_pos. A quick check holds both file listings in memory (fine for normal folders). Login is allowed while a check only waits as "checked". |

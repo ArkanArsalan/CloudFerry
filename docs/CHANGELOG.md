@@ -25,60 +25,61 @@ One line per completed task, newest last.
 - 2026-11-14 B1: daemon API on a unix socket; pause/resume; CLI uses the API.
 - 2026-11-14 B2: event stream with progress, SQLite history (modernc.org/sqlite, +6.6 MB binary), conflicts and trash in the API, cloudferry log and watch.
 - 2026-11-14 B3: desktop notifications (gdbus), login-expiry warning, auth status, cloudferry login with a CloudFerry-owned rclone config (own-config mode; advanced mode unchanged); login spike notes.
-- 2026-11-14 M-B: quick QA over steps A+B: APPROVE; fixed login password exposure in argv (security review), pause clears a pending delete confirmation, history writes queued, stale-lock test race.
+- 2026-11-14 M-0.3 QA: quick QA over steps A+B: APPROVE; fixed login password exposure in argv (security review), pause clears a pending delete confirmation, history writes queued, stale-lock test race.
 - 2026-11-14 C1: desktop app preview (Wails v3, React): status cards, sync now, pause/resume, live activity, tray menu, hide to tray; public api package for clients.
 - 2026-11-14 C3a: conflict resolver (keep original / copy / both; discarded version to trash), read-only settings, open folder / open in iCloud / edit config in the app.
 - 2026-11-14 C3b: in-app onboarding: daemon starts without config; add a folder, connect iCloud (Apple ID, password, 2FA) and first link with preview through the API; Sign in again; pairs added and linked without a restart.
-- 2026-11-14 M-C: quick QA over step C: APPROVE. Fast path to the desktop app complete; report docs/reports/M-C.md.
+- 2026-11-14 M-0.5: quick QA over step C: APPROVE. Fast path to the desktop app complete; report docs/reports/M-0.5.md.
 - 2026-11-14 T-0.2.10: folder-toggles spike done; design accepted (D-040).
 - 2026-11-14 T-0.2.11: sync units engine (whole mode unchanged; units mode runs folders one by one).
 - 2026-11-14 T-0.2.12 + T-0.3.13: folder toggles API and `cloudferry folders` (enable, on, off).
 - 2026-11-14 T-0.5.9: Folders screen in the app (toggles, preview, keep or trash local copy).
-- 2026-11-14 M-FT: folder toggles milestone, QA APPROVE (5 safety tests added).
+- 2026-11-14 M-0.2 (part 1): folder toggles milestone, QA APPROVE (5 safety tests added).
 - 2026-11-14 T-0.3.4: per-file status API and files event.
 - 2026-11-14 T-0.4.2–4: Nautilus extension core (emblems, status column, live refresh).
 - 2026-11-14 T-0.4.5–7: Nautilus right-click menu, `cloudferry integration`, v0.4 checklist.
 - 2026-11-14 M-0.4: Nautilus integration milestone, QA APPROVE; graphify (code-only) run.
 - 2026-11-14 T-0.3.10: own rclone config encrypted with a key in the Secret Service.
-- 2026-11-14 CO-1: carry-over fixes (enable sync via syncer, CLI confirm, app warning, Nautilus cache cap).
+- 2026-11-14 T-0.2.17: carry-over fixes (enable sync via syncer, CLI confirm, app warning, Nautilus cache cap).
 - 2026-11-14 T-0.6.1/T-0.6.4: RPM spec (3 packages), tarball/rpm make targets, system-copy awareness in service/integration commands, INSTALL.md and RELEASE.md.
 - 2026-11-14 T-0.2.6: changed-paths spike; FR-13 re-scoped to per-folder runs (D-041).
 - 2026-11-14 T-0.2.7: folder-mode syncs only the changed folders (D-041).
 - 2026-11-14 T-0.2.8: fault-injection e2e tests (8), no data-loss bug found.
-- 2026-11-14 FT-2: one blocked folder no longer blocks the pair (attention state).
-- 2026-11-14 APP-1: Confirm deletes panel in the desktop app.
-- 2026-11-14 FX-1: rclone stops with the daemon (Pdeathsig); NFC/NFD look-alike name warning.
-- 2026-11-14 FT-3: folder mode can be switched back to whole sync.
+- 2026-11-14 T-0.2.13: one blocked folder no longer blocks the pair (attention state).
+- 2026-11-14 T-0.5.10: Confirm deletes panel in the desktop app.
+- 2026-11-14 T-0.2.15: rclone stops with the daemon (Pdeathsig); NFC/NFD look-alike name warning.
+- 2026-11-14 T-0.2.14: folder mode can be switched back to whole sync.
 - 2026-11-14 T-0.6.3: Flatpak spike; no Flatpak for now.
-- 2026-11-14 M-R1: milestone QA since M-0.4, APPROVE; KeyUnavailable misclassification fixed.
-- 2026-11-14 HX-1: statfs check added to the sync-folder mount guard.
-- 2026-11-14 FS-2: per-file error state from rclone's JSON object field.
-- 2026-11-14 APP-2: Nautilus opens the app on the Conflicts view with the file highlighted.
+- 2026-11-14 M-0.2 (part 2): milestone QA since M-0.4, APPROVE; KeyUnavailable misclassification fixed.
+- 2026-11-14 T-0.2.16: statfs check added to the sync-folder mount guard.
+- 2026-11-14 T-0.3.16: per-file error state from rclone's JSON object field.
+- 2026-11-14 T-0.5.11: Nautilus opens the app on the Conflicts view with the file highlighted.
 - 2026-11-14 T-0.2.4: multi-pair supervision (panic isolation, max 2 concurrent syncs).
-- 2026-11-14 M-R2: v0.2 complete + hardening round, QA APPROVE.
-- 2026-11-14 CO-2: small carry-over fixes; start-up scan for look-alike names.
+- 2026-11-14 M-0.2 (part 3): v0.2 complete + hardening round, QA APPROVE.
+- 2026-11-14 T-0.2.18: small carry-over fixes; start-up scan for look-alike names.
 - 2026-11-15 Housekeeping (D-042): TASKS.md rewritten as one list in version order; stakeholder renamed Bezon → Arkan in all docs; unused qa-tester and code-reviewer agents deleted.
-- 2026-11-15 Plan simplified (D-043): remaining work is one milestone, v1.0 public release, in 3 tasks (V1-1 test fixes, V1-2 answers, V1-3 COPR + release); old carry-over notes archived.
+- 2026-11-15 Plan simplified (D-043): remaining work is one milestone, v1.0 public release, in 3 tasks (T-1.0.1 test fixes, T-1.0.2–T-1.0.5 answers, T-1.0.11 COPR + release); old carry-over notes archived.
 - 2026-11-15 D-044: Arkan answered 3 questions (keep safe sync, auto repair yes, conflict tie ok); module path renamed to github.com/ArkanArsalan/CloudFerry.
 - 2026-11-15 D-045: delete guard floor 5, Apache-2.0, COPR name cloudferry; new folder model under discussion.
 - 2026-11-15 D-046: v1.0 folder model (Fedora Link default, home folders, one-sided new folders auto-on); download on click moved to v2.0.
-- 2026-11-15 V1-2b: delete-guard floor, fewer than 5 deletes never trip (computed --max-delete from the unit's listing, no force); e2e UC5 updated.
-- 2026-11-15 V1-2a: Fedora Link defaults, home folders (~/Documents <-> Fedora Link/Documents, path checks before every run), one-sided new folders switch on automatically, /home-folders API + 'cloudferry folders home' CLI.
-- 2026-11-15 V1-2c: app Setup defaults to Fedora Link; Home folders section with switch on (preview) / off.
-- 2026-11-15 V1-2d: home folders get instant sync (watcher per home folder), file status/emblems, conflicts, look-alike scan, trash restore back into the home folder.
-- 2026-11-15 V1-3 (prep): spec 1.0.0 with SPDX license, THIRD-PARTY-LICENSES, .copr/Makefile + make srpm, README/INSTALL/RELEASE docs, release notes. Publishing waits for Arkan.
+- 2026-11-15 T-1.0.3: delete-guard floor, fewer than 5 deletes never trip (computed --max-delete from the unit's listing, no force); e2e UC5 updated.
+- 2026-11-15 T-1.0.2: Fedora Link defaults, home folders (~/Documents <-> Fedora Link/Documents, path checks before every run), one-sided new folders switch on automatically, /home-folders API + 'cloudferry folders home' CLI.
+- 2026-11-15 T-1.0.4: app Setup defaults to Fedora Link; Home folders section with switch on (preview) / off.
+- 2026-11-15 T-1.0.5: home folders get instant sync (watcher per home folder), file status/emblems, conflicts, look-alike scan, trash restore back into the home folder.
+- 2026-11-15 T-1.0.11 (prep): spec 1.0.0 with SPDX license, THIRD-PARTY-LICENSES, .copr/Makefile + make srpm, README/INSTALL/RELEASE docs, release notes. Publishing waits for Arkan.
 - 2026-11-15 M-1.0 fixes (QA APPROVE with conditions): delete floor no longer lets a small folder be emptied without asking (D-047); Nautilus menu inside home folders; a new cloud folder named like a home folder is not switched on automatically.
 - 2026-11-15 M-1.0: milestone report, graphify; waiting for Arkan's tests and publishing.
-- 2026-11-15 V1-1 fix 1: 'cloudferry service install' works before setup (no config file yet) and points new users to the app; missing-config help no longer asks for an own rclone remote.
-- 2026-11-15 D-048: home mode (whole home folder <-> Fedora Link, toggles per top-level folder) and app redesign planned as V1-4, V1-5.
-- 2026-11-15 V1-4: home mode daemon (home folder <-> Fedora Link, top-level files only via strict filters, sizes + suggested folders, new cloud folders created in ~, Pair.home_mode).
-- 2026-11-15 V1-5: app redesign (welcome, cloud folder name, sign-in + 2FA, choose folders with sizes, preview, start with per-folder progress, live main screen).
-- 2026-11-15 V1-4/5 QA (CHANGES REQUIRED → fixed): generic folder API refused on home-mode pairs (could trash ~/Pictures), soft notes no longer lock toggles, empty created folders cleaned up, old-pair overlap with home folders refused, cloud listing cached 30 s for polling.
-- 2026-11-15 V1-1 fix 2: a failed first link now says why (rclone's error in the app message, failed-*/rclone.log, journal WARN, history entry); failed automatic switch-ons are reported too.
-- 2026-11-15 V1-1 fix 3: switching a folder on runs in the background, one at a time per pair, with live progress, Cancel (nothing deleted) and a clear note on failure; the app can be closed meanwhile.
+- 2026-11-15 T-1.0.1 fix 1: 'cloudferry service install' works before setup (no config file yet) and points new users to the app; missing-config help no longer asks for an own rclone remote.
+- 2026-11-15 D-048: home mode (whole home folder <-> Fedora Link, toggles per top-level folder) and app redesign planned as T-1.0.6, T-1.0.7.
+- 2026-11-15 T-1.0.6: home mode daemon (home folder <-> Fedora Link, top-level files only via strict filters, sizes + suggested folders, new cloud folders created in ~, Pair.home_mode).
+- 2026-11-15 T-1.0.7: app redesign (welcome, cloud folder name, sign-in + 2FA, choose folders with sizes, preview, start with per-folder progress, live main screen).
+- 2026-11-15 T-1.0.6/5 QA (CHANGES REQUIRED → fixed): generic folder API refused on home-mode pairs (could trash ~/Pictures), soft notes no longer lock toggles, empty created folders cleaned up, old-pair overlap with home folders refused, cloud listing cached 30 s for polling.
+- 2026-11-15 T-1.0.1 fix 2: a failed first link now says why (rclone's error in the app message, failed-*/rclone.log, journal WARN, history entry); failed automatic switch-ons are reported too.
+- 2026-11-15 T-1.0.1 fix 3: switching a folder on runs in the background, one at a time per pair, with live progress, Cancel (nothing deleted) and a clear note on failure; the app can be closed meanwhile.
 - 2026-11-16 Pre-release review (CHANGES REQUIRED → fixed): 'cloudferry link'/whole-pair runs refused on home-mode pairs (fail-closed guard), a switched-off folder never comes back by itself, at most 3 new cloud folders switch on automatically per look, history.db 0600, damaged pair state recovery steps, preview tokens cleared, INSTALL + config example updated.
-- 2026-11-16 V1-6: app UI rebuilt per UI-PROMPT (onboarding with steps, tabs, status banner, folder chips with progress and Cancel, delete guard panel, Activity/Conflicts/Trash/Settings, light/dark, demo data only with ?mock=).
-- 2026-11-16 V1-7: sandbox self-test (make selftest, 23 pass / 1 skip), docs/TESTING-v1.0.md; M-1.0 addendum.
-- 2026-11-16 D-049: background check before a folder's first sync (planned as V1-8).
-- 2026-11-16 V1-8: background checks (5-step setup, live check counts, every folder waits for Start, quick check for large folders, Review/Start/Cancel, in-app toasts, desktop pop-ups for checked/synced/stopped, locks while a folder is set up).
-- 2026-11-16 V1-1 fix 4: sign-in errors in plain words (Apple busy/limiting, wrong password, wrong code, account check, offline, ADP); raw rclone text only in the log (secrets scrubbed).
+- 2026-11-16 T-1.0.8: app UI rebuilt per UI-PROMPT (onboarding with steps, tabs, status banner, folder chips with progress and Cancel, delete guard panel, Activity/Conflicts/Trash/Settings, light/dark, demo data only with ?mock=).
+- 2026-11-16 T-1.0.9: sandbox self-test (make selftest, 23 pass / 1 skip), docs/TESTING-v1.0.md; M-1.0 addendum.
+- 2026-11-16 D-049: background check before a folder's first sync (planned as T-1.0.10).
+- 2026-11-16 T-1.0.10: background checks (5-step setup, live check counts, every folder waits for Start, quick check for large folders, Review/Start/Cancel, in-app toasts, desktop pop-ups for checked/synced/stopped, locks while a folder is set up).
+- 2026-11-16 T-1.0.1 fix 4: sign-in errors in plain words (Apple busy/limiting, wrong password, wrong code, account check, offline, ADP); raw rclone text only in the log (secrets scrubbed).
+- 2026-11-16 Housekeeping (D-050): one naming scheme for tasks and reports (`T-<version>.<n>`, `M-<version>`); follow-up codes renumbered, v0.2 milestone reports merged into `M-0.2.md`, `docs/reports/README.md` rewritten as an index.

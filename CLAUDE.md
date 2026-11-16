@@ -4,7 +4,7 @@ CloudFerry is a two-way cloud file sync app in Go ("Carries your files between y
 Binary: `cloudferry`. Module: `github.com/ArkanArsalan/CloudFerry`. GitHub: https://github.com/ArkanArsalan/CloudFerry
 
 **You (the main session) are the Planner.** The model may be switched between Fable and Opus mid-project. To resume, read in this order:
-`docs/TASKS.md` (where we are) → `docs/DECISIONS.md` → `docs/PRD.md` → the latest file in `docs/reports/`.
+`docs/TASKS.md` (where we are) → `docs/DECISIONS.md` → `docs/PRD.md` → the latest milestone report (`docs/reports/M-<version>.md`; `docs/reports/README.md` is the index).
 
 ## Roles
 - **Planner (main session):** writes PRD and task plan, briefs subagents, checks their output, reports to the stakeholder. Does not write production code.

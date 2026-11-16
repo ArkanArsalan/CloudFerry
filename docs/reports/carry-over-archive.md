@@ -51,10 +51,10 @@ Moved out of `docs/TASKS.md` on 2026-11-15 (D-043). All of these were handled in
 | T-0.1.1 review, #14, #16 | T-0.2.3 | Makefile `cross` target (darwin/windows vet); `*_linux.go` / build tags in `platform/linux`, untagged doc.go, `platform_linux.go` + `platform_other.go` in cmd. |
 | T-0.1.1 review, Later-5c | T-0.2.9 | Reconcile ARCHITECTURE §2 diagram (Syncer → Platform, History) with the §2 table and `syncer/doc.go`. |
 | T-0.1.1 review, #8 | T-0.3.1 | Reword `internal/ipc/doc.go`: "talks to the core only through its exported APIs". |
-| T-0.2.11 | — | Resolved in FT-2 (attention state). Left: pending count stays up for all folders while one is blocked; one confirm covers all guard-blocked folders. |
-| T-0.2.12 | T-0.5.9 | Way back to whole mode: FT-3. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
-| M-FT QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in CO-1.) |
-| T-0.3.4 | — | Resolved in FS-2 (JSON `object` field). |
-| M-0.4 QA | — | Resolved (CO-1, APP-2). |
-| T-0.2.8 | — | Resolved in FX-1 and CO-2 (start-up scan). |
-| M-R2 QA | — | Resolved in CO-2. |
+| T-0.2.11 | — | Resolved in T-0.2.13 (attention state). Left: pending count stays up for all folders while one is blocked; one confirm covers all guard-blocked folders. |
+| T-0.2.12 | T-0.5.9 | Way back to whole mode: T-0.2.14. Preview of a cloud-only folder creates the empty local folder. `List` fails when the cloud cannot be listed (no local-only view). Pairs named `enable`/`on`/`off` cannot be listed from the CLI. A folder removed with remove_local is purged with the trash after the retention period: say so in the app. |
+| M-0.2 QA | later | (3) An abandoned switch-on preview leaves an empty local folder and markers (harmless). (1, 2 fixed in T-0.2.17.) |
+| T-0.3.4 | — | Resolved in T-0.3.16 (JSON `object` field). |
+| M-0.4 QA | — | Resolved (T-0.2.17, T-0.5.11). |
+| T-0.2.8 | — | Resolved in T-0.2.15 and T-0.2.18 (start-up scan). |
+| M-0.2 QA | — | Resolved in T-0.2.18. |
