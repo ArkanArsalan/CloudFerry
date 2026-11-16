@@ -49,11 +49,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/frontend/package-lock.json
-      - name: Frontend type check
+      - name: Frontend type check and build (the Go code embeds frontend/dist)
         working-directory: app/frontend
         run: |
           npm ci
           npx tsc --noEmit
+          npm run build
       - name: Go vet (no cgo, no GTK needed)
         working-directory: app
         run: CGO_ENABLED=0 go vet -tags purego ./...

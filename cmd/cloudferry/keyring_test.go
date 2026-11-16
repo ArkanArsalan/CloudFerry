@@ -103,9 +103,11 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 		t.Fatal("config is not encrypted after the login edit")
 	}
 	dump := exec.Command(rpath, "--config", cfg, "--password-command", crypt.PassCmd, "config", "dump")
+	var dumpErr bytes.Buffer
+	dump.Stderr = &dumpErr
 	b, err := dump.Output()
 	if err != nil || !strings.Contains(string(b), "OBSCURED") || !strings.Contains(string(b), `"other"`) {
-		t.Fatalf("dump %v: %s", err, b)
+		t.Fatalf("dump %v: %s (stderr: %s)", err, b, dumpErr.String())
 	}
 	// Status line and API field.
 	if l := encryptionLine(true, cfg); !strings.Contains(l, "encrypted (key in the Secret Service)") {
