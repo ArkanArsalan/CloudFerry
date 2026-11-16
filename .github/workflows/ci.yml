@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  RCLONE_VERSION: 1.75.2
+  CF_RCLONE_PIN: 1.75.2
 
 jobs:
   go:
@@ -19,10 +19,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Install rclone ${{ env.RCLONE_VERSION }} (for the end-to-end tests)
+      - name: Install rclone ${{ env.CF_RCLONE_PIN }} (for the end-to-end tests)
         run: |
           d="$(mktemp -d)"
-          curl -fsSL -o "$d/rclone.zip" "https://downloads.rclone.org/v${RCLONE_VERSION}/rclone-v${RCLONE_VERSION}-linux-amd64.zip"
+          curl -fsSL -o "$d/rclone.zip" "https://downloads.rclone.org/v${CF_RCLONE_PIN}/rclone-v${CF_RCLONE_PIN}-linux-amd64.zip"
           unzip -q "$d/rclone.zip" -d "$d"
           sudo install -m 0755 "$d"/rclone-v*/rclone /usr/local/bin/rclone
           rclone version | head -1
