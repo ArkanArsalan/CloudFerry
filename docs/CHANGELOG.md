@@ -86,3 +86,4 @@ One line per completed task, newest last.
 - 2026-11-17 D-051: newest version wins on conflicts (older one to the trash; tie keeps both; setting keep-both); T-1.0.12, T-1.0.13 started.
 - 2026-11-17 T-1.0.12: newest version wins (normal sync and first sync); older version saved to CloudFerry's trash (cloud loser downloaded first); ties keep both; conflicts = "keep-both" setting; app/CLI/history wording.
 - 2026-11-17 T-1.0.12 QA (APPROVE) fixes: the old cloud copy is removed in the same sync (size-checked against the saved version), so many conflicts no longer trip the delete guard; README wording on conflicts.
+- 2026-11-17 CI fixes: the app job builds the frontend before vet; the rclone pin variable is renamed (rclone read RCLONE_VERSION as a flag). CI green.
