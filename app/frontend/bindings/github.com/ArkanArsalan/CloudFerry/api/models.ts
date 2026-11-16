@@ -43,6 +43,12 @@ export interface CheckInfo {
     "file": string;
 
     /**
+     * QueuePos is 1 for the check that runs next, 2 for the one after, ...;
+     * 0 while checking or checked.
+     */
+    "queue_pos"?: number;
+
+    /**
      * Result is the outcome once State is "checked": what Start will do.
      * Start = POST .../apply with Result.Token.
      */

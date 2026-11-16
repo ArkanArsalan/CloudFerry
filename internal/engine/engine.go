@@ -189,6 +189,20 @@ type LinkRequest struct {
 	// OnProgress, if set, gets rclone's progress during ApplyLink (the stats
 	// of the resync); the preview and the comparison do not report any.
 	OnProgress func(Progress)
+	// Quick makes the comparison look at size and modification time only (no
+	// content, no downloads; D-049 d). Preview and apply must use the same
+	// setting: the token depends on it.
+	Quick bool
+	// OnCheck, if set, gets the live counts of the comparison (it must be
+	// cheap and safe to call from another goroutine).
+	OnCheck func(CheckProgress)
+}
+
+// CheckProgress is the live count of a comparison. Total is -1 while the
+// files are still being listed.
+type CheckProgress struct {
+	Checked, Total int
+	File           string
 }
 
 // Preview is the read-only picture of what a first link will do (FR-10).

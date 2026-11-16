@@ -222,6 +222,9 @@ func (b *daemonBackend) loginTarget(name string) (*pairDaemon, loginOpts, error)
 	if b.onb == nil {
 		return nil, loginOpts{}, fmt.Errorf("%w: this daemon cannot sign in", api.ErrUnavailable)
 	}
+	if l := d.activeLabel(); l != "" { // D-049 f: a running check or first sync needs the sign-in as it is
+		return nil, loginOpts{}, conflictErr("wait until %s is done or cancel it", l)
+	}
 	if !d.pair.OwnRemote {
 		return nil, loginOpts{}, conflictErr("%s", advancedLoginRefusal(d.pair))
 	}

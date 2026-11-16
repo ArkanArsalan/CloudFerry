@@ -78,6 +78,8 @@ type HomeFiles interface {
 	// HomeFilesApply queues the first link and returns at once; the link runs in the background.
 	HomeFilesApply(ctx context.Context, name, token string) (api.Pair, error)
 	HomeFilesCancel(ctx context.Context, name string) (api.Pair, error)
+	// HomeFilesCheck queues the background check and returns at once (D-049).
+	HomeFilesCheck(ctx context.Context, name string, req api.CheckRequest) (api.Pair, error)
 	HomeFilesOff(ctx context.Context, name string) (api.FolderOffResult, error)
 }
 
@@ -88,6 +90,8 @@ type HomeFolders interface {
 	// HomeFolderApply queues the first link and returns at once; the link runs in the background.
 	HomeFolderApply(ctx context.Context, name, folder, token string) (api.Pair, error)
 	HomeFolderCancel(ctx context.Context, name, folder string) (api.Pair, error)
+	// HomeFolderCheck queues the background check and returns at once (D-049).
+	HomeFolderCheck(ctx context.Context, name, folder string, req api.CheckRequest) (api.Pair, error)
 	HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error)
 }
 
@@ -577,6 +581,19 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 		p.Normalize()
 		writeJSON(w, http.StatusOK, p)
 	})
+	handle("POST /v1/pairs/{name}/home-folders/{folder}/check", func(w http.ResponseWriter, r *http.Request) {
+		req, ok := readCheckRequest(w, r)
+		if !ok {
+			return
+		}
+		p, err := hb.HomeFolderCheck(r.Context(), r.PathValue("name"), r.PathValue("folder"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
 	handle("POST /v1/pairs/{name}/home-folders/{folder}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		p, err := hb.HomeFolderCancel(r.Context(), r.PathValue("name"), r.PathValue("folder"))
 		if err != nil {
@@ -627,6 +644,19 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 		p.Normalize()
 		writeJSON(w, http.StatusOK, p)
 	})
+	files("POST /v1/pairs/{name}/home-files/check", func(w http.ResponseWriter, r *http.Request) {
+		req, ok := readCheckRequest(w, r)
+		if !ok {
+			return
+		}
+		p, err := fb.HomeFilesCheck(r.Context(), r.PathValue("name"), req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
 	files("POST /v1/pairs/{name}/home-files/cancel", func(w http.ResponseWriter, r *http.Request) {
 		p, err := fb.HomeFilesCancel(r.Context(), r.PathValue("name"))
 		if err != nil {
@@ -644,6 +674,16 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
+}
+
+// readCheckRequest reads the optional body {"mode"} of a check call.
+func readCheckRequest(w http.ResponseWriter, r *http.Request) (api.CheckRequest, bool) {
+	var req api.CheckRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"mode"} ("full" or "quick") or empty`)
+		return req, false
+	}
+	return req, true
 }
 
 // Version is reported by /v1/health; the daemon sets it before Serve.

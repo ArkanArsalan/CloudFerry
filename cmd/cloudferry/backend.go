@@ -24,17 +24,18 @@ import (
 
 // daemonBackend serves the API from the running pairs.
 type daemonBackend struct {
-	mu        sync.RWMutex // guards ds and cfg: the daemon adds pairs while it runs
-	ds        []*pairDaemon
-	onb       *onboarder // nil: the setup endpoints answer "unavailable"
-	hub       *ipc.Hub
-	hist      *history.DB                                         // nil when the history store could not be opened
-	check     func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
-	homeCheck func(workDir, name string) (string, error)          // the home folder path check (app.checkHome)
-	cfg       *config.Config                                      // the loaded config (GET /v1/config)
-	path      string                                              // its file
-	sizes     *sizeCache                                          // home folder sizes (D-048)
-	sink      *eventSink                                          // logs and history; may be nil
+	mu         sync.RWMutex // guards ds and cfg: the daemon adds pairs while it runs
+	ds         []*pairDaemon
+	onb        *onboarder // nil: the setup endpoints answer "unavailable"
+	hub        *ipc.Hub
+	hist       *history.DB                                         // nil when the history store could not be opened
+	check      func(config.Pair) (local string, problems []string) // the pair safety check (app.checkPair)
+	homeCheck  func(workDir, name string) (string, error)          // the home folder path check (app.checkHome)
+	cfg        *config.Config                                      // the loaded config (GET /v1/config)
+	path       string                                              // its file
+	sizes      *sizeCache                                          // home folder sizes (D-048)
+	cloudSizes *sizeCache                                          // cloud folder sizes (quick check, D-049 d)
+	sink       *eventSink                                          // logs and history; may be nil
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }

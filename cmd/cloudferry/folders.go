@@ -242,10 +242,11 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeF
 	if err != nil {
 		return api.HomeFolderList{}, err
 	}
-	snap := d.links.snapshot() // before the store is read, see snapshot
+	csnap := d.checks.snapshot() // checks first, then links: see decorate
+	snap := d.links.snapshot()   // before the store is read, see snapshot
 	if d.pair.HomeMode {
 		l, err := b.homeModeList(ctx, d, pr, m)
-		decorate(&l, snap)
+		decorate(&l, snap, csnap)
 		return l, err
 	}
 	mode, hf, err := m.ListHome(pr)
@@ -258,7 +259,7 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeF
 		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome,
 			Where: "local", SizeBytes: b.sizeOf(filepath.Join(home, f.Name)), Suggested: suggestedNames(home)[f.Name]})
 	}
-	decorate(&out, snap)
+	decorate(&out, snap, csnap)
 	return out, nil
 }
 
@@ -266,6 +267,9 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeF
 func (b *daemonBackend) HomeFolderPreview(ctx context.Context, name, folder string) (api.LinkPreview, error) {
 	d, pr, m, _, err := b.foldersTarget(name)
 	if err != nil {
+		return api.LinkPreview{}, err
+	}
+	if err := d.busyErr(folder); err != nil {
 		return api.LinkPreview{}, err
 	}
 	var pv engine.Preview
@@ -303,6 +307,9 @@ func (b *daemonBackend) HomeFolderApply(ctx context.Context, name, folder, token
 func (b *daemonBackend) HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error) {
 	d, pr, m, _, err := b.foldersTarget(name)
 	if err != nil {
+		return api.FolderOffResult{}, err
+	}
+	if err := d.busyErr(folder); err != nil {
 		return api.FolderOffResult{}, err
 	}
 	if st, serr := (units.Store{Dir: pr.WorkDir}).Load(); serr == nil {

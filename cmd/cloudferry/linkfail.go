@@ -48,3 +48,18 @@ func (b *daemonBackend) noteLinkFailure(pair, folder string, err error) {
 		b.sink.reportLinkFailure(pair, folder, le)
 	}
 }
+
+// reportCheckFailure records a failed check: a WARN in the daemon journal and
+// an error entry in the history, with what rclone said.
+func (s *eventSink) reportCheckFailure(pair, folder string, err error) {
+	if s == nil || err == nil {
+		return
+	}
+	what := folder
+	if what == "" {
+		what = "(files in the home folder)"
+	}
+	s.log.Warn("check failed; nothing was changed", "pair", pair, "folder", what, "rclone", err.Error())
+	s.store(history.Entry{Time: time.Now(), Pair: pair, Kind: history.KindError, Op: "check", Path: folder,
+		Message: fmt.Sprintf("checking %s failed: %v", what, err)})
+}

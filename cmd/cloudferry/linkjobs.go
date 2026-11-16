@@ -46,7 +46,8 @@ type linkQueue struct {
 	mu     sync.Mutex
 	jobs   []*linkJob        // FIFO; a job stays until it has ended
 	notes  map[string]string // why the last attempt per key ended without "on"; cleared by the next attempt
-	tokens map[string]string // the token of the last preview per key
+	tokens map[string]string // the token of the last preview or check per key
+	quick  map[string]bool   // whether that check was a quick one: apply must compare the same way
 	worker bool              // a worker goroutine is running
 	closed bool              // the daemon is stopping: no new job
 	wg     sync.WaitGroup
@@ -62,13 +63,26 @@ func (q *linkQueue) find(key string) *linkJob {
 }
 
 // rememberToken records the token of the preview just shown for key.
-func (q *linkQueue) rememberToken(key, token string) {
+func (q *linkQueue) rememberToken(key, token string) { q.rememberCheck(key, token, false) }
+
+// rememberCheck records the token of the check just finished for key and
+// whether it was a quick one.
+func (q *linkQueue) rememberCheck(key, token string, quick bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.tokens == nil {
-		q.tokens = map[string]string{}
+		q.tokens, q.quick = map[string]string{}, map[string]bool{}
 	}
-	q.tokens[key] = token
+	q.tokens[key], q.quick[key] = token, quick
+}
+
+// forget drops the remembered token and the note of key (a new check starts).
+func (q *linkQueue) forget(key string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.tokens, key)
+	delete(q.quick, key)
+	delete(q.notes, key)
 }
 
 // add queues j if its token is the one of the last preview of the key and no
@@ -85,6 +99,7 @@ func (q *linkQueue) add(j *linkJob) (start bool, err error) {
 		return false, conflictErr("%s is already being set up", linkLabel(j.key))
 	}
 	j.state = linkQueued
+	j.pr.Quick = q.quick[j.key]
 	delete(q.notes, j.key)
 	q.jobs = append(q.jobs, j)
 	if !q.worker {
@@ -137,6 +152,7 @@ func (q *linkQueue) finish(j *linkJob, note string) {
 	}
 	q.setNoteLocked(j.key, note)
 	delete(q.tokens, j.key) // a used or dead preview must not be applied again
+	delete(q.quick, j.key)
 	q.mu.Unlock()
 	j.cancel()
 }
@@ -236,25 +252,37 @@ func (q *linkQueue) snapshot() map[string]linkView {
 	return out
 }
 
-// decorate puts a snapshot of the queue into a home folder list.
-func decorate(l *api.HomeFolderList, snap map[string]linkView) {
+// decorate puts a snapshot of the link queue and of the check queue into a
+// home folder list. A link wins over a check (apply queues the link before it
+// drops the check, so a folder never shows neither).
+func decorate(l *api.HomeFolderList, snap map[string]linkView, checks map[string]checkView) {
 	for i := range l.Folders {
 		f := &l.Folders[i]
-		v := snap[f.Name]
+		v, c := snap[f.Name], checks[f.Name]
 		switch {
 		case v.state != "":
 			f.State, f.Progress, f.Reason, f.Note = v.state, v.progress, "", ""
-		case v.note != "" && f.State == "off":
-			f.Note = v.note
+		case c.state != "":
+			f.State, f.Check, f.Reason, f.Note = c.state, c.info, "", ""
+		case f.State == "off" && (c.note != "" || v.note != ""):
+			f.Note = c.note
+			if f.Note == "" {
+				f.Note = v.note
+			}
 		}
 	}
 	if r := l.RootFiles; r != nil {
-		v := snap[""]
+		v, c := snap[""], checks[""]
 		switch {
 		case v.state != "":
 			r.State, r.Progress = v.state, v.progress
-		case v.note != "" && r.State == "off":
-			r.Note = v.note
+		case c.state != "":
+			r.State, r.Check = c.state, c.info
+		case r.State == "off" && (c.note != "" || v.note != ""):
+			r.Note = c.note
+			if r.Note == "" {
+				r.Note = v.note
+			}
 		}
 	}
 }
@@ -271,6 +299,9 @@ func (b *daemonBackend) publishState(d *pairDaemon) {
 
 // enqueueLink validates and queues a first link; it returns at once.
 func (b *daemonBackend) enqueueLink(d *pairDaemon, pr engine.LinkRequest, m *units.Manager, key, token string) error {
+	if err := d.checks.applyAllowed(key); err != nil {
+		return err
+	}
 	if st, err := (units.Store{Dir: pr.WorkDir}).Load(); err == nil {
 		on := st.Root.On
 		if key != "" {
@@ -291,6 +322,7 @@ func (b *daemonBackend) enqueueLink(d *pairDaemon, pr engine.LinkRequest, m *uni
 		cancel()
 		return err
 	}
+	d.checks.consume(key) // the user's Start: the check is done with
 	if start {
 		go b.linkWorker(d)
 	}
@@ -356,6 +388,12 @@ func (b *daemonBackend) runLinkJob(d *pairDaemon, j *linkJob) {
 		}
 	}
 	q.finish(j, note)
+	switch {
+	case lerr == nil:
+		b.onb.rules.onFirstSyncDone(d.pair.Name, j.key)
+	case note != stoppedByUser && note != stoppedByShutdown:
+		b.onb.rules.onStopped(d.pair.Name, j.key, note)
+	}
 	d.dirs.bump()
 	d.homesChanged()
 	b.publishState(d)
@@ -367,8 +405,16 @@ func (b *daemonBackend) cancelLink(name, key string) (api.Pair, error) {
 	if err != nil {
 		return api.Pair{}, err
 	}
-	if !d.links.stop(key) {
-		return api.Pair{}, conflictErr("%s is not being set up", linkLabel(key))
+	switch cj, dropped := d.checks.stop(key); {
+	case cj != nil:
+		d.links.forget(key) // a finished check's token must not be applied after the cancel
+		if dropped && key != "" && !cj.existed {
+			cj.m.AbandonCheck(key) // the folder the check made in the home folder
+		}
+		d.dirs.bump()
+	case d.links.stop(key):
+	default:
+		return api.Pair{}, conflictErr("%s is not being checked or set up", linkLabel(key))
 	}
 	b.publishState(d)
 	return b.pair(d), nil

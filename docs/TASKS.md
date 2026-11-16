@@ -150,7 +150,7 @@ From here the plan is simpler (D-043): **3 big tasks (V1-2 split in 3 parts), 1 
 | V1-5 | **App redesign (D-048):** welcome screen with Connect to iCloud, sign-in with 2FA step, cloud folder name, home folder list with toggles and sizes, preview, Start, live main screen | 27–31, 39 | done |
 | V1-6 | **App UI rebuild per `docs/UI-PROMPT.md`:** onboarding steps, tabs (Status, Activity, Conflicts, Trash, Settings), status banner, delete guard panel, light/dark, mock mode (`?mock=`) | 27–31 | done |
 | V1-7 | **Sandbox self-test** `scripts/selftest.sh` + `docs/TESTING-v1.0.md` | all | done |
-| V1-8 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | in-progress |
+| V1-8 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | done |
 | V1-3 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over V1-1…V1-3, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
@@ -171,3 +171,4 @@ Old notes (v0.1–v0.6) are in `docs/reports/carry-over-archive.md`. Still open,
 | M-1.0 fixes | later (minor) | The delete floor counts folder entries too, so in a small folder that has subfolders, deleting all of its files (not the subfolders) can pass without asking. The files still go to the trash. |
 | V1-4/5 QA | later (minor) | Home mode: a cloud folder `documents` next to a local `Documents` is created as a second folder `~/documents` (the name check is case-sensitive). The "Files directly in your home folder" row is pre-selected in setup (Planner: kept, it goes through the preview like every folder). |
 | V1-1 fix 3 | later (minor) | Failure/stop notes of a folder switch-on are kept in memory only (gone after a daemon restart; the folder is then just off). Between two queued switch-ons one normal sync may run. Apply needs the preview from the same daemon run (Planner decision: accepted, a restart asks for a new preview). |
+| V1-8 | later (minor) | Onboarding always starts a full check (a huge folder that exists on both sides gets the Quick choice only when switched on from the Status tab). The app computes "N ahead" itself; switch it to CheckInfo.queue_pos. A quick check holds both file listings in memory (fine for normal folders). Login is allowed while a check only waits as "checked". |

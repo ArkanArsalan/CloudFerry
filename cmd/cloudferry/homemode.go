@@ -67,6 +67,9 @@ type sizeCache struct {
 	sem   chan struct{}
 	limit time.Duration // per folder; a folder that takes longer is reported with what was counted
 	ttl   time.Duration // a size older than this is counted again (the old value is shown meanwhile)
+	// measure, if set, counts a key instead of walking it as a local folder
+	// (the cloud sizes); it returns the size, 0 if unknown.
+	measure func(key string) int64
 }
 
 type sizeEntry struct {
@@ -113,6 +116,13 @@ func (c *sizeCache) count(dir string, e *sizeEntry) {
 	defer func() { <-c.sem }()
 	deadline := time.Now().Add(c.limit)
 	var total int64
+	if c.measure != nil {
+		total = c.measure(dir)
+		c.mu.Lock()
+		e.size, e.done, e.busy, e.at = total, true, false, time.Now()
+		c.mu.Unlock()
+		return
+	}
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if time.Now().After(deadline) {
 			return fs.SkipAll
@@ -144,6 +154,30 @@ func (b *daemonBackend) sizeOf(dir string) int64 {
 	c := b.sizes
 	b.mu.Unlock()
 	return c.Get(dir)
+}
+
+// cloudSizeOf is the cached size of a cloud folder ("remote:path/folder"),
+// counted in the background by rclone; -1 while it is being counted. A size
+// that cannot be counted is 0, so a quick check is not offered for it.
+func (b *daemonBackend) cloudSizeOf(dest string) int64 {
+	b.mu.Lock()
+	if b.cloudSizes == nil {
+		c := newSizeCache()
+		c.ttl = time.Hour
+		c.measure = func(d string) int64 {
+			ctx, cancel := context.WithTimeout(b.onb.ctx, 10*time.Minute)
+			defer cancel()
+			n, err := b.onb.a.runner.DirSize(ctx, d)
+			if err != nil {
+				return 0
+			}
+			return n
+		}
+		b.cloudSizes = c
+	}
+	c := b.cloudSizes
+	b.mu.Unlock()
+	return c.Get(dest)
 }
 
 // cloudDirsTTL is how long the cloud top-level listing of a home mode pair is
@@ -214,6 +248,7 @@ func (b *daemonBackend) homeModeList(ctx context.Context, d *pairDaemon, pr engi
 		} else {
 			fi.SizeBytes = b.sizeOf(filepath.Join(home, f.Name))
 		}
+		fi.QuickOffered = f.Where == "both" && b.bigEnough(home, f.Name, dest(d.pair))
 		out.Folders = append(out.Folders, fi)
 	}
 	state := "off"
@@ -242,6 +277,9 @@ func (b *daemonBackend) homeFilesTarget(name string) (*pairDaemon, engine.LinkRe
 func (b *daemonBackend) HomeFilesPreview(ctx context.Context, name string) (api.LinkPreview, error) {
 	d, pr, m, err := b.homeFilesTarget(name)
 	if err != nil {
+		return api.LinkPreview{}, err
+	}
+	if err := d.busyErr(""); err != nil {
 		return api.LinkPreview{}, err
 	}
 	var pv engine.Preview
@@ -276,6 +314,9 @@ func (b *daemonBackend) HomeFilesApply(ctx context.Context, name, token string) 
 func (b *daemonBackend) HomeFilesOff(ctx context.Context, name string) (api.FolderOffResult, error) {
 	d, pr, m, err := b.homeFilesTarget(name)
 	if err != nil {
+		return api.FolderOffResult{}, err
+	}
+	if err := d.busyErr(""); err != nil {
 		return api.FolderOffResult{}, err
 	}
 	var res units.OffResult

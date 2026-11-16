@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
@@ -50,13 +53,20 @@ func linkArgs(req engine.LinkRequest, trashDir, rcloneConfig string) []string {
 // rcloneRun runs rclone without a shell and with the scrubbed environment.
 // A non-zero exit is returned as exit, not as err.
 func (r *Runner) rcloneRun(ctx context.Context, args ...string) (stdout, stderr string, exit int, err error) {
+	return r.rcloneTap(ctx, nil, nil, args...)
+}
+
+// rcloneTap is rcloneRun that also hands every complete output line to onOut
+// and onErr (either may be nil) while rclone runs. The callbacks run on the
+// goroutines that copy the pipes, so they may be called concurrently.
+func (r *Runner) rcloneTap(ctx context.Context, onOut, onErr func(line string), args ...string) (stdout, stderr string, exit int, err error) {
 	if r.RcloneConfig != "" {
 		args = append([]string{"--config", r.RcloneConfig}, args...)
 	}
 	cmd := exec.CommandContext(ctx, r.RclonePath, r.withKey(args)...)
 	cmd.Env = buildEnv(os.Environ())
 	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	cmd.Stdout, cmd.Stderr = tapWriter(&out, onOut), tapWriter(&errb, onErr)
 	runErr := cmd.Run()
 	var ee *exec.ExitError
 	switch {
@@ -69,6 +79,33 @@ func (r *Runner) rcloneRun(ctx context.Context, args ...string) (stdout, stderr 
 		return out.String(), errb.String(), ee.ExitCode(), nil
 	default:
 		return "", "", 0, fmt.Errorf("rclonecmd: starting rclone: %w", runErr)
+	}
+}
+
+// lineTap buffers everything written and calls fn for each complete line.
+type lineTap struct {
+	buf     *bytes.Buffer
+	partial []byte
+	fn      func(string)
+}
+
+func tapWriter(buf *bytes.Buffer, fn func(string)) io.Writer {
+	if fn == nil {
+		return buf
+	}
+	return &lineTap{buf: buf, fn: fn}
+}
+
+func (t *lineTap) Write(p []byte) (int, error) {
+	t.buf.Write(p)
+	t.partial = append(t.partial, p...)
+	for {
+		i := bytes.IndexByte(t.partial, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		t.fn(strings.TrimRight(string(t.partial[:i]), "\r"))
+		t.partial = t.partial[i+1:]
 	}
 }
 
@@ -268,18 +305,89 @@ type compareResult struct {
 	sizeOnly                      bool
 }
 
+// quickModWindow is how far apart two modification times may be and still
+// count as the same in a quick check (the coarsest precision of a cloud).
+const quickModWindow = time.Second
+
+// tally keeps the live counts of one comparison and reports them.
+type tally struct {
+	mu             sync.Mutex
+	checked, total int
+	last           string // the last file seen
+	fn             func(engine.CheckProgress)
+}
+
+func (t *tally) report(file string) {
+	if file == "" {
+		file = t.last
+	} else {
+		t.last = file
+	}
+	if t.fn != nil {
+		t.fn(engine.CheckProgress{Checked: t.checked, Total: t.total, File: file})
+	}
+}
+
+// file counts one compared file.
+func (t *tally) file(name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.checked++
+	if t.total >= 0 && t.total < t.checked {
+		t.total = t.checked
+	}
+	t.report(name)
+}
+
+// set records that checked files are done, the last one being file.
+func (t *tally) set(checked int, file string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.checked = checked
+	t.report(file)
+}
+
+// stats takes rclone's own total of the files to check.
+func (t *tally) stats(totalChecks int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if totalChecks > t.total {
+		t.total = totalChecks
+	}
+	if t.total < t.checked {
+		t.total = t.checked
+	}
+	t.report("")
+}
+
 // compare runs rclone check, retrying once with --download when the sides
-// share no hash type.
+// share no hash type. With req.Quick it only compares size and time.
 func (r *Runner) compare(ctx context.Context, req engine.LinkRequest) (compareResult, error) {
+	if req.Quick {
+		return r.quickCompare(ctx, req)
+	}
 	run := func(download bool) (compareResult, bool, error) {
-		args := []string{"check", req.Local, req.Dest, "--combined", "-", "--filter-from", req.FiltersFile}
+		t := &tally{total: -1, fn: req.OnCheck}
+		args := []string{"check", req.Local, req.Dest, "--combined", "-", "--filter-from", req.FiltersFile,
+			"--use-json-log", "--stats", "1s", "--stats-log-level", "NOTICE"}
 		if download {
 			args = append(args, "--download")
 		}
-		out, errOut, exit, err := r.rcloneRun(ctx, args...)
+		onOut := func(line string) {
+			if len(line) >= 3 && line[1] == ' ' && line[2:] != MarkerName {
+				t.file(line[2:])
+			}
+		}
+		onErr := func(line string) {
+			if _, st := parseLogLine(line); st != nil && st.TotalChecks > 0 {
+				t.stats(st.TotalChecks)
+			}
+		}
+		out, errOut, exit, err := r.rcloneTap(ctx, onOut, onErr, args...)
 		if err != nil {
 			return compareResult{}, false, err
 		}
+		errOut = plainLog(errOut)
 		if exit != 0 && exit != 1 { // 1 = differences found
 			return compareResult{}, false, fmt.Errorf("rclonecmd: check failed (exit %d): %s", exit, strings.TrimSpace(errOut))
 		}
@@ -288,6 +396,10 @@ func (r *Runner) compare(ctx context.Context, req engine.LinkRequest) (compareRe
 			return compareResult{}, false, fmt.Errorf("rclonecmd: check reported an error: %s", bad)
 		}
 		c, err := parseCombined(out)
+		t.mu.Lock()
+		t.total = max(t.total, t.checked)
+		t.report("")
+		t.mu.Unlock()
 		return c, noHash, err
 	}
 	c, noHash, err := run(false)
@@ -299,6 +411,124 @@ func (r *Runner) compare(ctx context.Context, req engine.LinkRequest) (compareRe
 			return c, err
 		}
 		c.sizeOnly = noHash
+	}
+	return c, nil
+}
+
+// logStats is the part of rclone's JSON stats line that is used.
+type logStats struct {
+	TotalChecks int `json:"totalChecks"`
+}
+
+// parseLogLine reads one line of rclone's JSON log into its plain form
+// ("ERROR : object: message") and its stats, if it is a stats line. A line
+// that is not JSON is returned as it is.
+func parseLogLine(line string) (plain string, st *logStats) {
+	if !strings.HasPrefix(line, "{") {
+		return line, nil
+	}
+	var l struct {
+		Level, Msg, Object string
+		Stats              *logStats
+	}
+	if json.Unmarshal([]byte(line), &l) != nil || l.Msg == "" {
+		return line, nil
+	}
+	if l.Stats != nil {
+		return "", l.Stats
+	}
+	msg := l.Msg
+	if l.Object != "" {
+		msg = l.Object + ": " + msg
+	}
+	return strings.ToUpper(l.Level) + " : " + msg, nil
+}
+
+// plainLog turns rclone's JSON log into plain lines, without the stats lines.
+func plainLog(log string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(log, "\n") {
+		if p, st := parseLogLine(strings.TrimRight(line, "\r")); st == nil && p != "" {
+			b.WriteString(p + "\n")
+		}
+	}
+	return b.String()
+}
+
+// quickCompare compares the two sides by size and modification time only: it
+// lists both (lsjson, no content is read or downloaded) and compares in Go.
+// A file whose size is equal and whose time differs by at most quickModWindow
+// is the same. A missed difference is safe: the first link keeps the cloud
+// version and moves an overwritten local file to the trash (D-025).
+func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (compareResult, error) {
+	type entry struct {
+		size int64
+		mod  time.Time
+	}
+	list := func(dir string) (map[string]entry, error) {
+		out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--files-only", "--no-mimetype", "--filter-from", req.FiltersFile, dir)
+		if err != nil {
+			return nil, err
+		}
+		if exit != 0 {
+			return nil, fmt.Errorf("rclonecmd: listing %s failed (exit %d): %s", dir, exit, strings.TrimSpace(plainLog(errOut)))
+		}
+		var items []struct {
+			Path    string
+			Size    int64
+			ModTime time.Time
+		}
+		if err := json.Unmarshal([]byte(out), &items); err != nil {
+			return nil, fmt.Errorf("rclonecmd: reading the listing of %s: %w", dir, err)
+		}
+		m := make(map[string]entry, len(items))
+		for _, it := range items {
+			if it.Path != MarkerName {
+				m[it.Path] = entry{it.Size, it.ModTime}
+			}
+		}
+		return m, nil
+	}
+	t := &tally{total: -1, fn: req.OnCheck}
+	t.report("")
+	local, err := list(req.Local)
+	if err != nil {
+		return compareResult{}, err
+	}
+	remote, err := list(req.Dest)
+	if err != nil {
+		return compareResult{}, err
+	}
+	names := make([]string, 0, len(local)+len(remote))
+	for n := range local {
+		names = append(names, n)
+	}
+	for n := range remote {
+		if _, ok := local[n]; !ok {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	t.mu.Lock()
+	t.total = len(names)
+	t.mu.Unlock()
+	c := compareResult{sizeOnly: true}
+	for i, n := range names {
+		l, inL := local[n]
+		rm, inR := remote[n]
+		switch {
+		case !inR:
+			c.onlyLocal = append(c.onlyLocal, n)
+		case !inL:
+			c.onlyRemote = append(c.onlyRemote, n)
+		case l.size != rm.size || l.mod.Sub(rm.mod).Abs() > quickModWindow:
+			c.differ = append(c.differ, n)
+		default:
+			c.same++
+		}
+		if i%500 == 499 || i == len(names)-1 {
+			t.set(i+1, n)
+		}
 	}
 	return c, nil
 }

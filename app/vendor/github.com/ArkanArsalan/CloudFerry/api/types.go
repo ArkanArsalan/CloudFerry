@@ -329,7 +329,7 @@ type FolderInfo struct {
 
 // HomeFolderInfo is one folder of the user's home folder that can be synced (D-046).
 type HomeFolderInfo struct {
-	Name      string `json:"name"`
+	Name string `json:"name"`
 	// State: "off", "check_queued", "checking", "checked" (waits for the user's
 	// Start, D-049), "queued", "linking" (first sync in the background) or "on".
 	State     string `json:"state"`
@@ -356,6 +356,9 @@ type CheckInfo struct {
 	Checked int    `json:"checked"` // files compared so far
 	Total   int    `json:"total"`   // files to compare; -1 while still listing
 	File    string `json:"file"`    // file being compared now, "" if none
+	// QueuePos is 1 for the check that runs next, 2 for the one after, ...;
+	// 0 while checking or checked.
+	QueuePos int `json:"queue_pos,omitempty"`
 	// Result is the outcome once State is "checked": what Start will do.
 	// Start = POST .../apply with Result.Token.
 	Result *LinkPreview `json:"result,omitempty"`

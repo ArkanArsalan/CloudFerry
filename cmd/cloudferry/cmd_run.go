@@ -130,6 +130,7 @@ type pairDaemon struct {
 	hw        *homeWatch   // watchers of the home folders
 	dirs      dirsCache    // the cloud top-level listing of a home mode pair (D-048)
 	links     linkQueue    // first links of home folders, run in the background (linkjobs.go)
+	checks    checkQueue   // checks before a first link, run in the background (checkjobs.go)
 }
 
 func (d *pairDaemon) close() {
@@ -192,6 +193,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	homes := newHomeMounts(pp.WorkDir)
 	ft := newTracker(p, local, pp, sink, homes)
 	pd := &pairDaemon{pair: p, trashRoot: pp.Trash, w: w, sw: sw, ft: ft, workDir: pp.WorkDir, homes: homes}
+	pd.checks.load(pp.WorkDir)
 	var sinkEvent func(string, any)
 	if sink != nil {
 		sinkEvent = sink.handler(p.Name, func() api.Pair { return pairOf(pd) })
@@ -356,6 +358,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			defer wg.Done()
 			<-ctx.Done()
 			d.links.wait() // a running first link is stopped with the context; rclone gets SIGTERM
+			d.checks.wait()
 		}()
 		go func() {
 			defer wg.Done()

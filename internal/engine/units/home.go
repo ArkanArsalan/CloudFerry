@@ -122,7 +122,7 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 	}
 	id := FolderID(name)
 	req := engine.LinkRequest{Local: real, Dest: joinDest(pr.Dest, name), TrashRoot: filepath.Join(pr.TrashRoot, ".units-"+id),
-		WorkDir: unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id)}
+		WorkDir: unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id), Quick: pr.Quick, OnCheck: pr.OnCheck}
 	if dry {
 		return req, nil
 	}
@@ -157,6 +157,11 @@ func (m *Manager) HomePreview(ctx context.Context, pr engine.LinkRequest, name s
 	}
 	return pv, err
 }
+
+// AbandonCheck removes the empty ~/<name> that a check made for a folder that
+// exists only in the cloud (see removeCreated); the caller knows it did not
+// exist before the check.
+func (m *Manager) AbandonCheck(name string) { removeCreated(m.HomeDir, name) }
 
 // removeCreated removes ~/<name>, which the preview made for a folder that
 // exists only in the cloud, when it holds nothing but our own marker file. It
@@ -286,7 +291,7 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 			if _, err := m.homeJob(ctx, pr, n, true, false); err != nil {
 				hf.Reason = err.Error()
 			} else if hf.Where == "both" && (contains(st.Held, n) || st.Baselined && !seen[n]) {
-				hf.Note = "new in the cloud, but a folder with this name is already on this computer: switch it on to compare both (both versions are kept)"
+				hf.Note = "A folder with this name already exists in the cloud. Switching it on checks both sides first; nothing starts until you press Start."
 			}
 		}
 		out.Folders = append(out.Folders, hf)
@@ -327,6 +332,7 @@ func (m *Manager) rootJob(pr engine.LinkRequest) (engine.LinkRequest, error) {
 	}
 	req := unitReq(pr, "")
 	req.TopLevelOnly = true
+	req.Quick, req.OnCheck = pr.Quick, pr.OnCheck
 	if err := writeIfChanged(req.FiltersFile, homeRootFilters(pairFilters)); err != nil {
 		return engine.LinkRequest{}, err
 	}

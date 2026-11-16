@@ -183,3 +183,52 @@ func (r *notifyRules) checkAuthAge(pair, providerName string, authOK time.Time, 
 		r.send(pair, "authwarn", authWarnEvery, "CloudFerry: sign-in expires soon", body, platform.UrgencyNormal)
 	}
 }
+
+// The three notifications of a folder's first sync (D-049 e): the check is
+// done and needs the user's Start, the first sync finished, or it stopped with
+// an error. Nothing is shown for any other step. Plain words only.
+
+const stepNotifyEvery = time.Minute
+
+func notifyName(key string) string {
+	if key == "" {
+		return "Home files"
+	}
+	return key
+}
+
+// onCheckDone tells the user that a check waits for the Start.
+func (r *notifyRules) onCheckDone(pair, key string) {
+	if r == nil {
+		return
+	}
+	n := notifyName(key)
+	r.send(pair, "checked|"+key, stepNotifyEvery, "CloudFerry: "+n+" checked", n+" checked: review and press Start.", platform.UrgencyNormal)
+}
+
+// onFirstSyncDone tells the user that the first sync of a folder finished.
+func (r *notifyRules) onFirstSyncDone(pair, key string) {
+	if r == nil {
+		return
+	}
+	n := notifyName(key)
+	r.send(pair, "synced|"+key, stepNotifyEvery, "CloudFerry: "+n+" is synced", n+" is synced.", platform.UrgencyNormal)
+}
+
+// onStopped tells the user that a check or first sync stopped with an error.
+func (r *notifyRules) onStopped(pair, key, reason string) {
+	if r == nil {
+		return
+	}
+	n := notifyName(key)
+	r.send(pair, "stopped|"+key, stepNotifyEvery, "CloudFerry: "+n+" stopped",
+		fmt.Sprintf("%s stopped: %s. Nothing was deleted.", n, plainReason(reason)), platform.UrgencyNormal)
+}
+
+var plainWords = strings.NewReplacer("rclonecmd: ", "", "rclone", "the sync tool", "Rclone", "The sync tool", "bisync", "sync")
+
+// plainReason is a short reason without internal words.
+func plainReason(s string) string {
+	s = strings.TrimRight(clip(plainWords.Replace(s), 120), ". ")
+	return strings.ReplaceAll(s, "\n", " ")
+}
