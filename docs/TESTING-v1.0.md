@@ -44,7 +44,7 @@ Run every command from `~/Projects/CloudFerry`; where a step says `cloudferry â€
    ```bash
    mkdir -p ~/CFTest/sub && echo hello > ~/CFTest/a.txt && echo deep > ~/CFTest/sub/b.txt
    ```
-   Switch on `CFTest` in the app (or `cloudferry folders home on <pair> CFTest`). Expect: preview lists 2 files, progress finishes, state `on`. `cloudferry folders home <pair>` shows every other folder `off`.
+   In onboarding, choose only `CFTest` and press **Start** (or later: switch it on in the Status tab). Expect: the main page opens at once; the row shows "Checkingâ€¦ N of M files", then **Checked: 2 to upload** with Review / Start / Cancel, and a desktop pop-up "CFTest checked: review and press Start". Press **Start**: progress, then **Synced** and a pop-up "CFTest is synced". (CLI alternative: `cloudferry folders home on <pair> CFTest`.) `cloudferry folders home <pair>` shows every other folder `off`.
 5. iPhone: Files app > iCloud Drive > `CF Test` > `CFTest`. Expect: `a.txt` and `sub/b.txt` there.
 6. Fedora to iPhone: `echo more >> ~/CFTest/a.txt`. Expect: within about a minute the iPhone shows the change.
 7. iPhone to Fedora: edit `b.txt` or add `c.txt` on the iPhone. Expect: it arrives in `~/CFTest` within the poll interval (or run `cloudferry sync`).
