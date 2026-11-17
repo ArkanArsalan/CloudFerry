@@ -9,7 +9,7 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm install uninstall
+.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm install uninstall release
 
 # Per-user install from source, no sudo (scripts/install.sh). Options: make install ARGS="--nautilus".
 install:
@@ -62,6 +62,10 @@ app-dev:
 # stamps the same number into the binary (-X main.version). `make build` uses git describe (VERSION above).
 SPEC := packaging/rpm/cloudferry.spec
 PKG_VERSION := $(shell awk '/^Version:/{print $$2}' $(SPEC))
+
+# Ready-built download for a GitHub release (docs/RELEASE.md). VERSION=1.0.0-rc1 or the tag.
+release: build app
+	packaging/make-release.sh $(patsubst v%,%,$(VERSION))
 
 # Source tarball: committed tree (git archive HEAD) + vendor/ + pre-built frontend. Needs network and npm.
 tarball:

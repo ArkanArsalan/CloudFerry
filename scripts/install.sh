@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs CloudFerry for the current user, from a source checkout. No sudo needed
+# Installs CloudFerry for the current user, from a source checkout or an unpacked
+# release download (ready-built, no build tools needed). No sudo needed
 # (except for --deps). Safe to run again. See docs/INSTALL.md.
 set -euo pipefail
 
@@ -44,7 +45,11 @@ run() { if [ "$DRY" = 1 ]; then say "[dry-run] $*"; else "$@"; fi; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-{ [ -f go.mod ] && [ -d app ]; } || die "run this from a CloudFerry source checkout."
+# A release download has the programs ready-built and no source: nothing to build.
+if [ ! -f go.mod ] && [ -x bin/cloudferry ] && [ -x app/build/bin/cloudferry-app ]; then
+	BUILD=0
+fi
+{ [ -f go.mod ] || [ "$BUILD" = 0 ]; } || die "run this from a CloudFerry source checkout or an unpacked release download."
 
 BIN="$HOME/.local/bin"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
