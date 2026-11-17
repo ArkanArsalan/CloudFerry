@@ -839,12 +839,17 @@ func TestPerformanceSanity(t *testing.T) {
 	wg.Wait()
 	par := time.Since(start)
 	t.Logf("1000 sequential: %v (%d ns/op, worst %v); 1008 from 16 goroutines: %v (%d ns/op)", seq, seq.Nanoseconds()/1000, worst, par, par.Nanoseconds()/1008)
-	// idle append must not wait for a batching timer
-	time.Sleep(300 * time.Millisecond)
-	t0 := time.Now()
-	mustAppend(t, j, w("idle"))
-	d := time.Since(t0)
-	t.Logf("idle append latency %v", d)
+	// idle append must not wait for a batching timer. A timer would delay
+	// every attempt; a slow disk (shared CI runners) delays only some, so
+	// judge the fastest of three.
+	d := time.Hour
+	for i := 0; i < 3; i++ {
+		time.Sleep(300 * time.Millisecond)
+		t0 := time.Now()
+		mustAppend(t, j, w("idle"))
+		d = min(d, time.Since(t0))
+	}
+	t.Logf("idle append latency (best of 3) %v", d)
 	if d > 90*time.Millisecond && d > 20*seq/1000 {
 		t.Errorf("idle append took %v: looks timer-delayed", d)
 	}
