@@ -514,8 +514,12 @@ func (g homeGuard) check(workDir string) error {
 	}
 	for _, pr := range cfg.Pairs { // D-053: a signed-out pair never runs (fail closed)
 		if pp := g.a.paths(pr.Name); pp.WorkDir == workDir {
-			if st, err := readState(pp.State); err != nil || st.SignedOut {
+			st, err := readState(pp.State)
+			if err != nil || st.SignedOut {
 				return fmt.Errorf("%w: pair %q is signed out of iCloud (or its state cannot be read); sign in first", engine.ErrCannotRun, pr.Name)
+			}
+			if st.CloudMove != nil { // D-054: never sync while a rename is unresolved
+				return fmt.Errorf("%w: pair %q has an unfinished iCloud folder rename; restart CloudFerry to finish it", engine.ErrCannotRun, pr.Name)
 			}
 		}
 	}

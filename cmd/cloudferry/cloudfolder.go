@@ -45,6 +45,26 @@ func (d *pairDaemon) moveNote() string {
 	return d.sw.st.CloudMove.note()
 }
 
+// pairSnap returns a copy of the pair settings; remote_path can change while
+// the daemon runs (rename or switch), so readers take a copy.
+func (d *pairDaemon) pairSnap() config.Pair {
+	d.pmu.RLock()
+	defer d.pmu.RUnlock()
+	return d.pair
+}
+
+// cloudChangeErr is the error for a check or link that must wait because the
+// iCloud folder is being renamed or switched, or a rename is unresolved ("" ok).
+func (d *pairDaemon) cloudChangeErr() error {
+	if d.changingCloud.Load() {
+		return conflictErr("the iCloud folder of pair %q is being changed; try again when that is done", d.pair.Name)
+	}
+	if note := d.moveNote(); note != "" {
+		return conflictErr("%s", note)
+	}
+	return nil
+}
+
 // setMove stores (or, with nil, clears) the intent in the pair state file.
 func (d *pairDaemon) setMove(m *cloudMove) error {
 	d.sw.mu.Lock()
@@ -293,43 +313,58 @@ func (a *app) resolveCloudMove(p config.Pair, st pairState, log *slog.Logger) (c
 	return p, st
 }
 
-// cloudTarget validates a rename or switch request.
-func (b *daemonBackend) cloudTarget(name, newName string) (*pairDaemon, string, error) {
-	d, err := b.lookup(name)
+// cloudTarget validates a rename or switch request. On success the pair is
+// marked as changing its cloud folder (checks and links refuse meanwhile); the
+// caller must call done() when the change is over.
+func (b *daemonBackend) cloudTarget(name, newName string) (d *pairDaemon, np string, done func(), err error) {
+	d, err = b.lookup(name)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
+	if !d.changingCloud.CompareAndSwap(false, true) {
+		return nil, "", nil, conflictErr("the iCloud folder of pair %q is already being changed", name)
+	}
+	var once sync.Once
+	done = func() { once.Do(func() { d.changingCloud.Store(false) }) }
+	if np, err = b.cloudTargetChecks(d, name, newName); err != nil {
+		done()
+		return nil, "", nil, err
+	}
+	return d, np, done, nil
+}
+
+func (b *daemonBackend) cloudTargetChecks(d *pairDaemon, name, newName string) (string, error) {
 	if b.onb == nil {
-		return nil, "", fmt.Errorf("%w: this daemon cannot change the iCloud folder", api.ErrUnavailable)
+		return "", fmt.Errorf("%w: this daemon cannot change the iCloud folder", api.ErrUnavailable)
 	}
 	if d.isSignedOut() || d.signingOut.Load() { // D-053: no cloud change while signed out
-		return nil, "", signedOutErr(name)
+		return "", signedOutErr(name)
 	}
 	if !d.pair.HomeMode {
-		return nil, "", conflictErr("the iCloud folder can only be changed for a pair that syncs your home folder")
+		return "", conflictErr("the iCloud folder can only be changed for a pair that syncs your home folder")
 	}
 	if note := d.moveNote(); note != "" {
-		return nil, "", conflictErr("%s", note)
+		return "", conflictErr("%s", note)
 	}
 	if hasControl(newName) || strings.TrimSpace(newName) == "" {
-		return nil, "", badRequest("the folder name must not be empty or contain control characters")
+		return "", badRequest("the folder name must not be empty or contain control characters")
 	}
 	np, err := config.CleanRemotePath(newName)
 	if err != nil {
-		return nil, "", badRequest("the folder name is not usable: %v", err)
+		return "", badRequest("the folder name is not usable: %v", err)
 	}
 	cur := d.pair.RemotePath
 	lo, ln := strings.ToLower(cur), strings.ToLower(np)
 	switch {
 	case lo == ln:
-		return nil, "", badRequest("%q is the folder CloudFerry already uses", cur)
+		return "", badRequest("%q is the folder CloudFerry already uses", cur)
 	case strings.HasPrefix(ln, lo+"/") || strings.HasPrefix(lo, ln+"/"):
-		return nil, "", badRequest("the new folder must not be inside the current one, or the other way round")
+		return "", badRequest("the new folder must not be inside the current one, or the other way round")
 	}
 	if l := d.activeLabel(); l != "" {
-		return nil, "", conflictErr("wait until %s is done or cancel it, then try again", l)
+		return "", conflictErr("wait until %s is done or cancel it, then try again", l)
 	}
-	return d, np, nil
+	return np, nil
 }
 
 // pauseIdle pauses the pair, waits until no sync runs (I5) and runs f. When f
@@ -411,7 +446,9 @@ func (b *daemonBackend) useNewPath(d *pairDaemon, newPath string) error {
 	if err := d.s.SetDest(d.pair.Remote + ":" + newPath); err != nil {
 		return err
 	}
+	d.pmu.Lock()
 	d.pair.RemotePath = newPath
+	d.pmu.Unlock()
 	b.mu.Lock()
 	if b.cfg != nil && b.cfg != b.onb.a.cfg {
 		cp := *b.cfg
@@ -429,10 +466,11 @@ func (b *daemonBackend) useNewPath(d *pairDaemon, newPath string) error {
 
 // CloudFolderRename renames the pair's iCloud folder in the cloud (D-054).
 func (b *daemonBackend) CloudFolderRename(ctx context.Context, name, newName string) (api.Pair, error) {
-	d, newPath, err := b.cloudTarget(name, newName)
+	d, newPath, done, err := b.cloudTarget(name, newName)
 	if err != nil {
 		return api.Pair{}, err
 	}
+	defer done()
 	a := b.onb.a
 	remote, old := d.pair.Remote, d.pair.RemotePath
 	if _, err := a.editRemotePath(name, newPath); err != nil { // the config change is valid, before anything moves
@@ -464,6 +502,7 @@ func (b *daemonBackend) CloudFolderRename(ctx context.Context, name, newName str
 	if err != nil {
 		return api.Pair{}, err
 	}
+	done() // the re-checks below are new checks and must be allowed
 	b.afterCloudChange(d)
 	b.queueRechecks(d, res)
 	return b.pair(d), nil
@@ -515,10 +554,11 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 // CloudFolderSwitch makes the pair use another iCloud folder (D-054). The
 // folder is created when it is missing; the old one is never touched.
 func (b *daemonBackend) CloudFolderSwitch(ctx context.Context, name, newName string) (api.Pair, error) {
-	d, newPath, err := b.cloudTarget(name, newName)
+	d, newPath, done, err := b.cloudTarget(name, newName)
 	if err != nil {
 		return api.Pair{}, err
 	}
+	defer done()
 	a := b.onb.a
 	remote := d.pair.Remote
 	if _, err := a.editRemotePath(name, newPath); err != nil {
@@ -554,6 +594,7 @@ func (b *daemonBackend) CloudFolderSwitch(ctx context.Context, name, newName str
 		b.afterCloudChange(d)
 		return api.Pair{}, err
 	}
+	done() // the re-checks below are new checks and must be allowed
 	b.afterCloudChange(d)
 	b.queueRechecks(d, res)
 	return b.pair(d), nil

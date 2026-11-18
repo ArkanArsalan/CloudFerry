@@ -248,7 +248,7 @@ func (b *daemonBackend) homeModeList(ctx context.Context, d *pairDaemon, pr engi
 		} else {
 			fi.SizeBytes = b.sizeOf(filepath.Join(home, f.Name))
 		}
-		fi.QuickOffered = f.Where == "both" && b.bigEnough(home, f.Name, dest(d.pair))
+		fi.QuickOffered = f.Where == "both" && b.bigEnough(home, f.Name, dest(d.pairSnap()))
 		out.Folders = append(out.Folders, fi)
 	}
 	state := "off"

@@ -134,7 +134,9 @@ type pairDaemon struct {
 	links     linkQueue    // first links of home folders, run in the background (linkjobs.go)
 	checks    checkQueue   // checks before a first link, run in the background (checkjobs.go)
 
-	signingOut atomic.Bool // a sign-out is in progress (signout.go)
+	signingOut    atomic.Bool  // a sign-out is in progress (signout.go)
+	changingCloud atomic.Bool  // a rename or switch of the iCloud folder is in progress (cloudfolder.go)
+	pmu           sync.RWMutex // guards pair.RemotePath, which a rename or switch changes (use pairSnap)
 }
 
 func (d *pairDaemon) close() {

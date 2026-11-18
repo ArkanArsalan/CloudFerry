@@ -299,6 +299,9 @@ func (b *daemonBackend) publishState(d *pairDaemon) {
 
 // enqueueLink validates and queues a first link; it returns at once.
 func (b *daemonBackend) enqueueLink(d *pairDaemon, pr engine.LinkRequest, m *units.Manager, key, token string) error {
+	if err := d.cloudChangeErr(); err != nil {
+		return err
+	}
 	if err := d.checks.applyAllowed(key); err != nil {
 		return err
 	}

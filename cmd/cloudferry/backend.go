@@ -84,16 +84,16 @@ func pairOf(d *pairDaemon) api.Pair {
 	}
 	var webURL string
 	if pr, ok := provider.Get(d.pair.Provider); ok {
-		webURL = pr.WebURL(d.pair.RemotePath)
+		webURL = pr.WebURL(d.pairSnap().RemotePath)
 	}
 	return api.Pair{
-		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pair), Provider: d.pair.Provider,
+		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pairSnap()), Provider: d.pair.Provider,
 		Linked: linked, HomeMode: d.pair.HomeMode, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
 		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(d.pair), AuthAgeDays: authAgeDays(authOK, time.Now()),
 		SignedOut:   signedOut,
-		CloudFolder: d.pair.RemotePath, CloudFolderNote: moveNote,
+		CloudFolder: d.pairSnap().RemotePath, CloudFolderNote: moveNote,
 	}
 }
 
@@ -320,7 +320,7 @@ func (b *daemonBackend) RestoreTrash(pair, runID, path string) (string, error) {
 	if b.check == nil {
 		return "", fmt.Errorf("%w: restoring is not available", api.ErrUnavailable)
 	}
-	local, problems := b.check(d.pair)
+	local, problems := b.check(d.pairSnap())
 	if problems != nil {
 		return "", fmt.Errorf("%w: pair %q is refused: %s", api.ErrConflict, pair, strings.Join(problems, "; "))
 	}

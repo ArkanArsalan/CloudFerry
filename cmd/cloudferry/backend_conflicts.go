@@ -155,7 +155,7 @@ func (b *daemonBackend) ResolveConflict(ctx context.Context, req api.ResolveRequ
 	ctx, cancel := context.WithTimeout(ctx, resolveWait)
 	defer cancel()
 	err = d.s.RunIdle(ctx, func() error {
-		local, problems := b.check(d.pair)
+		local, problems := b.check(d.pairSnap())
 		if problems != nil {
 			return fmt.Errorf("%w: pair %q is refused: %s", api.ErrConflict, req.Pair, strings.Join(problems, "; "))
 		}

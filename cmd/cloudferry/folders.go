@@ -24,6 +24,11 @@ func (b *daemonBackend) foldersTarget(name string) (*pairDaemon, engine.LinkRequ
 	if d := b.find(name); d != nil && d.isSignedOut() { // D-053: nothing changes while signed out
 		return nil, engine.LinkRequest{}, nil, pairPaths{}, signedOutErr(name)
 	}
+	if d := b.find(name); d != nil {
+		if err := d.cloudChangeErr(); err != nil { // D-054: nothing changes while a rename is pending
+			return nil, engine.LinkRequest{}, nil, pairPaths{}, err
+		}
+	}
 	return b.foldersTargetRO(name)
 }
 
@@ -40,13 +45,13 @@ func (b *daemonBackend) foldersTargetRO(name string) (*pairDaemon, engine.LinkRe
 	if !d.isLinked() {
 		return nil, engine.LinkRequest{}, nil, pairPaths{}, conflictErr("pair %q is not linked yet (link it first)", name)
 	}
-	local, problems := b.check(d.pair)
+	local, problems := b.check(d.pairSnap())
 	if problems != nil {
 		return nil, engine.LinkRequest{}, nil, pairPaths{}, conflictErr("pair %q is refused: %s", name, strings.Join(problems, "; "))
 	}
 	a := b.onb.a
 	pp := a.paths(name)
-	pr := engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(d.pair)}
+	pr := engine.LinkRequest{Local: local, Dest: dest(d.pairSnap()), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(d.pairSnap())}
 	return d, pr, &units.Manager{Inner: a.runner, Lister: a.runner, HomeDir: a.env.Dirs.Home, HomeCheck: a.checkHome}, pp, nil
 }
 
@@ -201,7 +206,7 @@ func (b *daemonBackend) FolderPreview(ctx context.Context, name, folder string) 
 		return api.LinkPreview{}, fmt.Errorf("could not preview switching %s on: %v. Nothing was uploaded, downloaded, renamed or deleted", folder, err)
 	}
 	out := apiPreview(d.pair, filepath.Join(pr.Local, folder), pv)
-	out.Remote = dest(d.pair) + "/" + folder
+	out.Remote = dest(d.pairSnap()) + "/" + folder
 	return out, nil
 }
 
@@ -305,7 +310,7 @@ func (b *daemonBackend) HomeFolderPreview(ctx context.Context, name, folder stri
 	}
 	d.links.rememberToken(folder, pv.Token)
 	out := apiPreview(d.pair, filepath.Join(b.onb.a.env.Dirs.Home, folder), pv)
-	out.Remote = dest(d.pair) + "/" + folder
+	out.Remote = dest(d.pairSnap()) + "/" + folder
 	return out, nil
 }
 

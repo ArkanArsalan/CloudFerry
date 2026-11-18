@@ -344,12 +344,12 @@ func (b *daemonBackend) linkTarget(name string) (*pairDaemon, engine.LinkRequest
 	if d.isLinked() {
 		return nil, engine.LinkRequest{}, conflictErr("pair %q is already linked", name)
 	}
-	local, problems := b.check(d.pair)
+	local, problems := b.check(d.pairSnap())
 	if problems != nil {
 		return nil, engine.LinkRequest{}, conflictErr("pair %q is refused: %s", name, strings.Join(problems, "; "))
 	}
 	pp := b.onb.a.paths(name)
-	return d, engine.LinkRequest{Local: local, Dest: dest(d.pair), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(d.pair)}, nil
+	return d, engine.LinkRequest{Local: local, Dest: dest(d.pairSnap()), WorkDir: pp.WorkDir, TrashRoot: pp.Trash, FiltersFile: pp.Filters, KeepBoth: keepBoth(d.pairSnap())}, nil
 }
 
 func (d *pairDaemon) isLinked() bool {

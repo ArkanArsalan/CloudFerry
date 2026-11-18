@@ -380,6 +380,9 @@ func (b *daemonBackend) queueCheck(ctx context.Context, d *pairDaemon, pr engine
 	default:
 		return badRequest(`mode must be "full" or "quick"`)
 	}
+	if err := d.cloudChangeErr(); err != nil {
+		return err
+	}
 	if err := d.busyErr(key); err != nil {
 		return err
 	}
@@ -451,7 +454,7 @@ func (b *daemonBackend) runCheckJob(d *pairDaemon, j *checkJob) {
 	if err == nil {
 		local, remote := pr.Local, ""
 		if j.key != "" {
-			local, remote = filepath.Join(b.onb.a.env.Dirs.Home, j.key), dest(d.pair)+"/"+j.key
+			local, remote = filepath.Join(b.onb.a.env.Dirs.Home, j.key), dest(d.pairSnap())+"/"+j.key
 		}
 		res := apiPreview(d.pair, local, pv)
 		if remote != "" {
@@ -565,7 +568,7 @@ func (b *daemonBackend) quickOffered(ctx context.Context, d *pairDaemon, m *unit
 	for _, n := range names {
 		found = found || n == folder
 	}
-	return found && b.bigEnough(home, folder, dest(d.pair))
+	return found && b.bigEnough(home, folder, dest(d.pairSnap()))
 }
 
 // bigEnough reports whether the local or the cloud size of folder is over quickMinBytes.
