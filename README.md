@@ -126,6 +126,9 @@ Start with a small folder you can afford to experiment with.
 - **Sync now:** do not wait for the next automatic check (every 2 minutes).
 - **Pause / resume:** stops syncing; your changes are still noticed and sent later.
 - **Folders on/off:** switching a folder off stops syncing it. Both copies stay as they are.
+- **First sync of a folder:** switching a folder on first checks it against iCloud in the background. If there is nothing to decide (only uploads and downloads), it starts by itself. If a file would be replaced by a newer version or kept twice, it waits for your **Start** (setting `auto_start`).
+- **Sign out:** Settings → Account → **Sign out**. Syncing stops; every file and folder stays on this computer and in iCloud, and your folder choices are kept. **Sign in** continues where it stopped. (A different Apple ID checks every folder again first.)
+- **Change the iCloud folder:** Settings → iCloud folder. **Rename…** renames it in iCloud with your files inside (only when iCloud can do that in one step). **Use another folder…** switches to a new or existing folder; the old one stays in iCloud untouched and each folder is checked again.
 - **Conflicts:** lists only the ties, files kept twice because the times were equal. A file where the newest version replaced the older one shows in Activity and in the history (`cloudferry log`); the older version is in the Trash tab.
 - **Trash:** list what sync removed, restore a file, or empty the trash.
 - **Settings:** shows your sign-in age, the cloud folder, the delete guard and trash settings. The rest (check interval, `conflicts = "keep-both"`) lives in the settings file `~/.config/cloudferry/config.toml`; see `packaging/config.example.toml`.
@@ -144,6 +147,8 @@ The app and the command line talk to the same background service.
 | `cloudferry log` | What was synced, deleted, in conflict or failed |
 | `cloudferry trash list` / `restore` / `empty` | Work with the local trash |
 | `cloudferry login <pair>` | Sign in to iCloud again |
+| `cloudferry signout <pair>` | Sign out of iCloud (files stay) |
+| `cloudferry cloud-folder rename <pair> "New name"` / `switch` | Rename the iCloud folder, or use another one |
 | `cloudferry auth status` | Sign-in state and age |
 | `cloudferry service install` / `uninstall` | Background service (systemd user) |
 | `cloudferry integration install` / `uninstall` | Nautilus extension |
