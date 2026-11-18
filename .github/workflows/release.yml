@@ -61,6 +61,9 @@ jobs:
           packaging/make-release.sh "$VERSION"
           nfpm package -f packaging/nfpm/nfpm.yaml -p rpm -t dist/
           nfpm package -f packaging/nfpm/nfpm.yaml -p deb -t dist/
+          # GitHub turns "~" (pre-release versions) into "." in file names; name the
+          # files without it so SHA256SUMS matches. The version inside keeps "~".
+          for f in dist/*~*; do [ -e "$f" ] && mv "$f" "${f//\~/-}"; done
           cd dist && sha256sum cloudferry-*.tar.gz *.rpm *.deb >SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
