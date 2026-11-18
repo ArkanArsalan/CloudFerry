@@ -27,6 +27,21 @@ export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair
 }
 
 /**
+ * CloudFolderRename renames the pair's iCloud folder in the cloud (D-054). It fails with the
+ * error code rename_unsupported when the cloud cannot rename a folder in one step.
+ */
+export function CloudFolderRename(pair: string, name: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(4117569457, pair, name);
+}
+
+/**
+ * CloudFolderSwitch makes the pair use another iCloud folder (D-054); the old folder is left untouched.
+ */
+export function CloudFolderSwitch(pair: string, name: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(1326599627, pair, name);
+}
+
+/**
  * ConfirmDeletes allows ONE forced sync after a delete-guard stop. The daemon
  * answers 409 unless the pair is guard-stopped; its message reaches the user as is.
  */

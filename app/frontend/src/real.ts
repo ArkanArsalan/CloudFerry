@@ -22,6 +22,8 @@ export function realApi(): Api {
     applyFolder: async (p, k, token) => { await (isRoot(k) ? S.HomeFilesApply(p, token) : S.HomeFolderApply(p, k, token)); },
     cancelFolder: async (p, k) => { await (isRoot(k) ? S.HomeFilesCancel(p) : S.HomeFolderCancel(p, k)); },
     folderOff: async (p, k) => { await (isRoot(k) ? S.HomeFilesOff(p) : S.HomeFolderOff(p, k)); },
+    renameCloudFolder: async (p, name) => { await S.CloudFolderRename(p, name); },
+    switchCloudFolder: async (p, name) => { await S.CloudFolderSwitch(p, name); },
     listConflicts: async () => (await S.GetConflicts("")) ?? [],
     resolveConflict: (r) => S.ResolveConflict(r),
     listHistory: async (f) => {

@@ -71,6 +71,7 @@ func pairOf(d *pairDaemon) api.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
 	linked, watchFail, authOK, signedOut := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK(), d.sw.st.SignedOut
+	moveNote := d.sw.st.CloudMove.note()
 	d.sw.mu.Unlock()
 	if signedOut { // D-053: the sign-in expired state, with its own reason
 		st.State, st.Reason = syncer.StateAuthRequired, signedOutReason
@@ -91,7 +92,8 @@ func pairOf(d *pairDaemon) api.Pair {
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
 		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(d.pair), AuthAgeDays: authAgeDays(authOK, time.Now()),
-		SignedOut: signedOut,
+		SignedOut:   signedOut,
+		CloudFolder: d.pair.RemotePath, CloudFolderNote: moveNote,
 	}
 }
 
@@ -179,6 +181,9 @@ func (b *daemonBackend) Resume(name string) (api.Pair, error) {
 	}
 	if d.isSignedOut() {
 		return api.Pair{}, signedOutErr(name)
+	}
+	if note := d.moveNote(); note != "" { // D-054: never sync while a rename is unresolved
+		return api.Pair{}, conflictErr("%s", note)
 	}
 	if err := d.setPaused(false); err != nil {
 		return api.Pair{}, err

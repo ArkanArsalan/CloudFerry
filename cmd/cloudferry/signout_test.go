@@ -159,6 +159,11 @@ func TestSignedOutNeverSyncsAndKeepsEverything(t *testing.T) {
 	if err := r.cl.ConfirmDeletes("t"); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("ConfirmDeletes while signed out: %v", err)
 	}
+	for _, f := range []func(string, string) (api.Pair, error){r.cl.CloudFolderRename, r.cl.CloudFolderSwitch} {
+		if _, err := f("t", "Other"); !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "signed out") {
+			t.Errorf("cloud-folder change while signed out: %v", err)
+		}
+	}
 	if n := len(r.eng.calls()); n != before {
 		t.Errorf("%d sync(s) ran while signed out", n-before)
 	}

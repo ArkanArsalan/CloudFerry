@@ -256,6 +256,19 @@ func (s *Syncer) RunIdle(ctx context.Context, f func() error) error {
 	return f()
 }
 
+// SetDest changes the cloud side of every later sync. It may only be called
+// from inside a RunIdle callback (no sync runs then, I5); otherwise it
+// returns an error and changes nothing.
+func (s *Syncer) SetDest(dest string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.hold {
+		return errors.New("syncer: SetDest must run inside RunIdle")
+	}
+	s.cfg.Request.Dest = dest
+	return nil
+}
+
 // SyncHeld runs one normal sync (the configured request, never forced: I4)
 // and waits for its result. It may only be called from inside a RunIdle
 // callback, so no other sync runs meanwhile (I5); otherwise it returns an

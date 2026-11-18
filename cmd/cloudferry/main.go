@@ -33,6 +33,8 @@ Commands:
   watch                            print live events (for testing)
   folders <pair> | enable | on | off | home
                                    choose which folders sync (home: ~/Documents etc.)
+  cloud-folder rename|switch <pair> <name>
+                                   rename the iCloud folder, or use another one
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   integration install|uninstall|status
@@ -116,6 +118,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdTrash(rest[1:], stdout, stderr)
 	case "folders":
 		return cmdFolders(rest[1:], stdout, stderr)
+	case "cloud-folder":
+		return cmdCloudFolder(rest[1:], stdout, stderr)
 	case "service":
 		return cmdService(rest[1:], stdout, stderr)
 	case "integration":

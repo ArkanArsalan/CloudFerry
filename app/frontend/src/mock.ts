@@ -445,6 +445,18 @@ export function mockApi(initial: string): Api {
       runQueue();
     },
     async folderOff(_p, key) { await sleep(300); const f = find(key)!; f.state = "off"; f.outcome = ""; },
+    async renameCloudFolder(_p, name) {
+      await sleep(600);
+      if (name.toLowerCase() === "taken") throw new Error("something named \"" + name + "\" already exists in iCloud. Choose another name, or use \"Use another folder\" to merge with it");
+      if (name.toLowerCase() === "nostep") throw new Error("iCloud cannot rename a folder in one step here, so it cannot be renamed safely. Use \"Use another folder\" (switch) instead");
+      home().remote = "icloud:" + name; (home() as any).cloud_folder = name; pushState();
+    },
+    async switchCloudFolder(_p, name) {
+      await sleep(600);
+      home().remote = "icloud:" + name; (home() as any).cloud_folder = name;
+      for (const f of w.folders) if (f.state === "on") { f.state = "check_queued"; f.outcome = ""; }
+      pushState();
+    },
     async listConflicts() { await sleep(200); return w.conflicts.map((c) => ({ ...c })); },
     async resolveConflict(r) {
       await sleep(400);

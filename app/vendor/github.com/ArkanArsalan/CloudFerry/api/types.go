@@ -43,6 +43,15 @@ type Pair struct {
 	AuthAgeDays *int `json:"auth_age_days"`
 	// SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
 	SignedOut bool `json:"signed_out,omitempty"`
+	// CloudFolder is the iCloud folder the pair uses (config remote_path);
+	// CloudFolderNote is set while a rename needs the user (D-054).
+	CloudFolder     string `json:"cloud_folder,omitempty"`
+	CloudFolderNote string `json:"cloud_folder_note,omitempty"`
+}
+
+// CloudFolderRequest is the body of cloud-folder/rename and cloud-folder/switch (D-054).
+type CloudFolderRequest struct {
+	Name string `json:"name"`
 }
 
 // Normalize makes nil lists encode as [] instead of null.
@@ -504,6 +513,8 @@ const (
 	CodeConflict    = "conflict"
 	CodeUnavailable = "unavailable"
 	CodeInternal    = "internal"
+	// CodeRenameUnsupported: the cloud cannot rename a folder in one step (D-054); switching is offered.
+	CodeRenameUnsupported = "rename_unsupported"
 )
 
 // Sentinel errors a Backend returns (wrapped with %w and a plain-English
@@ -514,6 +525,8 @@ var (
 	ErrBadRequest = errors.New("bad request")
 	// ErrUnavailable: the feature cannot be used right now (for example the history store).
 	ErrUnavailable = errors.New("unavailable")
+	// ErrRenameUnsupported: see CodeRenameUnsupported.
+	ErrRenameUnsupported = errors.New("rename unsupported")
 	// ErrNoDaemon is returned by Client when nobody answers on the socket.
 	ErrNoDaemon = errors.New("cloudferry is not running")
 )
@@ -544,6 +557,8 @@ func (e *APIError) Is(target error) bool {
 		return e.Code == CodeBadRequest
 	case ErrUnavailable:
 		return e.Code == CodeUnavailable
+	case ErrRenameUnsupported:
+		return e.Code == CodeRenameUnsupported
 	}
 	return false
 }

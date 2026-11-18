@@ -69,6 +69,10 @@ export interface Config {
  */
 export interface ConfigDaemon {
     "notifications": boolean;
+
+    /**
+     * a clean check starts the first sync by itself (D-052)
+     */
     "auto_start": boolean;
 
     /**
@@ -502,6 +506,13 @@ export interface Pair {
      * SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
      */
     "signed_out"?: boolean;
+
+    /**
+     * CloudFolder is the iCloud folder the pair uses (config remote_path);
+     * CloudFolderNote is set while a rename needs the user (D-054).
+     */
+    "cloud_folder"?: string;
+    "cloud_folder_note"?: string;
 }
 
 /**

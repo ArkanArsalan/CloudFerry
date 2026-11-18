@@ -165,6 +165,10 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	if err != nil {
 		return fail(err)
 	}
+	p, st = a.resolveCloudMove(p, st, log) // D-054: finish or roll back a rename a crash left behind
+	if st.CloudMove != nil {
+		st.Paused = true // never sync while a rename is unresolved
+	}
 	if err := pp.prepare(p, st.Linked); err != nil {
 		return fail(err)
 	}

@@ -847,6 +847,10 @@ func checkLocal(local string, env Env, rcloneConfig string) []error {
 	return errs
 }
 
+// CleanRemotePath validates and cleans a remote_path the way the config
+// does (a drive root is never accepted).
+func CleanRemotePath(p string) (string, error) { return cleanRemotePath(p, false) }
+
 // cleanRemotePath validates and cleans a remote path.
 func cleanRemotePath(p string, allowRoot bool) (string, error) {
 	if p == "" {

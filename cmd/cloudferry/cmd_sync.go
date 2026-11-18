@@ -192,6 +192,10 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 	}
 	defer j.Close()
 
+	if st, err := readState(pp.State); err == nil && st.CloudMove != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: %s\n", st.CloudMove.note())
+		return syncFailed
+	}
 	req := a.request(p, local, pp)
 	req.ForceDeletes = confirm // one user-confirmed run (I4); never set otherwise
 	req.UserStarted = true     // a run typed by the user retries stopped folders (guarded)
