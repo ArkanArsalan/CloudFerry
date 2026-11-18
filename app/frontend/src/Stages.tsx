@@ -90,7 +90,7 @@ export function StageDetail(props: {
 export function QuickDialog(props: { name: string; busy: boolean; onPick: (mode: "full" | "quick") => void; onClose: () => void }) {
   return (
     <Dialog title={`Check ${props.name} first`} onClose={props.onClose}>
-      <p className="muted">CloudFerry compares this folder with iCloud before it syncs anything. Nothing starts until you press Start.</p>
+      <p className="muted">CloudFerry compares this folder with iCloud before it syncs anything. If it finds nothing to decide, syncing starts by itself; otherwise it waits for your Start.</p>
       <div className="choices">
         <button className="primary choice" disabled={props.busy} autoFocus onClick={() => props.onPick("full")}>
           <b>Full check</b><span>Safest. Can take hours for large folders.</span>

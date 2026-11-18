@@ -10,6 +10,8 @@ rclone_config = ""       # default "": rclone uses its own default config file; 
                          # config <config dir>/rclone.conf and the remote "cf-<pair name>"; sign in with
                          # "cloudferry login <pair>". Pairs with and without a remote cannot be mixed yet.
 notifications = true     # default true: desktop notifications (new conflict, blocked sync, sign-in problems)
+auto_start = true        # default true: when a folder's first check finds nothing to decide (only uploads and
+                         # downloads), the first sync starts by itself. false: always wait for Start.
 
 # One [[pair]] table per synced folder.
 [[pair]]

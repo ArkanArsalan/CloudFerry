@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -176,6 +177,7 @@ type Config struct {
 // ConfigDaemon is the daemon part of Config.
 type ConfigDaemon struct {
 	Notifications bool   `json:"notifications"`
+	AutoStart     bool   `json:"auto_start"`  // a clean check starts the first sync by itself (D-052)
 	RcloneMode    string `json:"rclone_mode"` // "own" (CloudFerry's own rclone config) or "advanced" (rclone's)
 	// RcloneConfigEncrypted is set in own mode only: whether CloudFerry's rclone
 	// config is encrypted (key in the credential store). false also when the
@@ -323,6 +325,38 @@ type LinkPreview struct {
 	CreatedRemote bool          `json:"created_remote"`
 	SizeOnly      bool          `json:"size_only"`
 	Token         string        `json:"token"`
+}
+
+// Clean reports whether a check needs no decision (D-052): nothing is replaced
+// by a newer version, nothing is kept twice, the comparison was not size-only
+// and the check was a full one (mode "full"). Uploads, downloads and identical
+// files are fine.
+func (p LinkPreview) Clean(mode string) bool {
+	return p.ReplacedCount == 0 && p.RenameCount == 0 && !p.SizeOnly && mode == "full"
+}
+
+// Reason says in plain words why a check is not clean ("" if it is clean).
+func (p LinkPreview) Reason(mode string) string {
+	var parts []string
+	if p.ReplacedCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s would be replaced by a newer version", p.ReplacedCount, plural(p.ReplacedCount)))
+	}
+	if p.RenameCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s kept twice", p.RenameCount, plural(p.RenameCount)))
+	}
+	if mode != "full" {
+		parts = append(parts, "quick check")
+	} else if p.SizeOnly {
+		parts = append(parts, "compared by size only")
+	}
+	return strings.Join(parts, ", ")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return "file"
+	}
+	return "files"
 }
 
 // LinkListMax caps each list of a LinkPreview.

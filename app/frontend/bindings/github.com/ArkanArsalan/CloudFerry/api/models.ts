@@ -69,6 +69,7 @@ export interface Config {
  */
 export interface ConfigDaemon {
     "notifications": boolean;
+    "auto_start": boolean;
 
     /**
      * "own" (CloudFerry's own rclone config) or "advanced" (rclone's)

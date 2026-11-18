@@ -12,6 +12,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
+	"github.com/ArkanArsalan/CloudFerry/internal/history"
 )
 
 // The check before a folder's first sync (D-049): the comparison with the
@@ -20,7 +21,8 @@ import (
 // pair to be idle (it only reads, apart from the cloud folder and the markers
 // the old preview made too), so it may run while another folder's first sync
 // runs. A finished check WAITS in state "checked" until the user posts apply
-// with its token (Start) or cancels; nothing starts by itself. Results are in
+// with its token (Start) or cancels; only a clean check starts by itself
+// (D-052, setting auto_start). Results are in
 // memory only; the keys of unfinished checks are written to a small file so a
 // restart can say "check again".
 
@@ -457,8 +459,7 @@ func (b *daemonBackend) runCheckJob(d *pairDaemon, j *checkJob) {
 		}
 		if q.done(j, res) {
 			d.links.rememberCheck(j.key, pv.Token, j.quick)
-			b.onb.rules.onCheckDone(name, j.key)
-			b.publishState(d)
+			b.finishedCheck(d, j, res)
 			return
 		}
 		err = context.Canceled
@@ -482,6 +483,40 @@ func (b *daemonBackend) runCheckJob(d *pairDaemon, j *checkJob) {
 		m.AbandonCheck(j.key)
 	}
 	d.dirs.bump()
+	b.publishState(d)
+}
+
+// autoStart reports whether a clean check starts the first sync by itself (D-052).
+func (b *daemonBackend) autoStart() bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.cfg != nil && b.cfg.Daemon.AutoStart
+}
+
+// finishedCheck runs after a check has its result. A clean check starts the
+// first sync through enqueueLink, the very path of the user's Start: the token
+// check, the idle wait (I5), the delete guard and the locks all apply, and a
+// check that was cancelled or dropped meanwhile has no token left, so it does
+// not start. Anything else waits for the user's Start.
+func (b *daemonBackend) finishedCheck(d *pairDaemon, j *checkJob, res api.LinkPreview) {
+	name, reason := d.pair.Name, ""
+	if b.autoStart() {
+		mode := modeName(j.quick)
+		if res.Clean(mode) {
+			if err := b.enqueueLink(d, j.pr, &j.m, j.key, res.Token); err == nil {
+				if b.sink != nil {
+					b.sink.store(history.Entry{Time: time.Now(), Pair: name, Kind: history.KindSync, Op: "auto-start", Path: j.key,
+						Message: fmt.Sprintf("%s was checked (%d to upload, %d to download) and started syncing by itself", linkLabel(j.key), res.UploadCount, res.DownloadCount)})
+				}
+				b.onb.rules.onAutoStarted(name, j.key)
+				return
+			}
+			// refused (cancelled meanwhile, already being set up, ...): it waits like any check
+		} else {
+			reason = res.Reason(mode)
+		}
+	}
+	b.onb.rules.onCheckDone(name, j.key, reason)
 	b.publishState(d)
 }
 

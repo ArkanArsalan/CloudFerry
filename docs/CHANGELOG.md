@@ -89,3 +89,4 @@ One line per completed task, newest last.
 - 2026-11-17 CI fixes: the app job builds the frontend before vet; the rclone pin variable is renamed (rclone read RCLONE_VERSION as a flag). CI green.
 - 2026-11-18 Release download: `make release` builds a ready-to-install .tar.gz (install.sh works without the source); README download section; test release v1.0.0-rc1 on GitHub.
 - 2026-11-18 T-1.0.14: .rpm and .deb packages (nfpm), built, install-tested on Fedora and Ubuntu and attached by .github/workflows/release.yml on every tag; the service starts at every login; the app starts the service if it is down; README install section for packages.
+- 2026-11-18 T-1.0.15 (D-052): a clean background check starts the first sync by itself (same path as Start); `[daemon] auto_start` (default true); pop-up and history say which happened.

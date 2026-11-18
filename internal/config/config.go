@@ -95,6 +95,8 @@ type Daemon struct {
 	// the pairs have no remote. RcloneConfig is then that file.
 	OwnConfig     bool
 	Notifications bool // desktop notifications (FR-21); default true
+	// AutoStart: a clean first-sync check starts the first sync by itself (D-052); default true.
+	AutoStart bool
 }
 
 // Pair is one validated sync pair with all defaults applied.
@@ -210,7 +212,7 @@ var ignoreProbes = []string{"a", "x.txt", ".hidden", "file name.docx", "日本�
 // toml tags of the raw structs below.
 var (
 	topKeys    = []string{"daemon", "pair"}
-	daemonKeys = []string{"rclone_path", "rclone_config", "notifications"}
+	daemonKeys = []string{"rclone_path", "rclone_config", "notifications", "auto_start"}
 	pairKeys   = []string{
 		"name", "local", "provider", "remote", "remote_path", "allow_drive_root",
 		"debounce", "max_wait", "poll_interval", "max_delete_percent",
@@ -227,6 +229,7 @@ type rawDaemon struct {
 	RclonePath    *string `toml:"rclone_path"`
 	RcloneConfig  *string `toml:"rclone_config"`
 	Notifications *bool   `toml:"notifications"`
+	AutoStart     *bool   `toml:"auto_start"`
 }
 
 type rawPair struct {
@@ -306,7 +309,7 @@ func parse(data []byte, env Env, allowEmpty bool) (*Config, error) {
 		return nil, &ValidationError{Errs: []error{fmt.Errorf("parse config: %w", err)}}
 	}
 
-	cfg := &Config{Dirs: env.Dirs, Daemon: Daemon{RclonePath: defaultRclonePath, Notifications: true}}
+	cfg := &Config{Dirs: env.Dirs, Daemon: Daemon{RclonePath: defaultRclonePath, Notifications: true, AutoStart: true}}
 	if raw.Daemon.RclonePath != nil {
 		if *raw.Daemon.RclonePath == "" {
 			errs = append(errs, errors.New("daemon: rclone_path: must not be empty"))
@@ -328,6 +331,9 @@ func parse(data []byte, env Env, allowEmpty bool) (*Config, error) {
 
 	if raw.Daemon.Notifications != nil {
 		cfg.Daemon.Notifications = *raw.Daemon.Notifications
+	}
+	if raw.Daemon.AutoStart != nil {
+		cfg.Daemon.AutoStart = *raw.Daemon.AutoStart
 	}
 	// Own-config mode (D-035): no rclone_config and at least one pair without a remote.
 	if cfg.Daemon.RcloneConfig == "" {

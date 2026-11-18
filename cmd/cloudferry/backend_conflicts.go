@@ -254,7 +254,7 @@ func discard(trashRoot, rel, src, home string) error {
 // no rclone config path and no credentials.
 func apiConfig(cfg *config.Config, cfgPath string) api.Config {
 	out := api.Config{ConfigPath: cfgPath, Pairs: []api.ConfigPair{},
-		Daemon: api.ConfigDaemon{Notifications: cfg.Daemon.Notifications, RcloneMode: "advanced"}}
+		Daemon: api.ConfigDaemon{Notifications: cfg.Daemon.Notifications, AutoStart: cfg.Daemon.AutoStart, RcloneMode: "advanced"}}
 	if cfg.Daemon.OwnConfig {
 		out.Daemon.RcloneMode = "own"
 		enc, _ := rclonecmd.ConfigIsEncrypted(cfg.Daemon.RcloneConfig)

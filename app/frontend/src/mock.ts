@@ -106,7 +106,7 @@ function makeConflicts(n: number): Conflict[] {
 
 const config = (): Config => ({
   config_path: "/home/arkan/.config/cloudferry/config.toml",
-  daemon: { notifications: true, rclone_mode: "own", rclone_config_encrypted: true },
+  daemon: { notifications: true, auto_start: true, rclone_mode: "own", rclone_config_encrypted: true },
   pairs: [{ name: "icloud", local: "/home/arkan", remote: "icloud:Fedora Link", provider: "icloud", debounce: 5, max_wait: 60, poll_interval: 300, max_delete_percent: 25, trash_retention: "30d", ignore: [], conflicts: "newest" }],
 } as Config);
 

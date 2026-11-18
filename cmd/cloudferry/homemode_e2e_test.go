@@ -16,7 +16,7 @@ import (
 func homeModeEnv(t *testing.T) (e *testEnv, cloud string) {
 	e = newTestEnv(t)
 	e.needRclone(t)
-	body := fmt.Sprintf("[daemon]\nrclone_config = %q\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n", e.rc)
+	body := fmt.Sprintf("[daemon]\nrclone_config = %q\nauto_start = false\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n", e.rc)
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

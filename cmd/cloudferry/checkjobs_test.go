@@ -353,11 +353,11 @@ func TestRestartDropsChecks(t *testing.T) {
 // Only the three events notify, in plain words.
 func TestStepNotificationsAreThreeAndPlain(t *testing.T) {
 	r, f, _ := newRules()
-	r.onCheckDone("p", "Documents")
+	r.onCheckDone("p", "Documents", "")
 	r.onFirstSyncDone("p", "Documents")
 	r.onStopped("p", "Documents", "rclonecmd: check failed (exit 7): rclone said no\nsecond line")
 	var nilRules *notifyRules
-	nilRules.onCheckDone("p", "x") // switched off: no panic
+	nilRules.onCheckDone("p", "x", "") // switched off: no panic
 	want := []string{"Documents checked: review and press Start.", "Documents is synced.", "Documents stopped: check failed (exit 7): the sync tool said no second line. Nothing was deleted."}
 	if f.count() != 3 {
 		t.Fatalf("sent %v", f.sent)

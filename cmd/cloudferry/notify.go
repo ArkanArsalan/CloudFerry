@@ -197,13 +197,27 @@ func notifyName(key string) string {
 	return key
 }
 
-// onCheckDone tells the user that a check waits for the Start.
-func (r *notifyRules) onCheckDone(pair, key string) {
+// onCheckDone tells the user that a check waits for the Start; reason says
+// why it was not started by itself ("" if auto-start is off).
+func (r *notifyRules) onCheckDone(pair, key, reason string) {
 	if r == nil {
 		return
 	}
 	n := notifyName(key)
-	r.send(pair, "checked|"+key, stepNotifyEvery, "CloudFerry: "+n+" checked", n+" checked: review and press Start.", platform.UrgencyNormal)
+	body := n + " checked: review and press Start."
+	if reason != "" {
+		body = n + " checked (" + reason + "): review and press Start."
+	}
+	r.send(pair, "checked|"+key, stepNotifyEvery, "CloudFerry: "+n+" checked", body, platform.UrgencyNormal)
+}
+
+// onAutoStarted tells the user that a clean check started the first sync by itself (D-052).
+func (r *notifyRules) onAutoStarted(pair, key string) {
+	if r == nil {
+		return
+	}
+	n := notifyName(key)
+	r.send(pair, "checked|"+key, stepNotifyEvery, "CloudFerry: "+n+" is syncing", n+" is syncing (checked, nothing to decide).", platform.UrgencyNormal)
 }
 
 // onFirstSyncDone tells the user that the first sync of a folder finished.
