@@ -1,0 +1,126 @@
+name: Release
+
+# Push a tag like v1.0.0 or v1.0.0-rc2: this builds the .rpm, .deb and .tar.gz,
+# test-installs the packages on clean Fedora and Ubuntu, and attaches them to the
+# GitHub release for that tag (created if missing; a tag with "-" is a pre-release).
+# It can also be run by hand for an existing tag (Actions → Release → Run workflow).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, for example v1.0.0-rc1"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  NFPM_VERSION: v2.41.0
+
+jobs:
+  build:
+    name: Build packages
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Version from the tag
+        id: ver
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "not a version tag: $TAG"; exit 1 ;; esac
+          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - name: Build the programs
+        run: |
+          make app-deps
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          make build app
+          ./bin/cloudferry version
+      - name: Build the .tar.gz, .rpm and .deb
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}
+          packaging/make-release.sh "$VERSION"
+          nfpm package -f packaging/nfpm/nfpm.yaml -p rpm -t dist/
+          nfpm package -f packaging/nfpm/nfpm.yaml -p deb -t dist/
+          cd dist && sha256sum cloudferry-*.tar.gz *.rpm *.deb >SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            dist/*.tar.gz
+            dist/*.rpm
+            dist/*.deb
+            dist/SHA256SUMS
+
+  test-rpm:
+    name: Install test (Fedora)
+    needs: build
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages }
+      - run: |
+          dnf install -y ./*.rpm
+          cloudferry version
+          test -x /usr/bin/cloudferry-app
+          test -f /usr/share/applications/cloudferry-app.desktop
+          systemctl --global is-enabled cloudferry.service
+          dnf remove -y cloudferry
+          ! systemctl --global is-enabled cloudferry.service 2>/dev/null
+
+  test-deb:
+    name: Install test (Ubuntu)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages }
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y ./*.deb
+          cloudferry version
+          test -x /usr/bin/cloudferry-app
+          test -f /usr/share/applications/cloudferry-app.desktop
+          systemctl --global is-enabled cloudferry.service
+          sudo apt-get remove -y cloudferry
+          ! systemctl --global is-enabled cloudferry.service 2>/dev/null
+
+  publish:
+    name: Attach to the GitHub release
+    needs: [build, test-rpm, test-deb]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: dist }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
+            gh release create "$TAG" $pre --title "CloudFerry ${TAG#v}" --notes "See the README for install steps."
+          fi
+          gh release upload "$TAG" dist/* --clobber

@@ -1,6 +1,7 @@
 // Command cloudferry-app is the CloudFerry desktop app (preview): a window and
 // a tray icon that show what the running daemon reports (docs/API.md). It never
-// starts the daemon or rclone itself.
+// runs rclone itself; if no daemon answers at startup it asks systemd to start
+// the packaged per-user cloudferry.service once.
 package main
 
 import (
@@ -80,7 +81,10 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		go bridge.Follow(ctx, svc)
+		go func() {
+			bridge.EnsureDaemon(svc, bridge.ExecRunner)
+			bridge.Follow(ctx, svc)
+		}()
 	})
 	if err := app.Run(); err != nil {
 		log.Print(err)

@@ -9,7 +9,7 @@
 
 Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in your home folder (Documents, Pictures, ...) in step with iCloud Drive, in the background, and never loses a file quietly.
 
-> Status: test release 1.0.0-rc1 ([download](#download-the-ready-built-app-easiest)). Fedora with GNOME only, for now. Try it on a test folder first, and keep a backup of anything you cannot lose.
+> Status: test release 1.0.0-rc2 ([download](#download-and-install-easiest)). Fedora with GNOME only, for now. Try it on a test folder first, and keep a backup of anything you cannot lose.
 
 ## What it does
 
@@ -64,29 +64,27 @@ The **newest version wins**: the file with the newer modification time replaces 
 
 ## Install
 
-### Download the ready-built app (easiest)
+### Download and install (easiest)
 
-No build tools needed. You need Fedora with GNOME (x86_64) and `rclone` 1.69 or newer.
-
-1. Install what CloudFerry uses:
+1. Open the [**Releases page**](https://github.com/ArkanArsalan/CloudFerry/releases) and download the package for your system from the newest release:
+   - **Fedora:** the `.rpm` file
+   - **Ubuntu / Debian:** the `.deb` file (not tested as much as Fedora)
+2. Install it. Either double-click the file (it opens in Software, then click **Install**), or run this in the folder where you downloaded it:
    ```
-   sudo dnf install rclone gtk4 webkitgtk6.0
+   sudo dnf install ./cloudferry-*.rpm        # Fedora
+   sudo apt install ./cloudferry_*.deb        # Ubuntu / Debian
    ```
-2. Download and install for your user (no sudo):
-   ```
-   curl -LO https://github.com/ArkanArsalan/CloudFerry/releases/download/v1.0.0-rc1/cloudferry-1.0.0-rc1-linux-x86_64.tar.gz
-   tar -xzf cloudferry-1.0.0-rc1-linux-x86_64.tar.gz
-   cd cloudferry-1.0.0-rc1-linux-x86_64
-   ./install.sh
-   ```
-   Or download the `.tar.gz` from the [Releases page](https://github.com/ArkanArsalan/CloudFerry/releases), unpack it and run `./install.sh` in that folder.
-3. Open **CloudFerry** from the app menu (press Super and type "CloudFerry"). If it is not listed yet, log out and in once.
+   On Fedora this also installs everything CloudFerry needs (rclone, GTK, WebKitGTK).
+   **On Ubuntu / Debian** the `rclone` they ship is too old for iCloud. Install a newer one first: `sudo -v ; curl https://rclone.org/install.sh | sudo bash`.
+3. Open **CloudFerry** like any other app: press **Super**, type "CloudFerry" and click the icon. Then follow the setup ([First start](#first-start)).
 
-`install.sh` puts the programs in `~/.local/bin`, adds the app to your menu and starts the background service, which then starts by itself every time you turn the computer on. Your files and settings are not touched. For the emblems and right-click menu in Files: `sudo dnf install nautilus-python`, then `./install.sh --nautilus`.
+**Starts by itself.** The background sync service starts every time you log in. You don't need to open the app for syncing; the app is the window for status, settings and choices. Right after installing, opening the app starts the service for you.
 
-**Update to a newer version:** download the new `.tar.gz` and run its `./install.sh`. Your settings and synced folders stay.
+**Update:** download and install the newer package the same way. Your settings and synced folders stay.
+**Remove:** `sudo dnf remove cloudferry` or `sudo apt remove cloudferry`. Your files, settings and CloudFerry's trash stay.
+**Check a download:** `sha256sum -c SHA256SUMS --ignore-missing` next to the file (`SHA256SUMS` is on the release page).
 
-To check the download: `sha256sum -c SHA256SUMS` next to the file (`SHA256SUMS` is on the release page).
+The release also has a `.tar.gz` for other systems: unpack it and run `./install.sh` (installs for your user only, no sudo).
 
 ### From COPR (coming soon)
 

@@ -103,8 +103,7 @@ export default function App() {
         {up === false && (
           <section className="card down" aria-labelledby="down-h">
             <Empty icon="offline" title="CloudFerry is not running.">
-              CloudFerry works in the background. Start it from your applications menu or with <code>cloudferry run</code>.
-              To keep it running all the time, use <code>cloudferry service install</code>. Your files are safe; this window updates by itself as soon as it starts.
+              CloudFerry's background service is not running. It normally starts by itself when you log in. Try logging out and in again, or run <code>systemctl --user start cloudferry</code>. Your files are safe; this window updates by itself as soon as it starts.
             </Empty>
             <h2 id="down-h" className="sr-only">CloudFerry is not running</h2>
           </section>

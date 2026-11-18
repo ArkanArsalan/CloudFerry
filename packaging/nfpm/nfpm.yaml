@@ -1,0 +1,77 @@
+# Builds the downloadable .rpm and .deb (docs/RELEASE.md). Run by .github/workflows/release.yml:
+#   VERSION=1.0.0-rc1 nfpm package -f packaging/nfpm/nfpm.yaml -p rpm -t dist/
+# Paths are relative to the repository root. The binaries must already be built
+# (make build app).
+name: cloudferry
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: net
+priority: optional
+maintainer: Arkan Arsalan <https://github.com/ArkanArsalan>
+vendor: CloudFerry
+homepage: https://github.com/ArkanArsalan/CloudFerry
+license: Apache-2.0
+description: |
+  Two-way sync between iCloud Drive and your Linux desktop.
+  CloudFerry keeps the home folders you choose (Documents, Pictures, ...) in
+  step with one iCloud Drive folder, in the background. It has a desktop app,
+  a background service that starts at login, and a Files (Nautilus) add-on.
+
+overrides:
+  rpm:
+    depends:
+      - rclone >= 1.69
+      - systemd
+      - gtk4
+      - webkitgtk6.0
+    recommends:
+      - libsecret
+      - nautilus-python
+  deb:
+    depends:
+      - systemd
+      - libgtk-4-1
+      - libwebkitgtk-6.0-4
+    recommends:
+      # Debian and Ubuntu ship an rclone that is too old (CloudFerry needs 1.69+
+      # for iCloud): install it from https://rclone.org/install/
+      - rclone
+      - python3-nautilus
+
+contents:
+  - src: bin/cloudferry
+    dst: /usr/bin/cloudferry
+    file_info: { mode: 0755 }
+  - src: app/build/bin/cloudferry-app
+    dst: /usr/bin/cloudferry-app
+    file_info: { mode: 0755 }
+  - src: packaging/systemd/cloudferry.service
+    dst: /usr/lib/systemd/user/cloudferry.service
+    file_info: { mode: 0644 }
+  - src: packaging/desktop/cloudferry-app.desktop
+    dst: /usr/share/applications/cloudferry-app.desktop
+    file_info: { mode: 0644 }
+  - src: app/build/appicon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/cloudferry.svg
+    file_info: { mode: 0644 }
+  - src: integrations/nautilus/cloudferry_nautilus.py
+    dst: /usr/share/nautilus-python/extensions/cloudferry_nautilus.py
+    file_info: { mode: 0644 }
+  - src: integrations/nautilus/icons/hicolor/scalable/emblems/*.svg
+    dst: /usr/share/icons/hicolor/scalable/emblems/
+    file_info: { mode: 0644 }
+  - src: LICENSE
+    dst: /usr/share/doc/cloudferry/LICENSE
+    file_info: { mode: 0644 }
+  - src: packaging/rpm/THIRD-PARTY-LICENSES.md
+    dst: /usr/share/doc/cloudferry/THIRD-PARTY-LICENSES.md
+    file_info: { mode: 0644 }
+  - src: README.md
+    dst: /usr/share/doc/cloudferry/README.md
+    file_info: { mode: 0644 }
+
+scripts:
+  postinstall: packaging/nfpm/postinstall.sh
+  preremove: packaging/nfpm/preremove.sh
