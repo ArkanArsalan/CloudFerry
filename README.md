@@ -69,11 +69,13 @@ The **newest version wins**: the file with the newer modification time replaces 
 1. Open the [**Releases page**](https://github.com/ArkanArsalan/CloudFerry/releases) and download the package for your system from the newest release:
    - **Fedora:** the `.rpm` file
    - **Ubuntu / Debian:** the `.deb` file (not tested as much as Fedora)
-2. Install it. Either double-click the file (it opens in Software, then click **Install**), or run this in the folder where you downloaded it:
+2. Install it from a terminal, in the folder where you downloaded it:
    ```
+   cd ~/Downloads
    sudo dnf install ./cloudferry-*.rpm        # Fedora
    sudo apt install ./cloudferry_*.deb        # Ubuntu / Debian
    ```
+   (On Fedora 4x, double-clicking a downloaded `.rpm` often ends in "Software could not load the .rpm file". That is a limit of the Software app with downloaded packages, not a broken file: use the command above.)
    On Fedora this also installs everything CloudFerry needs (rclone, GTK, WebKitGTK).
    **On Ubuntu / Debian** the `rclone` they ship is too old for iCloud. Install a newer one first: `sudo -v ; curl https://rclone.org/install.sh | sudo bash`.
 3. Open **CloudFerry** like any other app: press **Super**, type "CloudFerry" and click the icon. Then follow the setup ([First start](#first-start)).

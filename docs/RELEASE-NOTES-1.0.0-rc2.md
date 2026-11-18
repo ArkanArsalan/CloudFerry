@@ -4,7 +4,7 @@
 
 ## Download and install
 
-- **Fedora:** download the `.rpm` below and double-click it, or `sudo dnf install ./cloudferry-*.rpm`.
+- **Fedora:** download the `.rpm` below, then in a terminal: `cd ~/Downloads && sudo dnf install ./cloudferry-*.rpm` (the Software app cannot open downloaded `.rpm` files on recent Fedora).
 - **Ubuntu / Debian:** download the `.deb`, then `sudo apt install ./cloudferry_*.deb`. Install rclone 1.69+ from rclone.org first (the distribution's rclone is too old for iCloud). Less tested than Fedora.
 - **Other:** the `.tar.gz` with `./install.sh` (for your user only).
 
