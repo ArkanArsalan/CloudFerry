@@ -299,6 +299,14 @@ export function ResumeAll(): $CancellablePromise<void> {
 }
 
 /**
+ * SignOut removes the saved iCloud sign-in of a pair and pauses it. Nothing is
+ * deleted: files, folder choices, trash and history stay (D-053).
+ */
+export function SignOut(pair: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(1470498185, pair);
+}
+
+/**
  * SyncAll asks for a sync of every pair.
  */
 export function SyncAll(): $CancellablePromise<void> {

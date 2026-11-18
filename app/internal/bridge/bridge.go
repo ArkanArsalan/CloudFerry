@@ -86,7 +86,7 @@ func (s *Service) PauseAll() error {
 
 // ResumeAll resumes every paused pair.
 func (s *Service) ResumeAll() error {
-	return s.eachPair(func(p api.Pair) bool { return p.Paused }, s.client.Resume)
+	return s.eachPair(func(p api.Pair) bool { return p.Paused && !p.SignedOut }, s.client.Resume) // a signed-out pair needs a sign-in, not a resume
 }
 
 func (s *Service) eachPair(want func(api.Pair) bool, do func(string) (api.Pair, error)) error {
@@ -171,6 +171,10 @@ func (s *Service) LoginStart(pair string, r api.LoginStartRequest) (api.LoginSte
 func (s *Service) LoginContinue(pair string, r api.LoginContinueRequest) (api.LoginStep, error) {
 	return s.client.LoginContinue(pair, r)
 }
+
+// SignOut removes the saved iCloud sign-in of a pair and pauses it. Nothing is
+// deleted: files, folder choices, trash and history stay (D-053).
+func (s *Service) SignOut(pair string) (api.Pair, error) { return s.client.SignOut(pair) }
 
 // LinkPreview shows what the first link would do.
 func (s *Service) LinkPreview(pair string) (api.LinkPreview, error) {

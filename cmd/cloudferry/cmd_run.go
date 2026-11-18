@@ -78,7 +78,9 @@ func (sw *stateWriter) onChange(st syncer.Status) {
 	}
 	sw.warnWatcher()
 	sw.rules.onStatus(sw.name, st)
-	sw.rules.checkAuthAge(sw.name, sw.provider, sw.st.authOK(), st)
+	if !sw.st.SignedOut {
+		sw.rules.checkAuthAge(sw.name, sw.provider, sw.st.authOK(), st)
+	}
 	if changed || time.Since(sw.lastWrite) >= time.Second {
 		sw.write(st)
 	}
@@ -131,6 +133,8 @@ type pairDaemon struct {
 	dirs      dirsCache    // the cloud top-level listing of a home mode pair (D-048)
 	links     linkQueue    // first links of home folders, run in the background (linkjobs.go)
 	checks    checkQueue   // checks before a first link, run in the background (checkjobs.go)
+
+	signingOut atomic.Bool // a sign-out is in progress (signout.go)
 }
 
 func (d *pairDaemon) close() {
@@ -185,7 +189,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	cfg := syncer.Config{AuthHelp: authHelp(p),
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
-		Linked: st.Linked, Paused: st.Paused, OnChange: sw.onChange,
+		Linked: st.Linked, Paused: st.Paused || st.SignedOut, OnChange: sw.onChange,
 		OnPanic: func(where string, v any, stack []byte) {
 			log.Error("internal error: a panic was recovered; the other folders keep running", "pair", p.Name, "where", where, "panic", fmt.Sprint(v), "stack", string(stack))
 		},

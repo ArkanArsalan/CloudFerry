@@ -146,6 +146,14 @@ func (c *Client) LoginContinue(name string, r LoginContinueRequest) (LoginStep, 
 	return st, err
 }
 
+// SignOut removes the saved iCloud sign-in of a pair and pauses it (D-053).
+// Nothing is deleted. It waits for a running sync, so it may take a while.
+func (c *Client) SignOut(name string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(5*time.Minute, "POST", pairPath(name, "signout"), nil, &p)
+	return p, err
+}
+
 // LinkPreview shows what the first link of an unlinked pair would do. Nothing
 // is changed except the small marker file on both sides.
 func (c *Client) LinkPreview(name string) (LinkPreview, error) {

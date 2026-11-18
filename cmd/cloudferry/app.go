@@ -512,6 +512,13 @@ func (g homeGuard) check(workDir string) error {
 	if cfg == nil {
 		cfg = g.a.cfg
 	}
+	for _, pr := range cfg.Pairs { // D-053: a signed-out pair never runs (fail closed)
+		if pp := g.a.paths(pr.Name); pp.WorkDir == workDir {
+			if st, err := readState(pp.State); err != nil || st.SignedOut {
+				return fmt.Errorf("%w: pair %q is signed out of iCloud (or its state cannot be read); sign in first", engine.ErrCannotRun, pr.Name)
+			}
+		}
+	}
 	for _, pr := range cfg.Pairs {
 		if !pr.HomeMode || g.a.paths(pr.Name).WorkDir != workDir {
 			continue

@@ -1,6 +1,6 @@
 import { ReactNode, useState } from "react";
 import { api } from "./api";
-import { Notice, Skeleton } from "./ui";
+import { Dialog, Notice, Skeleton } from "./ui";
 import { Icon } from "./icons";
 import { SignInDialog } from "./SignIn";
 import { retentionDays } from "./view";
@@ -19,6 +19,7 @@ export default function Settings(props: { store: Store }) {
   const { store } = props;
   const { config } = store;
   const [signIn, setSignIn] = useState(false);
+  const [confirmOut, setConfirmOut] = useState(false);
   const p = store.pairs.find((x) => x.home_mode) ?? store.pairs[0];
   const cp = config?.pairs?.find((x) => x.name === p?.name) ?? config?.pairs?.[0];
   const cloud = p?.remote.includes(":") ? p.remote.slice(p.remote.indexOf(":") + 1) : p?.remote ?? "";
@@ -32,8 +33,11 @@ export default function Settings(props: { store: Store }) {
 
       <div className="card">
         <h2>Account</h2>
-        <Row label="iCloud">{age === null || age === undefined ? "Signed in" : age === 0 ? "Signed in today" : age === 1 ? "Signed in yesterday" : `Signed in ${age} days ago`}</Row>
-        <div className="buttons"><button disabled={!p} onClick={() => setSignIn(true)}><Icon name="user" size={16} /> Sign in again</button></div>
+        <Row label="iCloud">{p?.signed_out ? "Signed out" : age === null || age === undefined ? "Signed in" : age === 0 ? "Signed in today" : age === 1 ? "Signed in yesterday" : `Signed in ${age} days ago`}</Row>
+        <div className="buttons">
+          <button disabled={!p} onClick={() => setSignIn(true)}><Icon name="user" size={16} /> {p?.signed_out ? "Sign in" : "Sign in again"}</button>
+          {!p?.signed_out && <button disabled={!p || store.busy} onClick={() => setConfirmOut(true)}>Sign out</button>}
+        </div>
       </div>
 
       <div className="card">
@@ -75,6 +79,15 @@ export default function Settings(props: { store: Store }) {
         <div className="buttons"><button onClick={() => store.act(() => api.openProjectPage())}><Icon name="external" size={16} /> CloudFerry on GitHub</button></div>
       </div>
 
+      {confirmOut && p && (
+        <Dialog title="Sign out of iCloud?" onClose={() => setConfirmOut(false)}>
+          <p>Sign out of iCloud? Syncing stops. Your files and folders stay on this computer and in iCloud.</p>
+          <div className="buttons">
+            <button className="primary" disabled={store.busy} onClick={() => { setConfirmOut(false); store.act(() => api.signOut(p.name)); }}>Sign out</button>
+            <button onClick={() => setConfirmOut(false)}>Cancel</button>
+          </div>
+        </Dialog>
+      )}
       {signIn && p && (
         <SignInDialog pair={p.name} onClose={() => setSignIn(false)} onSignedIn={() => { setSignIn(false); store.refresh(); }} />
       )}

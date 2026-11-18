@@ -21,6 +21,15 @@ import (
 
 // foldersTarget finds a linked pair and builds its manager and the pair-level request.
 func (b *daemonBackend) foldersTarget(name string) (*pairDaemon, engine.LinkRequest, *units.Manager, pairPaths, error) {
+	if d := b.find(name); d != nil && d.isSignedOut() { // D-053: nothing changes while signed out
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, signedOutErr(name)
+	}
+	return b.foldersTargetRO(name)
+}
+
+// foldersTargetRO is foldersTarget for the calls that only read (the lists),
+// which keep working while signed out.
+func (b *daemonBackend) foldersTargetRO(name string) (*pairDaemon, engine.LinkRequest, *units.Manager, pairPaths, error) {
 	d, err := b.lookup(name)
 	if err != nil {
 		return nil, engine.LinkRequest{}, nil, pairPaths{}, err
@@ -55,6 +64,14 @@ func (b *daemonBackend) genericTarget(name string) (*pairDaemon, engine.LinkRequ
 	return b.foldersTarget(name)
 }
 
+// genericTargetRO is genericTarget for the lists.
+func (b *daemonBackend) genericTargetRO(name string) (*pairDaemon, engine.LinkRequest, *units.Manager, pairPaths, error) {
+	if d := b.find(name); d != nil && d.pair.HomeMode {
+		return nil, engine.LinkRequest{}, nil, pairPaths{}, conflictErr("this pair syncs your home folder; use home-folders")
+	}
+	return b.foldersTargetRO(name)
+}
+
 // foldersErr maps a manager error to an API error: a refusal is a conflict.
 func foldersErr(err error) error {
 	var rf units.Refusal
@@ -79,7 +96,7 @@ func (b *daemonBackend) idle(ctx context.Context, d *pairDaemon, f func(c contex
 
 // Folders lists the top-level folders of a pair from both sides.
 func (b *daemonBackend) Folders(ctx context.Context, name string) (api.FolderList, error) {
-	_, pr, m, _, err := b.genericTarget(name)
+	_, pr, m, _, err := b.genericTargetRO(name)
 	if err != nil {
 		return api.FolderList{}, err
 	}
@@ -241,7 +258,7 @@ func (b *daemonBackend) folderOff(ctx context.Context, d *pairDaemon, pr engine.
 // HomeFolders lists the folders of the user's home folder that can be synced
 // (D-046), with their on/off state.
 func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (api.HomeFolderList, error) {
-	d, pr, m, _, err := b.foldersTarget(name)
+	d, pr, m, _, err := b.foldersTargetRO(name)
 	if err != nil {
 		return api.HomeFolderList{}, err
 	}

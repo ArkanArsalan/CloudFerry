@@ -17,6 +17,8 @@ export interface Banner {
   action?: "signin" | "review" | "checked";
   progress?: Progress;
   linking?: boolean;
+  /** The user signed out (D-053): the button says "Sign in", not "Sign in again". */
+  signedOut?: boolean;
 }
 
 function priority(p: Pair): number {
@@ -95,6 +97,9 @@ function pairBanner(
   const p = worstPair(pairs);
   if (!p) return { kind: "ok", tone: "ok", title: "Nothing is set up yet." };
   const prog = progress[p.name];
+  if (p.signed_out) {
+    return { kind: "signin", tone: "info", title: "Signed out of iCloud. Your files are still here.", detail: "Nothing syncs until you sign in. Your folders stay on this computer and in iCloud.", action: "signin", signedOut: true };
+  }
   if (p.state === "auth-required") {
     return { kind: "signin", tone: "bad", title: "Your iCloud sign-in expired.", detail: "Sign in again to continue. Nothing was lost.", action: "signin" };
   }

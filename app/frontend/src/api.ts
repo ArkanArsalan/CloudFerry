@@ -77,6 +77,8 @@ export interface Api {
   addPair(r: AddPairRequest): Promise<Pair>;
   loginStart(pair: string, r: LoginStartRequest): Promise<LoginStep>;
   loginContinue(pair: string, r: LoginContinueRequest): Promise<LoginStep>;
+  /** Removes the saved iCloud sign-in and pauses the pair; nothing is deleted (D-053). */
+  signOut(pair: string): Promise<Pair>;
   openFolder(pair: string): Promise<void>;
   openInCloud(pair: string): Promise<void>;
   openConfigFile(): Promise<void>;

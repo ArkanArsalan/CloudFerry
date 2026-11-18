@@ -22,6 +22,7 @@ Commands:
   run                              run the sync daemon in the foreground
   sync [--confirm-deletes] [pair]  sync now (asks the running daemon, or syncs once)
   login <pair>                     sign in to the cloud (CloudFerry's own rclone config)
+  signout <pair>                   sign out of iCloud: stop syncing, keep every file and folder
   auth status [pair]               sign-in state and age
   keyring status                   is the rclone config encrypted, is its key readable
   status [pair]                    show the state of every pair
@@ -87,6 +88,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdHelp(rest[1:], stdout, stderr)
 	case "login":
 		return cmdLogin(rest[1:], stdout, stderr)
+	case "signout":
+		return cmdSignOut(rest[1:], stdout, stderr)
 	case "auth":
 		return cmdAuth(rest[1:], stdout, stderr)
 	case "keyring":

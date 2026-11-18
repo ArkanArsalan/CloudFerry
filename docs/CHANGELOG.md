@@ -90,3 +90,4 @@ One line per completed task, newest last.
 - 2026-11-18 Release download: `make release` builds a ready-to-install .tar.gz (install.sh works without the source); README download section; test release v1.0.0-rc1 on GitHub.
 - 2026-11-18 T-1.0.14: .rpm and .deb packages (nfpm), built, install-tested on Fedora and Ubuntu and attached by .github/workflows/release.yml on every tag; the service starts at every login; the app starts the service if it is down; README install section for packages.
 - 2026-11-18 T-1.0.15 (D-052): a clean background check starts the first sync by itself (same path as Start); `[daemon] auto_start` (default true); pop-up and history say which happened.
+- 2026-11-19 T-1.0.16: sign out of iCloud (FR-30, D-053): `POST /v1/pairs/{name}/signout`, `cloudferry signout <pair>`, Settings > Account "Sign out"; removes only the saved session, pauses the pair, nothing syncs while signed out; same Apple ID resumes, another one needs a new check per folder.
