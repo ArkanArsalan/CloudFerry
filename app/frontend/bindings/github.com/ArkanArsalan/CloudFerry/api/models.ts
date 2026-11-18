@@ -496,6 +496,11 @@ export interface Pair {
      * AuthAgeDays is the whole days since the cloud sign-in was last confirmed; null if unknown.
      */
     "auth_age_days": number | null;
+
+    /**
+     * SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
+     */
+    "signed_out"?: boolean;
 }
 
 /**

@@ -61,7 +61,7 @@ function BannerView(props: {
         )}
       </div>
       <div className="banner-actions">
-        {b.action === "signin" && <button className="primary" onClick={props.onSignIn}>Sign in again</button>}
+        {b.action === "signin" && <button className="primary" onClick={props.onSignIn}>{b.signedOut ? "Sign in" : "Sign in again"}</button>}
         {b.action === "checked" && <button className="primary" onClick={props.onJump}>Review</button>}
         {b.action === "checked" && props.checkedCount > 1 && <button disabled={store.busy} onClick={props.onStartAll}>Start all checked</button>}
         {b.action === "review" && <button className="primary danger-fill" onClick={props.onReview}>Review</button>}

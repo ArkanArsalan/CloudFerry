@@ -258,6 +258,10 @@ export const STATES: Record<string, StateDef> = {
     label: "Status: sign-in expired",
     build: (w) => { w.pairs = [pair({ state: "auth-required", reason: "iCloud asked for a new sign-in.", auth_age_days: 31 })]; },
   },
+  "signed-out": {
+    label: "Status: signed out",
+    build: (w) => { w.pairs = [pair({ state: "auth-required", paused: true, signed_out: true, reason: "Signed out of iCloud. Your files are still here." })]; },
+  },
   "signin-dialog": {
     label: "Status: sign in again (dialog)",
     build: (w) => { w.pairs = [pair({ state: "auth-required", reason: "iCloud asked for a new sign-in.", auth_age_days: 31 })]; w.start = { signInDialog: true }; },
@@ -397,6 +401,11 @@ export function mockApi(initial: string): Api {
       timers.add(t);
     },
     async syncAll() { await this.syncNow(""); },
+    async signOut() {
+      await sleep(400);
+      if (home()) { Object.assign(home(), { signed_out: true, paused: true, state: "auth-required", reason: "Signed out of iCloud. Your files are still here." }); pushState(); }
+      return { ...home() };
+    },
     async pause() { if (home()) { home().paused = true; home().state = "paused"; pushState(); } },
     async resume() { if (home()) { home().paused = false; home().state = "idle"; pushState(); } },
     async pauseAll() { await this.pause(""); },
@@ -479,7 +488,7 @@ export function mockApi(initial: string): Api {
       if (r.answer.trim() === "000000") {
         return { done: false, state: "s1", error: "That code is not right. Check it and try again.", question: { name: "config_2fa", help: "Check your iPhone or other Apple device for the code.", secret: false, default: "" } };
       }
-      if (home()) { home().state = "idle"; home().auth_age_days = 0; home().reason = ""; pushState(); }
+      if (home()) { Object.assign(home(), { state: "idle", auth_age_days: 0, reason: "", signed_out: false, paused: false }); pushState(); }
       return afterLogin();
     },
     async openFolder() {},

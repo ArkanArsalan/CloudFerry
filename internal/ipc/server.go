@@ -52,6 +52,8 @@ type Onboarding interface {
 	AddPair(ctx context.Context, req api.AddPairRequest) (api.Pair, error)
 	LoginStart(ctx context.Context, name string, req api.LoginStartRequest) (api.LoginStep, error)
 	LoginContinue(ctx context.Context, name string, req api.LoginContinueRequest) (api.LoginStep, error)
+	// SignOut removes the saved sign-in and pauses the pair (D-053).
+	SignOut(ctx context.Context, name string) (api.Pair, error)
 	LinkPreview(ctx context.Context, name string) (api.LinkPreview, error)
 	// LinkApply is the only API path to a first link (invariant I1): it needs the token of a preview.
 	LinkApply(ctx context.Context, name, token string) (api.Pair, error)
@@ -406,6 +408,15 @@ func onboarding(mux *http.ServeMux, b Backend) {
 			return
 		}
 		writeJSON(w, http.StatusOK, st)
+	})
+	post("/v1/pairs/{name}/signout", func(w http.ResponseWriter, r *http.Request) {
+		p, err := ob.SignOut(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
 	})
 	post("/v1/pairs/{name}/link/preview", func(w http.ResponseWriter, r *http.Request) {
 		pv, err := ob.LinkPreview(r.Context(), r.PathValue("name"))

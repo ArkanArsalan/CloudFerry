@@ -20,6 +20,13 @@ type pairState struct {
 	LinkedAt time.Time `json:"linked_at"`
 	// Paused survives restarts: the daemon starts such a pair paused.
 	Paused bool `json:"paused,omitempty"`
+	// SignedOut (D-053): the user signed out of iCloud. Nothing syncs until
+	// they sign in again; SignedOutID is the SHA-256 of the lower-cased Apple
+	// ID that was signed in (never the address itself). LoginID is the same
+	// hash of the Apple ID of a sign-in in progress.
+	SignedOut   bool   `json:"signed_out,omitempty"`
+	SignedOutID string `json:"signed_out_id,omitempty"`
+	LoginID     string `json:"login_id,omitempty"`
 	// AuthOKAt is when the cloud sign-in was last confirmed: the last
 	// successful sync, link or login (FR-22). Zero in files from before v0.3.
 	AuthOKAt  time.Time      `json:"auth_ok_at,omitempty"`

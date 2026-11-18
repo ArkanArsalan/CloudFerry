@@ -272,6 +272,11 @@ func (b *daemonBackend) loginAnswer(d *pairDaemon, o loginOpts, res loginResult,
 		return api.LoginStep{State: res.State, Error: q.Error, ErrorCode: q.ErrorCode,
 			Question: &api.LoginQuestion{Name: q.Name, Help: strings.TrimSpace(q.Help), Secret: q.Secret, Default: q.Default}}, nil
 	}
+	if d.isSignedOut() { // D-053: same Apple ID resumes, another one needs new checks
+		if err := b.finishSignIn(d); err != nil {
+			return api.LoginStep{}, err
+		}
+	}
 	d.sw.mu.Lock()
 	d.sw.st.AuthOKAt = time.Now()
 	linked := d.sw.st.Linked
@@ -298,6 +303,9 @@ func (b *daemonBackend) LoginStart(ctx context.Context, name string, req api.Log
 	}
 	if hasControl(id) || hasControl(pw) {
 		return api.LoginStep{}, badRequest("the Apple ID and the password must not contain control characters")
+	}
+	if err := b.noteLoginID(d, id); err != nil {
+		return api.LoginStep{}, err
 	}
 	o.AppleID, o.Password, o.Scrub = id, pw, []string{pw}
 	b.onb.loginMu.Lock()

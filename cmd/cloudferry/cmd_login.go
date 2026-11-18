@@ -435,35 +435,38 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
 		return 1
 	}
+	ask := func(q loginQuestion) (string, error) {
+		if q.Error != "" {
+			fmt.Fprintf(stdout, "\n%s\n", q.Error)
+		}
+		fmt.Fprintf(stdout, "\n%s\n", strings.TrimSpace(q.Help))
+		var a string
+		var err error
+		if q.Secret {
+			a, err = readSecret("> ")
+		} else {
+			fmt.Fprint(stdout, "> ")
+			a, err = in.ReadString('\n')
+			a = strings.TrimSpace(a)
+			if err != nil && a == "" {
+				return "", errors.New("no answer given")
+			}
+		}
+		if a == "" {
+			a = q.Default
+		}
+		return a, err
+	}
+	if st, _ := readState(s.paths(p.Name).State); st.SignedOut {
+		return loginSignedOut(s, p.Name, id, pw, ask, stdout, stderr) // the daemon resumes the pair (D-053)
+	}
 	crypt, err := newCrypt(rpath, s.cfg.Daemon.RcloneConfig)
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
 		return 1
 	}
 	o := loginOpts{Rclone: rpath, Config: s.cfg.Daemon.RcloneConfig, Remote: p.Remote, Crypt: crypt,
-		AppleID: id, Password: pw, Scrub: []string{pw},
-		Ask: func(q loginQuestion) (string, error) {
-			if q.Error != "" {
-				fmt.Fprintf(stdout, "\n%s\n", q.Error)
-			}
-			fmt.Fprintf(stdout, "\n%s\n", strings.TrimSpace(q.Help))
-			var a string
-			var err error
-			if q.Secret {
-				a, err = readSecret("> ")
-			} else {
-				fmt.Fprint(stdout, "> ")
-				a, err = in.ReadString('\n')
-				a = strings.TrimSpace(a)
-				if err != nil && a == "" {
-					return "", errors.New("no answer given")
-				}
-			}
-			if a == "" {
-				a = q.Default
-			}
-			return a, err
-		}}
+		AppleID: id, Password: pw, Scrub: []string{pw}, Ask: ask}
 	pw = ""
 	err = runLogin(ctx, o)
 	if chErr := os.Chmod(o.Config, 0o600); chErr != nil && !errors.Is(chErr, os.ErrNotExist) && err == nil {

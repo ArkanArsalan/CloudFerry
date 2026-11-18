@@ -34,6 +34,7 @@ export function realApi(): Api {
     addPair: (r) => S.AddPair(r),
     loginStart: (p, r) => S.LoginStart(p, r),
     loginContinue: (p, r) => S.LoginContinue(p, r),
+    signOut: (p) => S.SignOut(p),
     openFolder: (p) => S.OpenFolder(p),
     openInCloud: (p) => S.OpenInCloud(p),
     openConfigFile: () => S.OpenConfigFile(),

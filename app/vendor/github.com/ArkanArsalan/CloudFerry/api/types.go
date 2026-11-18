@@ -40,6 +40,8 @@ type Pair struct {
 	AuthHelp    string     `json:"auth_help"`
 	// AuthAgeDays is the whole days since the cloud sign-in was last confirmed; null if unknown.
 	AuthAgeDays *int `json:"auth_age_days"`
+	// SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
+	SignedOut bool `json:"signed_out,omitempty"`
 }
 
 // Normalize makes nil lists encode as [] instead of null.

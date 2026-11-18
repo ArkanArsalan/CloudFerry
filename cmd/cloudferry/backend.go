@@ -70,8 +70,11 @@ func (b *daemonBackend) pair(d *pairDaemon) api.Pair { return pairOf(d) }
 func pairOf(d *pairDaemon) api.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
-	linked, watchFail, authOK := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK()
+	linked, watchFail, authOK, signedOut := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK(), d.sw.st.SignedOut
 	d.sw.mu.Unlock()
+	if signedOut { // D-053: the sign-in expired state, with its own reason
+		st.State, st.Reason = syncer.StateAuthRequired, signedOutReason
+	}
 	if watchFail != "" {
 		st.Reason = watchFail
 	}
@@ -88,6 +91,7 @@ func pairOf(d *pairDaemon) api.Pair {
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
 		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(d.pair), AuthAgeDays: authAgeDays(authOK, time.Now()),
+		SignedOut: signedOut,
 	}
 }
 
@@ -123,6 +127,8 @@ func (b *daemonBackend) SyncNow(name string) error {
 	}
 	st := d.s.Status()
 	switch {
+	case d.isSignedOut():
+		return signedOutErr(name)
 	case st.Paused:
 		return fmt.Errorf("%w: pair %q is paused; resume it first", api.ErrConflict, name)
 	case st.State == syncer.StateUnlinked:
@@ -171,6 +177,9 @@ func (b *daemonBackend) Resume(name string) (api.Pair, error) {
 	if err != nil {
 		return api.Pair{}, err
 	}
+	if d.isSignedOut() {
+		return api.Pair{}, signedOutErr(name)
+	}
 	if err := d.setPaused(false); err != nil {
 		return api.Pair{}, err
 	}
@@ -187,6 +196,9 @@ func (b *daemonBackend) ConfirmDeletes(name string) error {
 		return err
 	}
 	st := d.s.Status()
+	if d.isSignedOut() {
+		return signedOutErr(name)
+	}
 	if st.Paused {
 		return fmt.Errorf("%w: pair %q is paused; resume it first", api.ErrConflict, name)
 	}
