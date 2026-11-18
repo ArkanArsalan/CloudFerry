@@ -95,6 +95,13 @@ type HomeFolders interface {
 	HomeFolderOff(ctx context.Context, name, folder string) (api.FolderOffResult, error)
 }
 
+// CloudFolders is the part of the API that renames or changes the pair's
+// cloud folder (D-054). A Backend that does not implement it answers 501.
+type CloudFolders interface {
+	CloudFolderRename(ctx context.Context, name, newName string) (api.Pair, error)
+	CloudFolderSwitch(ctx context.Context, name, newName string) (api.Pair, error)
+}
+
 // FileStatuser is the part of the API that answers per-file states (FR-20).
 // A Backend that does not implement it answers 501 unavailable.
 type FileStatuser interface {
@@ -228,6 +235,7 @@ func newHandler(b Backend, started time.Time) http.Handler {
 	onboarding(mux, b)
 	folders(mux, b)
 	homeFolders(mux, b)
+	registerCloudFolders(mux, b)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		f := api.HistoryFilter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
@@ -676,6 +684,35 @@ func homeFolders(mux *http.ServeMux, b Backend) {
 	})
 }
 
+// registerCloudFolders adds the cloud-folder endpoints (D-054).
+func registerCloudFolders(mux *http.ServeMux, b Backend) {
+	cb, ok := b.(CloudFolders)
+	for _, act := range []string{"rename", "switch"} {
+		mux.HandleFunc("POST /v1/pairs/{name}/cloud-folder/"+act, func(w http.ResponseWriter, r *http.Request) {
+			if !ok {
+				writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot change the cloud folder")
+				return
+			}
+			var req api.CloudFolderRequest
+			if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.Name == "" {
+				writeError(w, http.StatusBadRequest, api.CodeBadRequest, `the body must be {"name"}: the folder name in the cloud`)
+				return
+			}
+			f := cb.CloudFolderRename
+			if act == "switch" {
+				f = cb.CloudFolderSwitch
+			}
+			p, err := f(r.Context(), r.PathValue("name"), req.Name)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			p.Normalize()
+			writeJSON(w, http.StatusOK, p)
+		})
+	}
+}
+
 // readCheckRequest reads the optional body {"mode"} of a check call.
 func readCheckRequest(w http.ResponseWriter, r *http.Request) (api.CheckRequest, bool) {
 	var req api.CheckRequest
@@ -710,6 +747,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, api.CodeConflict, err.Error())
 	case errors.Is(err, api.ErrBadRequest):
 		writeError(w, http.StatusBadRequest, api.CodeBadRequest, err.Error())
+	case errors.Is(err, api.ErrRenameUnsupported):
+		writeError(w, http.StatusConflict, api.CodeRenameUnsupported, err.Error())
 	case errors.Is(err, api.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, api.CodeUnavailable, err.Error())
 	default:

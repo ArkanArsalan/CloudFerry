@@ -446,3 +446,18 @@ func (c *Client) HomeFilesCheck(name, mode string) (Pair, error) {
 	err := c.doBodyT(2*time.Minute, "POST", pairPath(name, "home-files/check"), CheckRequest{Mode: mode}, &p)
 	return p, err
 }
+
+// CloudFolderRename renames the pair's iCloud folder in the cloud (D-054). It
+// is refused with ErrRenameUnsupported when the cloud cannot do it in one step.
+func (c *Client) CloudFolderRename(name, newName string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(10*time.Minute, "POST", pairPath(name, "cloud-folder/rename"), CloudFolderRequest{Name: newName}, &p)
+	return p, err
+}
+
+// CloudFolderSwitch makes the pair use another iCloud folder (D-054); the old one is left untouched.
+func (c *Client) CloudFolderSwitch(name, newName string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(10*time.Minute, "POST", pairPath(name, "cloud-folder/switch"), CloudFolderRequest{Name: newName}, &p)
+	return p, err
+}

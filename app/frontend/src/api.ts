@@ -68,6 +68,10 @@ export interface Api {
   /** Cancels a folder in any in-between state (check queued, checking, checked, queued, linking). */
   cancelFolder(pair: string, key: string): Promise<void>;
   folderOff(pair: string, key: string): Promise<void>;
+  /** Renames the iCloud folder (D-054). Rejects with an Error whose message says why; code "rename_unsupported" suggests switching. */
+  renameCloudFolder(pair: string, name: string): Promise<void>;
+  /** Uses another iCloud folder (D-054): created if missing, merged after a check if it exists. */
+  switchCloudFolder(pair: string, name: string): Promise<void>;
   listConflicts(): Promise<Conflict[]>;
   resolveConflict(r: ResolveRequest): Promise<void>;
   listHistory(f: HistoryFilter): Promise<HistoryPage>;

@@ -258,6 +258,17 @@ func (s *Service) HomeFolderOff(pair, folder string) (api.FolderOffResult, error
 	return s.client.HomeFolderOff(pair, folder)
 }
 
+// CloudFolderRename renames the pair's iCloud folder in the cloud (D-054). It fails with the
+// error code rename_unsupported when the cloud cannot rename a folder in one step.
+func (s *Service) CloudFolderRename(pair, name string) (api.Pair, error) {
+	return s.client.CloudFolderRename(pair, name)
+}
+
+// CloudFolderSwitch makes the pair use another iCloud folder (D-054); the old folder is left untouched.
+func (s *Service) CloudFolderSwitch(pair, name string) (api.Pair, error) {
+	return s.client.CloudFolderSwitch(pair, name)
+}
+
 // HomeFilesPreview shows what syncing the files directly in the home folder would do (D-048).
 func (s *Service) HomeFilesPreview(pair string) (api.LinkPreview, error) {
 	return s.client.HomeFilesPreview(pair)

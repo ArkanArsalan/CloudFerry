@@ -496,6 +496,13 @@ export interface Pair {
      * AuthAgeDays is the whole days since the cloud sign-in was last confirmed; null if unknown.
      */
     "auth_age_days": number | null;
+
+    /**
+     * CloudFolder is the iCloud folder the pair uses (config remote_path);
+     * CloudFolderNote is set while a rename needs the user (D-054).
+     */
+    "cloud_folder"?: string;
+    "cloud_folder_note"?: string;
 }
 
 /**

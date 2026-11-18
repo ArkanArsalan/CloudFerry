@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { SignInDialog } from "./SignIn";
 import { retentionDays } from "./view";
 import { Store } from "./store";
+import { CloudFolderDialog } from "./CloudFolderDialog";
 
 function Row(props: { label: string; children: ReactNode }) {
   return <div className="setting"><span>{props.label}</span><span className="value">{props.children}</span></div>;
@@ -19,6 +20,7 @@ export default function Settings(props: { store: Store }) {
   const { store } = props;
   const { config } = store;
   const [signIn, setSignIn] = useState(false);
+  const [cloudDialog, setCloudDialog] = useState<"" | "rename" | "switch">("");
   const p = store.pairs.find((x) => x.home_mode) ?? store.pairs[0];
   const cp = config?.pairs?.find((x) => x.name === p?.name) ?? config?.pairs?.[0];
   const cloud = p?.remote.includes(":") ? p.remote.slice(p.remote.indexOf(":") + 1) : p?.remote ?? "";
@@ -37,9 +39,14 @@ export default function Settings(props: { store: Store }) {
       </div>
 
       <div className="card">
-        <h2>Cloud folder</h2>
-        <Row label="Folder in iCloud Drive">{cloud || "…"}</Row>
-        <p className="muted">CloudFerry only uses this folder. The name is chosen when you connect; changing it means checking everything again, so it cannot be changed here yet.</p>
+        <h2>iCloud folder</h2>
+        <Row label="Folder in iCloud Drive">{p?.cloud_folder || cloud || "…"}</Row>
+        {p?.cloud_folder_note && <Notice tone="bad">{p.cloud_folder_note}</Notice>}
+        <div className="buttons">
+          <button disabled={!p || !!p.cloud_folder_note} onClick={() => setCloudDialog("rename")}>Rename…</button>
+          <button disabled={!p || !!p.cloud_folder_note} onClick={() => setCloudDialog("switch")}>Use another folder…</button>
+        </div>
+        <p className="muted">CloudFerry only uses this folder. Renaming keeps your files and what CloudFerry knows about them. Using another folder checks your folders against it first; the old folder stays in iCloud untouched.</p>
       </div>
 
       <div className="card">
@@ -73,6 +80,11 @@ export default function Settings(props: { store: Store }) {
         <p className="muted">Carries your files between your cloud and your desktop, both ways.</p>
         <div className="buttons"><button onClick={() => store.act(() => api.openProjectPage())}><Icon name="external" size={16} /> CloudFerry on GitHub</button></div>
       </div>
+
+      {cloudDialog && p && (
+        <CloudFolderDialog pair={p.name} current={p.cloud_folder || cloud} mode={cloudDialog} onClose={() => setCloudDialog("")}
+          onDone={() => { setCloudDialog(""); store.refresh(); }} />
+      )}
 
       {signIn && p && (
         <SignInDialog pair={p.name} onClose={() => setSignIn(false)} onSignedIn={() => { setSignIn(false); store.refresh(); }} />

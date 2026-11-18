@@ -29,6 +29,9 @@ type pairState struct {
 	WatchSkipped    []string `json:"watch_skipped,omitempty"`
 	WatchUnreadable []string `json:"watch_unreadable,omitempty"`
 	WatchError      string   `json:"watch_error,omitempty"`
+	// CloudMove is the rename of the iCloud folder that is under way (D-054).
+	// While it is set nothing may sync; a restart finishes or rolls it back.
+	CloudMove *cloudMove `json:"cloud_move,omitempty"`
 }
 
 // authOK is the last time the sign-in is known to have worked; for a state
