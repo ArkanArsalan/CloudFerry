@@ -153,6 +153,10 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.10 | **Background check (D-049):** check jobs with live counts, quick check for large folders, every folder waits for Start, pop-ups, 5-step setup, main page shows each folder's stage | 10, 21, 27–31, 39 | done |
 | T-1.0.12 | **Newest version wins (D-051):** first sync and normal sync; older version to the trash (cloud loser downloaded first); tie keeps both; `conflicts` setting; preview/app wording | 7, 9, 10 | done |
 | T-1.0.13 | **Public readiness:** complete compact README, easy install (one command from source), CONTRIBUTING, SECURITY, issue templates, CI | 32 | done |
+| T-1.0.14 | **Packages:** `.rpm` and `.deb` (nfpm) built, install-tested and attached by `.github/workflows/release.yml` on every tag; service enabled for every user's login; the app starts the service if it is down | 32 | done |
+| T-1.0.15 | **Start by itself when the check is clean (D-052):** `auto_start` setting, daemon applies a clean check result itself, pop-up, app shows the setting | 38, 39 | todo |
+| T-1.0.16 | **Sign out (D-053):** API + CLI + Settings button; session removed, nothing else; different Apple ID → new checks | 30 | todo |
+| T-1.0.17 | **Change the iCloud folder (D-054):** rename (one-step server-side, crash-safe, records moved) and switch to a new/other folder; API + CLI + Settings | 38, 39 | todo |
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
