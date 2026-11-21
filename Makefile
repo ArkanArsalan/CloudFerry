@@ -21,6 +21,7 @@ uninstall:
 # Sandboxed end-to-end self-test (fake HOME, local directory as the cloud; docs/TESTING-v1.0.md).
 selftest: build
 	scripts/selftest.sh
+	scripts/selftest-features.sh
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry

@@ -30,10 +30,12 @@ func slowRclone(t *testing.T, e *testEnv) (hold, logf string) {
 	script := fmt.Sprintf(`#!/bin/sh
 if [ "$1" = bisync ]; then
   link=0; case " $* " in *" --resync "*) link=1;; esac
+  # The TERM trap is set before "start" is logged: tests stop the daemon as soon
+  # as they see "start", and a TERM in between was not recorded (flaky on CI).
+  if [ $link = 1 ]; then trap 'echo "term $2" >> %[2]q; exit 143' TERM; fi
   echo "start $2 link=$link" >> %[2]q
   if [ $link = 1 ]; then
     echo '{"level":"info","msg":"stats","stats":{"bytes":50,"totalBytes":100,"transfers":1,"totalTransfers":2,"transferring":[{"name":"a.txt"}]}}' >&2
-    trap 'echo "term $2" >> %[2]q; exit 143' TERM
     while [ -e %[3]q ]; do sleep 0.05; done
   fi
   %[1]s "$@"; rc=$?
@@ -153,11 +155,13 @@ func TestLinkJobsNeverOverlap(t *testing.T) {
 		t.Fatal(note)
 	}
 	os.WriteFile(hold, nil, 0o600)
-	previewApply(t, cl, "Pictures")
+	// Preview Other before Pictures starts: a preview waits while another
+	// folder's first sync runs (I5), and Pictures' is held open (hung under -race).
 	pv, err := cl.HomeFolderPreview("t", "Other")
 	if err != nil {
 		t.Fatal(err)
 	}
+	previewApply(t, cl, "Pictures")
 	if _, err := cl.HomeFolderApply("t", "Other", pv.Token); err != nil {
 		t.Fatal(err)
 	}
@@ -214,8 +218,22 @@ func TestLinkJobCancelRunningAndQueued(t *testing.T) {
 	stop, sock := e.startDaemon(t)
 	defer stop()
 	cl := &api.Client{SocketPath: sock}
-	previewApply(t, cl, "Documents")
-	previewApply(t, cl, "Pictures")
+	// Both previews before either Start: a preview waits while another folder's
+	// first sync runs (I5), and that sync is held open here (hung under -race).
+	pvD, err := cl.HomeFolderPreview("t", "Documents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pvP, err := cl.HomeFolderPreview("t", "Pictures")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.HomeFolderApply("t", "Documents", pvD.Token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.HomeFolderApply("t", "Pictures", pvP.Token); err != nil {
+		t.Fatal(err)
+	}
 	waitCond(t, "Documents' rclone to run", func() bool { return strings.Contains(logText(logf), "link=1") })
 	if _, err := cl.HomeFolderCancel("t", "Pictures"); err != nil { // queued: dropped
 		t.Fatal(err)

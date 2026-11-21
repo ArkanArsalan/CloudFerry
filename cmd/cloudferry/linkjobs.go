@@ -305,18 +305,10 @@ func (b *daemonBackend) enqueueLink(d *pairDaemon, pr engine.LinkRequest, m *uni
 	if err := d.checks.applyAllowed(key); err != nil {
 		return err
 	}
-	if st, err := (units.Store{Dir: pr.WorkDir}).Load(); err == nil {
-		on := st.Root.On
-		if key != "" {
-			for _, u := range st.Units {
-				if u.Folder == key && u.On {
-					on = true
-				}
-			}
-		}
-		if on {
-			return conflictErr("%s is already switched on", linkLabel(key))
-		}
+	// The same rule as before a check: a folder counts as on only by its own
+	// unit (the root-files unit being on must not block a folder's Start).
+	if err := alreadyOn(pr, key); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithCancel(b.onb.ctx)
 	j := &linkJob{key: key, token: token, pr: pr, m: *m, ctx: ctx, cancel: cancel}

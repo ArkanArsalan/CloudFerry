@@ -35,6 +35,8 @@ jobs:
       - run: go test ./...
       - name: Nautilus extension tests
         run: make nautilus-test
+      - name: Sandbox self-tests (real binary, fake home, local folder as the cloud)
+        run: make selftest
 
   app:
     name: Desktop app
