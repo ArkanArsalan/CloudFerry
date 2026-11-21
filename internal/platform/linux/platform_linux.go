@@ -16,6 +16,7 @@ func init() { platform.Register(Platform{}) }
 func (Platform) Dirs() (platform.Dirs, error)              { return Dirs(os.Getenv) }
 func (Platform) CheckSyncDir(path string) error            { return CheckSyncDir(path) }
 func (Platform) InnerMounts(path string) ([]string, error) { return InnerMounts(path) }
+func (Platform) MountPoints() (map[string]bool, error)     { return MountPoints() }
 func (Platform) FSType(path string) (string, error)        { return FSType(path) }
 
 func (Platform) Service() (platform.ServiceManager, error) {

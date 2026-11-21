@@ -1,7 +1,11 @@
 package main
 
 import (
+	"errors"
+	"path/filepath"
+
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 )
@@ -23,3 +27,31 @@ func platformEnv() (config.Env, func(string) ([]string, error), error) {
 
 // fsType is the filesystem type of the mount holding a path.
 func fsType(path string) (string, error) { return platform.Current().FSType(path) }
+
+// mountTable is the set of mount points, read from the mount table only. A
+// variable so tests can inject a table.
+var mountTable = func() (map[string]bool, error) { return platform.Current().MountPoints() }
+
+// mountLookup returns a function that says whether a path is a mount point.
+// Where the platform has no mount table (ErrUnsupported) nothing is one; any
+// other failure to read it fails closed: every path counts as a mount point.
+func mountLookup() func(string) bool {
+	m, err := mountTable()
+	switch {
+	case err == nil:
+		return func(p string) bool { return m[filepath.Clean(p)] }
+	case errors.Is(err, platform.ErrUnsupported):
+		return func(string) bool { return false }
+	default:
+		return func(string) bool { return true }
+	}
+}
+
+// isMountPoint reports whether p is a mount point (see mountLookup). It never
+// touches p.
+func isMountPoint(p string) bool { return mountLookup()(p) }
+
+func init() {
+	// The home folder listing and the engine never touch a mounted drive.
+	units.IsMount = isMountPoint
+}

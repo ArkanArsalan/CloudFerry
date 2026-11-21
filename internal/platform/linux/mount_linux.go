@@ -26,24 +26,59 @@ type mount struct {
 // existing ancestor. Failure to read the mount table is an error (fail
 // closed).
 func CheckSyncDir(path string) error {
-	resolved, err := resolveExisting(path)
+	mounts, err := readMounts(mountInfoPath)
 	if err != nil {
 		return err
 	}
-	f, err := os.Open("/proc/self/mountinfo")
+	// First check, from the mount table alone: no system call touches path,
+	// so a mount root (a hung FUSE mount) is refused without a request to it.
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("read mount table: %w", err)
+		return err
 	}
-	defer f.Close()
-	mounts, err := parseMountInfo(f)
+	if err := checkAgainstMounts(abs, mounts); err != nil {
+		return err
+	}
+	resolved, err := resolveExisting(path)
 	if err != nil {
-		return fmt.Errorf("read mount table: %w", err)
+		return err
 	}
 	if err := checkAgainstMounts(resolved, mounts); err != nil {
 		return err
 	}
 	// Second, independent check; both must pass (defence in depth).
 	return checkStatfs(existingPart(resolved))
+}
+
+// mountInfoPath is the mount table; a variable so tests can point it at a file.
+var mountInfoPath = "/proc/self/mountinfo"
+
+func readMounts(file string) ([]mount, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, fmt.Errorf("read mount table: %w", err)
+	}
+	defer f.Close()
+	mounts, err := parseMountInfo(f)
+	if err != nil {
+		return nil, fmt.Errorf("read mount table: %w", err)
+	}
+	return mounts, nil
+}
+
+// MountPoints returns the cleaned mount points of the mount table. It reads
+// the table only: no system call is made on any of the paths. Failure to read
+// it is an error (callers fail closed).
+func MountPoints() (map[string]bool, error) {
+	mounts, err := readMounts(mountInfoPath)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(mounts))
+	for _, m := range mounts {
+		out[filepath.Clean(m.Point)] = true
+	}
+	return out, nil
 }
 
 // resolveExisting makes path absolute, resolves symlinks in its nearest

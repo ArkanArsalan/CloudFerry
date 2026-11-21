@@ -70,6 +70,8 @@ type sizeCache struct {
 	// measure, if set, counts a key instead of walking it as a local folder
 	// (the cloud sizes); it returns the size, 0 if unknown.
 	measure func(key string) int64
+	// mounts returns the mount point lookup for one count; nil means mountLookup.
+	mounts func() func(string) bool
 }
 
 type sizeEntry struct {
@@ -123,9 +125,23 @@ func (c *sizeCache) count(dir string, e *sizeEntry) {
 		c.mu.Unlock()
 		return
 	}
+	lookup := mountLookup
+	if c.mounts != nil {
+		lookup = c.mounts
+	}
+	isMount := lookup()
+	if isMount(dir) { // a mounted drive is never sized: no request goes into it
+		c.mu.Lock()
+		e.size, e.done, e.busy, e.at = 0, true, false, time.Now()
+		c.mu.Unlock()
+		return
+	}
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if time.Now().After(deadline) {
 			return fs.SkipAll
+		}
+		if err == nil && d.IsDir() && p != dir && isMount(p) {
+			return fs.SkipDir // a nested mount is not walked
 		}
 		if err != nil {
 			if d != nil && d.IsDir() {
@@ -147,6 +163,9 @@ func (c *sizeCache) count(dir string, e *sizeEntry) {
 
 // sizeOf is the cached size of dir (see sizeCache.Get).
 func (b *daemonBackend) sizeOf(dir string) int64 {
+	if isMountPoint(dir) { // never sized: the app shows no size for a mounted drive
+		return 0
+	}
 	b.mu.Lock()
 	if b.sizes == nil {
 		b.sizes = newSizeCache()

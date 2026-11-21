@@ -12,6 +12,10 @@ type Platform interface {
 	CheckSyncDir(path string) error
 	// InnerMounts lists mount points strictly inside path.
 	InnerMounts(path string) ([]string, error)
+	// MountPoints is the set of cleaned mount points, read from the mount
+	// table only (no call touches the paths). Used to never send a request into
+	// a mount that is not synced.
+	MountPoints() (map[string]bool, error)
 	// FSType is the filesystem type of the mount holding path.
 	FSType(path string) (string, error)
 	Service() (ServiceManager, error)
@@ -82,14 +86,15 @@ func Current() Platform { return current }
 
 type unsupported struct{}
 
-func (unsupported) Dirs() (Dirs, error)                  { return Dirs{}, ErrUnsupported }
-func (unsupported) CheckSyncDir(string) error            { return ErrUnsupported }
-func (unsupported) InnerMounts(string) ([]string, error) { return nil, ErrUnsupported }
-func (unsupported) FSType(string) (string, error)        { return "", ErrUnsupported }
-func (unsupported) Service() (ServiceManager, error)     { return nil, ErrUnsupported }
-func (unsupported) Notifier() Notifier                   { return unsupportedNotifier{} }
-func (unsupported) FileManager() (FileManager, error)    { return nil, ErrUnsupported }
-func (unsupported) Secrets() Secrets                     { return unsupportedSecrets{} }
+func (unsupported) Dirs() (Dirs, error)                   { return Dirs{}, ErrUnsupported }
+func (unsupported) CheckSyncDir(string) error             { return ErrUnsupported }
+func (unsupported) MountPoints() (map[string]bool, error) { return nil, ErrUnsupported }
+func (unsupported) InnerMounts(string) ([]string, error)  { return nil, ErrUnsupported }
+func (unsupported) FSType(string) (string, error)         { return "", ErrUnsupported }
+func (unsupported) Service() (ServiceManager, error)      { return nil, ErrUnsupported }
+func (unsupported) Notifier() Notifier                    { return unsupportedNotifier{} }
+func (unsupported) FileManager() (FileManager, error)     { return nil, ErrUnsupported }
+func (unsupported) Secrets() Secrets                      { return unsupportedSecrets{} }
 
 type unsupportedNotifier struct{}
 

@@ -191,6 +191,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		j.Close()
 		return fail(fmt.Errorf("cannot watch the local folder: %w", err))
 	}
+	w.SkipMount = mountLookup()
 	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}, rules: rules, provider: p.Provider}
 	cfg := syncer.Config{AuthHelp: authHelp(p),
 		Name: p.Name, Request: a.request(p, local, pp),

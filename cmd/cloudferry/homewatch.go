@@ -154,6 +154,7 @@ func (h *homeWatch) startLocked(name, dir string) {
 		h.log.Warn(fmt.Sprintf("home folder %s cannot be watched (it still syncs on the regular check): %v", name, err), "pair", h.pair)
 		return
 	}
+	w.SkipMount = mountLookup()
 	ctx, cancel := context.WithCancel(h.ctx)
 	h.run[name] = hwEntry{dir, cancel}
 	h.wg.Add(2)

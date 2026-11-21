@@ -9,7 +9,7 @@
 
 Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in your home folder (Documents, Pictures, ...) in step with iCloud Drive, in the background, and never loses a file quietly.
 
-> Status: test release 1.0.0-rc4 ([download](#download-and-install-easiest)). Fedora with GNOME only, for now. Try it on a test folder first, and keep a backup of anything you cannot lose.
+> Status: test release 1.0.0-rc5 ([download](#download-and-install-easiest)). Fedora with GNOME only, for now. Try it on a test folder first, and keep a backup of anything you cannot lose.
 
 ## What it does
 

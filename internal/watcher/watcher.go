@@ -43,8 +43,12 @@ type Watcher struct {
 	root    string
 	ignore  []string
 	rootDev uint64
-	shallow bool // watch only the root directory, never a folder inside it (D-048)
-	events  chan Event
+	// SkipMount, if set, reports whether an absolute path is a mount point
+	// (from the mount table; no system call). Such a directory is recorded as
+	// skipped and never stat'ed, read or watched. Set it before Run.
+	SkipMount func(abs string) bool
+	shallow   bool // watch only the root directory, never a folder inside it (D-048)
+	events    chan Event
 
 	fsw  *fsnotify.Watcher
 	dirs map[string]bool // relative paths of watched directories (Run goroutine only)
@@ -250,6 +254,10 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 			return w.scan(ctx, rel, false)
 		}
 	case ev.Has(fsnotify.Create):
+		if w.SkipMount != nil && w.SkipMount(ev.Name) {
+			w.skip(rel)
+			return nil
+		}
 		fi, err := os.Lstat(ev.Name)
 		if err != nil { // already gone; the remove event follows or came first
 			w.emit(ctx, OpCreate, rel, false)
@@ -331,6 +339,10 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 		}
 		if w.shallow {
 			continue // a folder is not entered
+		}
+		if w.SkipMount != nil && w.SkipMount(w.abs(child)) {
+			w.skip(child)
+			continue
 		}
 		if fi, err := e.Info(); err == nil && !w.sameDevice(fi) {
 			w.skip(child)

@@ -411,6 +411,9 @@ func (a *app) checkHome(pairWorkDir, name string) (string, error) {
 		return "", fmt.Errorf("cannot resolve your home folder: %v", err)
 	}
 	p := filepath.Join(home, name)
+	if isMountPoint(p) { // from the mount table: a mounted drive is not touched
+		return "", fmt.Errorf("%s is a mounted drive or network folder; CloudFerry does not sync it", p)
+	}
 	fi, err := os.Lstat(p)
 	switch {
 	case err != nil:

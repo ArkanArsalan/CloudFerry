@@ -19,6 +19,18 @@ import (
 // is the same preview-then-apply first link as for any folder; switching off
 // is SwitchOff, which never removes a home folder.
 
+// IsMount, if set, reports whether a path is a mount point. It must answer
+// from the mount table alone (no system call on the path): home folders that
+// are mount points (rclone or network mounts) are refused without being
+// touched, as a hung mount would block the daemon. An unreadable table must
+// answer true (fail closed).
+var IsMount func(path string) bool
+
+// mountReason is why a mounted top-level entry cannot be switched on.
+const mountReason = "a mounted drive or network folder; CloudFerry does not sync it"
+
+func isMount(path string) bool { return IsMount != nil && IsMount(path) }
+
 // HomeFolder is one candidate as ListHome shows it.
 type HomeFolder struct {
 	Name    string
@@ -76,6 +88,9 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 	}
 	if strings.HasPrefix(name, ".") {
 		return engine.LinkRequest{}, refuse("%s is a hidden folder; only visible folders of your home folder can be switched on", name)
+	}
+	if m.HomeDir != "" && isMount(filepath.Join(m.HomeDir, name)) {
+		return engine.LinkRequest{}, refuse("%s", mountReason)
 	}
 	st, err := Store{pr.WorkDir}.Load()
 	if err != nil {
@@ -142,8 +157,11 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 // HomePreview is the read-only first step of switching a home folder on. It
 // adds the markers on both sides and compares them, like SwitchOnPreview.
 func (m *Manager) HomePreview(ctx context.Context, pr engine.LinkRequest, name string) (engine.Preview, error) {
-	_, lerr := os.Lstat(filepath.Join(m.HomeDir, name))
-	existed := lerr == nil || !errors.Is(lerr, fs.ErrNotExist)
+	existed := true // a mount point is never looked at (homeJob refuses it)
+	if !isMount(filepath.Join(m.HomeDir, name)) {
+		_, lerr := os.Lstat(filepath.Join(m.HomeDir, name))
+		existed = lerr == nil || !errors.Is(lerr, fs.ErrNotExist)
+	}
 	req, err := m.homeJob(ctx, pr, name, false, true)
 	if err != nil {
 		if !existed {
@@ -470,6 +488,10 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 		fresh = nil
 	}
 	for _, n := range fresh {
+		if isMount(filepath.Join(e.HomeDir, n)) {
+			hold(n)
+			continue
+		}
 		if _, err := os.Lstat(filepath.Join(e.HomeDir, n)); err == nil || !errors.Is(err, fs.ErrNotExist) {
 			hold(n) // something of that name is there: the user decides
 		}

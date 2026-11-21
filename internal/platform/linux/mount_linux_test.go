@@ -203,3 +203,26 @@ func TestInnerMounts(t *testing.T) {
 		t.Errorf("got %v, want none", got)
 	}
 }
+
+// A mount root is refused from the mount table alone, and MountPoints reads
+// only the table; the path need not exist (so it is never touched).
+func TestCheckSyncDirRefusesMountRootFromTable(t *testing.T) {
+	tab := filepath.Join(t.TempDir(), "mountinfo")
+	os.WriteFile(tab, []byte(sampleMountInfo), 0o644)
+	old := mountInfoPath
+	mountInfoPath = tab
+	t.Cleanup(func() { mountInfoPath = old })
+	for _, p := range []string{"/home/u/iCloud", "/home/u/iCloud/sub", "/home/u/My Drive"} {
+		if err := CheckSyncDir(p); err == nil {
+			t.Errorf("CheckSyncDir(%q) = nil, want a refusal", p)
+		}
+	}
+	mp, err := MountPoints()
+	if err != nil || !mp["/home/u/iCloud"] || !mp["/home/u/My Drive"] || mp["/home/u"] {
+		t.Fatalf("MountPoints = %v, %v", mp, err)
+	}
+	mountInfoPath = filepath.Join(t.TempDir(), "missing")
+	if err := CheckSyncDir(t.TempDir()); err == nil {
+		t.Fatal("an unreadable mount table must fail closed")
+	}
+}

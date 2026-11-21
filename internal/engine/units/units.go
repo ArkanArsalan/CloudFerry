@@ -71,6 +71,9 @@ func (e *Engine) homeHas(name string) bool {
 	if e.HomeDir == "" || strings.HasPrefix(name, ".") {
 		return false
 	}
+	if isMount(filepath.Join(e.HomeDir, name)) {
+		return true // not looked at; counts as present so nothing is switched on
+	}
 	fi, err := os.Lstat(filepath.Join(e.HomeDir, name))
 	return err == nil && fi.IsDir()
 }
