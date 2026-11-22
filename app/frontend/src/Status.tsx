@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Pair, ROOT_KEY, Tab } from "./api";
-import type { HomeFolderInfo } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { Bar, Dialog, Empty, Notice, Skeleton, Spinner, Toggle } from "./ui";
 import { Icon, folderIcon } from "./icons";
 import { QuickDialog, ReviewDialog, StageDetail, inBetween } from "./Stages";
@@ -11,6 +10,8 @@ import { formatBytes, guardFolders, guardStopped, percent, relativeTime } from "
 import { Act, Banner as BannerData, bannerFor, setupSummary, whenText } from "./view";
 import { progressText, sizeText } from "./FolderRows";
 import { Store } from "./store";
+import { chipFor } from "./chip";
+import type { BannerKind } from "./view";
 
 const BANNER_ICON: Record<string, string> = {
   ok: "check-circle", syncing: "sync", pending: "list", paused: "pause", offline: "offline", retrying: "warning",
@@ -45,10 +46,10 @@ function BannerView(props: {
   const syncing = b.kind === "syncing";
   const working = syncing || b.kind === "setup";
   return (
-    <section className={`banner ${b.tone}`} aria-live="polite">
+    <section className={`banner ${b.tone}`}>
       <span className={`banner-icon ${working ? "spin" : ""}`}><Icon name={BANNER_ICON[b.kind]} size={26} /></span>
       <div className="banner-text">
-        <h1>{b.title}</h1>
+        <h1 aria-live="polite">{b.title}</h1>
         {b.detail && <p className="muted">{b.detail}</p>}
         {syncing && (
           <div className="banner-progress">
@@ -76,25 +77,8 @@ function BannerView(props: {
   );
 }
 
-interface Chip { tone: "ok" | "info" | "warn" | "bad" | "off"; label: string; icon?: string }
-
-function chipFor(f: HomeFolderInfo | { state: string; outcome: string; where?: string; name: string }, home: Pair, needsYou: boolean, file: string): Chip {
-  if (needsYou) return { tone: "bad", label: "Needs you", icon: "alert" };
-  if (f.state === "check_queued") return { tone: "warn", label: "Waiting", icon: "pause" };
-  if (f.state === "checking") return { tone: "info", label: "Checking", icon: "search" };
-  if (f.state === "checked") return { tone: "warn", label: "Checked", icon: "check" };
-  if (f.state === "queued") return { tone: "warn", label: "Waiting", icon: "pause" };
-  if (f.state === "linking") return { tone: "info", label: "Syncing", icon: "sync" };
-  if (f.state === "off") return { tone: "off", label: "Off" };
-  if (f.where === "none") return { tone: "warn", label: "Missing", icon: "warning" };
-  if (home.paused) return { tone: "warn", label: "Paused", icon: "pause" };
-  if (home.state === "syncing" && file && file.startsWith(f.name + "/")) return { tone: "info", label: "Syncing", icon: "sync" };
-  if (home.state === "pending") return { tone: "warn", label: "Waiting", icon: "pause" };
-  return { tone: "ok", label: "Synced", icon: "check" };
-}
-
-function FolderList(props: { store: Store; home: Pair }) {
-  const { store, home } = props;
+function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind }) {
+  const { store, home, bannerKind } = props;
   const { list, listErr } = store;
   const dlg = api.dev?.start().dialog;
   const [quickFor, setQuickFor] = useState<string | null>(dlg?.kind === "quick" ? dlg.key : null);
@@ -181,7 +165,7 @@ function FolderList(props: { store: Store; home: Pair }) {
         <ul className="frows">
           {rows.map(({ key, name, sub, size, f }) => {
             const staged = inBetween(f.state);
-            const chip = chipFor(f as any, home, guarded && (guardNames.includes(key) || (guardNames.length === 0 && f.state === "on")), file);
+            const chip = chipFor(f as any, home, guarded && (guardNames.includes(key) || (guardNames.length === 0 && f.state === "on")), file, bannerKind);
             const prog = (f as any).progress as { bytes: number; total_bytes: number; file: string } | undefined;
             const pct = f.state === "linking" ? percent(prog as any) : null;
             return (
@@ -329,7 +313,7 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
       {home && guarded && !dismissed && (
         <div ref={guardRef}><DeleteGuard pair={home} busy={store.busy} act={store.act} onDismiss={() => setDismissed(true)} /></div>
       )}
-      {home && <FolderList store={store} home={home} />}
+      {home && <FolderList store={store} home={home} bannerKind={banner.kind} />}
       {store.legacy.map((p) => (
         <PairCard key={p.name} pair={p} progress={store.progress[p.name]} busy={store.busy} now={store.now} act={store.act}
           conflicts={store.conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => props.goto("conflicts")}

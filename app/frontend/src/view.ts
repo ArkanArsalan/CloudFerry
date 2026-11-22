@@ -143,7 +143,7 @@ function pairBanner(
   if (p.state === "pending") {
     return { kind: "pending", tone: "warn", title: `${p.pending} change${p.pending === 1 ? "" : "s"} waiting to sync.` };
   }
-  return { kind: "ok", tone: "ok", title: `Everything is up to date. Last sync ${relativeTime(p.last_sync, now)}.` };
+  return { kind: "ok", tone: "ok", title: "Everything is up to date.", detail: `Last sync ${relativeTime(p.last_sync, now)}.` };
 }
 
 export type ActKind = "upload" | "download" | "trash" | "cloud-trash" | "conflict" | "error";

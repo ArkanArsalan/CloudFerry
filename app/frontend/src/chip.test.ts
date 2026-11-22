@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chipFor } from "./chip.ts";
+
+const home: any = { name: "h", state: "idle", paused: false };
+const on = { name: "Docs", state: "on", where: "both" };
+
+test("healthy on folder is Synced", () => {
+  assert.equal(chipFor(on, home, false, "", "ok").label, "Synced");
+});
+test("offline is never green Synced and has icon and word", () => {
+  const c = chipFor(on, { ...home, state: "offline" }, false, "", "offline");
+  assert.equal(c.label, "Offline");
+  assert.notEqual(c.tone, "ok");
+  assert.ok(c.icon);
+});
+test("signed out says Sign in needed, even though the pair is paused", () => {
+  const c = chipFor(on, { ...home, paused: true }, false, "", "signin");
+  assert.deepEqual([c.tone, c.label], ["bad", "Sign in needed"]);
+});
+test("retrying and error kinds are not Synced", () => {
+  assert.equal(chipFor(on, home, false, "", "retrying").label, "Waiting to retry");
+  assert.equal(chipFor(on, home, false, "", "error").label, "Not syncing");
+});
+test("off folders stay Off while degraded", () => {
+  assert.equal(chipFor({ ...on, state: "off" }, home, false, "", "offline").label, "Off");
+});
