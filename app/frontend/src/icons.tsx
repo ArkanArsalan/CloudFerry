@@ -7,6 +7,7 @@ const P: Record<string, ReactNode> = {
   sync: <><path d="M20 11a8 8 0 0 0-14.5-3.5L4 9" /><path d="M4 4v5h5" /><path d="M4 13a8 8 0 0 0 14.5 3.5L20 15" /><path d="M20 20v-5h-5" /></>,
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5" /><path d="M12 16.5v.01" /></>,
   warning: <><path d="M12 3.5l9.5 16.5h-19z" /><path d="M12 10v4.5" /><path d="M12 17.5v.01" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   pause: <><path d="M9 6v12" /><path d="M15 6v12" /></>,
   play: <path d="M8 5.5v13l10.5-6.5z" />,
   offline: <><path d="M3 3l18 18" /><path d="M7.5 18.5A4.5 4.5 0 0 1 6 9.8a6 6 0 0 1 4-3.2" /><path d="M17.5 17.5H8" /><path d="M13 7a6 6 0 0 1 5.5 6 3.5 3.5 0 0 1-.5 4.5" /></>,

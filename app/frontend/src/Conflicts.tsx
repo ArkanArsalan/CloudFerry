@@ -58,7 +58,7 @@ export default function Conflicts(props: { store: Store; highlight: string }) {
                 </div>
                 {q ? (
                   <div className="confirm" role="alertdialog" aria-label="Confirm">
-                    <p>{q === "original" ? "Keep the current version?" : "Keep the other version?"} The version you don't keep goes to the trash.</p>
+                    <p>{q === "original" ? "Keep current version?" : "Keep other version?"} The version you don't keep goes to the trash.</p>
                     <div className="buttons">
                       <button className="primary" disabled={store.busy} onClick={() => resolve(c, q)}>Yes, keep it</button>
                       <button disabled={store.busy} onClick={() => setAsking(null)}>Cancel</button>
@@ -67,8 +67,8 @@ export default function Conflicts(props: { store: Store; highlight: string }) {
                 ) : (
                   <>
                     <div className="buttons">
-                      <button disabled={store.busy} onClick={() => setAsking({ key, keep: "original" })}>Keep this one</button>
-                      <button disabled={store.busy} onClick={() => setAsking({ key, keep: "copy" })}>Keep the other</button>
+                      <button disabled={store.busy} onClick={() => setAsking({ key, keep: "original" })}>Keep current version</button>
+                      <button disabled={store.busy} onClick={() => setAsking({ key, keep: "copy" })}>Keep other version</button>
                       <button disabled={store.busy} onClick={() => resolve(c, "both")}>Keep both</button>
                     </div>
                     <p className="muted">The version you don't keep goes to the trash.</p>

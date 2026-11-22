@@ -12,11 +12,17 @@ import { progressText, sizeText } from "./FolderRows";
 import { Store } from "./store";
 import { chipFor } from "./chip";
 import type { BannerKind } from "./view";
+import { bannerHasActions } from "./bannerActions";
 
 const BANNER_ICON: Record<string, string> = {
   ok: "check-circle", syncing: "sync", pending: "list", paused: "pause", offline: "offline", retrying: "warning",
   keyring: "lock", signin: "user", "needs-you": "alert", error: "alert", setup: "sync", checked: "list",
 };
+
+/** Smooth scrolling, unless the user asked for less motion. */
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
 
 const ROOT_LABEL = "Files in your home folder";
 
@@ -36,7 +42,7 @@ function useSpeed(bytes: number | undefined): string | null {
 }
 
 function BannerView(props: {
-  b: BannerData; store: Store; pairs: Pair[]; onReview: () => void; onSignIn: () => void; onJump: () => void; onStartAll: () => void; checkedCount: number;
+  b: BannerData; store: Store; pairs: Pair[]; onReview: () => void; onSignIn: () => void; onJump: () => void; onStartAll: () => void; checkedCount: number; guardShowing: boolean;
 }) {
   const { b, store, pairs } = props;
   const prog = b.progress;
@@ -61,7 +67,7 @@ function BannerView(props: {
           </div>
         )}
       </div>
-      <div className="banner-actions">
+      {bannerHasActions(b.kind, props.guardShowing) && <div className="banner-actions">
         {b.action === "signin" && <button className="primary" onClick={props.onSignIn}>{b.signedOut ? "Sign in" : "Sign in again"}</button>}
         {b.action === "checked" && <button className="primary" onClick={props.onJump}>Review</button>}
         {b.action === "checked" && props.checkedCount > 1 && <button disabled={store.busy} onClick={props.onStartAll}>Start all checked</button>}
@@ -72,7 +78,7 @@ function BannerView(props: {
         {allPaused
           ? <button disabled={store.busy} onClick={() => store.act(() => api.resumeAll())}><Icon name="play" size={16} /> Resume</button>
           : <button disabled={store.busy || b.kind === "signin"} onClick={() => store.act(() => api.pauseAll())}><Icon name="pause" size={16} /> Pause</button>}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -178,7 +184,8 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
                   </div>
                   <span className="frow-ctl">
                     <span className={`size ${size === "counting…" ? "counting" : ""}`}>{size}</span>
-                    <span className={`chip ${chip.tone}`}>{chip.icon && <Icon name={chip.icon} size={12} />}{chip.label}</span>
+                    {chip && <span className={`chip ${chip.tone}`}>{chip.icon && <Icon name={chip.icon} size={12} />}{chip.label}</span>}
+                    {!chip && <span className="sr-only">Synced</span>}
                     <Toggle checked={f.state !== "off"} disabled={!!working || staged || (f.state === "off" && !!(f as any).reason)}
                       label={`Sync ${name}`} onChange={(v) => (v ? switchOn(key, !!(f as any).quick_offered) : setOffFor(key))} />
                   </span>
@@ -282,7 +289,7 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
     setupSummary(all.map((i) => ({ name: i.name, state: i.f.state }))));
 
   const jumpToChecked = () => {
-    document.querySelector('[data-stage="checked"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.querySelector('[data-stage="checked"]')?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
   };
   // "Start all checked": the user's click starts each checked folder with the token of its own check.
   const startAll = async () => {
@@ -299,7 +306,7 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
 
   const review = () => {
     setDismissed(false);
-    setTimeout(() => guardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+    setTimeout(() => guardRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "center" }), 0);
   };
   const guarded = home && guardStopped(home);
 
@@ -309,7 +316,7 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
       {store.notice && <Notice tone="ok" onClose={() => store.setNotice("")}>{store.notice}</Notice>}
       {store.error && <Notice tone="bad" onClose={() => store.setError("")}>{store.error}</Notice>}
       <BannerView b={banner} store={store} pairs={pairs} onReview={review} onSignIn={() => setSignIn(true)}
-        onJump={jumpToChecked} onStartAll={startAll} checkedCount={checkedItems.length} />
+        onJump={jumpToChecked} onStartAll={startAll} checkedCount={checkedItems.length} guardShowing={!!(home && guarded && !dismissed)} />
       {home && guarded && !dismissed && (
         <div ref={guardRef}><DeleteGuard pair={home} busy={store.busy} act={store.act} onDismiss={() => setDismissed(true)} /></div>
       )}
@@ -323,10 +330,16 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
       {first && (
         <footer className="foot">
           <div className="buttons">
-            <button onClick={() => store.act(() => api.openFolder(first.name))}><Icon name="folder" size={16} /> Open folder</button>
+            <button onClick={() => store.act(() => api.openFolder(first.name))}><Icon name="folder" size={16} /> Open my home folder</button>
             <button disabled={!first.web_url} onClick={() => store.act(() => api.openInCloud(first.name))}><Icon name="external" size={16} /> Open iCloud in browser</button>
           </div>
-          {first.auth_age_days !== null && first.auth_age_days !== undefined && (
+          {first.auth_age_days !== null && first.auth_age_days !== undefined && first.auth_age_days >= 25 && !first.signed_out && first.state !== "auth-required" && (
+            <Notice tone="warn">
+              Your iCloud sign-in expires soon. Sign in again to keep syncing.{" "}
+              <button className="link-btn" onClick={() => setSignIn(true)}>Sign in again</button>
+            </Notice>
+          )}
+          {first.auth_age_days !== null && first.auth_age_days !== undefined && (first.auth_age_days < 25 || first.signed_out || first.state === "auth-required") && (
             <p className="muted">Signed in {first.auth_age_days === 0 ? "today" : first.auth_age_days === 1 ? "yesterday" : `${first.auth_age_days} days ago`}</p>
           )}
         </footer>

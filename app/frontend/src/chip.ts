@@ -12,20 +12,21 @@ export function degradedChip(kind: BannerKind): Chip | null {
   switch (kind) {
     case "offline": return { tone: "warn", label: "Offline", icon: "offline" };
     case "retrying":
-    case "keyring": return { tone: "warn", label: "Waiting to retry", icon: "warning" };
+    case "keyring": return { tone: "warn", label: "Waiting to retry", icon: "clock" };
     case "signin": return { tone: "bad", label: "Sign in needed", icon: "user" };
     case "error": return { tone: "bad", label: "Not syncing", icon: "alert" };
     default: return null;
   }
 }
 
-/** `bannerKind` is the kind from bannerFor (view.ts), so the chip and the banner never disagree. */
-export function chipFor(f: FolderLike, home: Pair, needsYou: boolean, file: string, bannerKind: BannerKind): Chip {
+/** The healthy "on" state has no chip (null): a quiet list says "all is well". The switch carries an sr-only "Synced".
+ * `bannerKind` is the kind from bannerFor (view.ts), so the chip and the banner never disagree. */
+export function chipFor(f: FolderLike, home: Pair, needsYou: boolean, file: string, bannerKind: BannerKind): Chip | null {
   if (needsYou) return { tone: "bad", label: "Needs you", icon: "alert" };
-  if (f.state === "check_queued") return { tone: "warn", label: "Waiting", icon: "pause" };
+  if (f.state === "check_queued") return { tone: "warn", label: "Waiting", icon: "clock" };
   if (f.state === "checking") return { tone: "info", label: "Checking", icon: "search" };
   if (f.state === "checked") return { tone: "warn", label: "Checked", icon: "check" };
-  if (f.state === "queued") return { tone: "warn", label: "Waiting", icon: "pause" };
+  if (f.state === "queued") return { tone: "warn", label: "Waiting", icon: "clock" };
   if (f.state === "linking") return { tone: "info", label: "Syncing", icon: "sync" };
   if (f.state === "off") return { tone: "off", label: "Off" };
   if (f.where === "none") return { tone: "warn", label: "Missing", icon: "warning" };
@@ -33,6 +34,6 @@ export function chipFor(f: FolderLike, home: Pair, needsYou: boolean, file: stri
   if (bad) return bad; // before "Paused": signed out also sets paused
   if (home.paused) return { tone: "warn", label: "Paused", icon: "pause" };
   if (home.state === "syncing" && file && file.startsWith(f.name + "/")) return { tone: "info", label: "Syncing", icon: "sync" };
-  if (home.state === "pending") return { tone: "warn", label: "Waiting", icon: "pause" };
-  return { tone: "ok", label: "Synced", icon: "check" };
+  if (home.state === "pending") return { tone: "warn", label: "Waiting", icon: "clock" };
+  return null;
 }

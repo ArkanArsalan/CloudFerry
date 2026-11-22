@@ -5,7 +5,7 @@ import { DaemonEvent, Progress, ROOT_KEY } from "./model";
 import { Act, actFromEvent, actFromHistory } from "./view";
 import { errText } from "./ui";
 import { moving } from "./Stages";
-import { MAX_TOASTS, toastTtl } from "./toast";
+import { capToasts, toastTtl } from "./toast";
 
 export const RECENT = 10;
 
@@ -75,7 +75,7 @@ export function useStore(): Store {
   const dismissToast = useCallback((id: number) => setToasts((cur) => cur.filter((t) => t.id !== id)), []);
   const toast = useCallback((text: string, tone: Toast["tone"] = "ok") => {
     const id = ++toastId.current;
-    setToasts((cur) => [...cur.slice(-(MAX_TOASTS - 1)), { id, tone, text }]);
+    setToasts((cur) => capToasts([...cur, { id, tone, text }]));
     const ttl = toastTtl(tone);
     if (ttl !== null) window.setTimeout(() => dismissToast(id), ttl);
   }, [dismissToast]);

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build --mode production",
     "preview": "vite preview",
-    "test": "node --test src/chip.test.ts src/toast.test.ts"
+    "test": "node --test src/chip.test.ts src/toast.test.ts src/guardGroups.test.ts"
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0",
