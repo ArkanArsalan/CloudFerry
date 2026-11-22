@@ -90,7 +90,7 @@ export function FileList(props: { title: string; names: string[]; total: number;
   return (
     <details className="filelist">
       <summary>{title} <span className="count">{total}</span></summary>
-      <ul>
+      <ul tabIndex={0} aria-label={title}>
         {shown.map((n) => <li key={n}>{render ? render(n) : n}</li>)}
         {total > shown.length && <li className="muted">…and {total - shown.length} more</li>}
       </ul>
@@ -103,7 +103,7 @@ export function Toasts(props: { items: { id: number; tone: "ok" | "info" | "bad"
   return (
     <div className="toasts" role="status" aria-live="polite" aria-atomic="false">
       {props.items.map((t) => (
-        <div key={t.id} className={`toast ${t.tone}`}>
+        <div key={t.id} className={`toast ${t.tone}`} role={t.tone === "bad" ? "alert" : undefined}>
           <Icon name={t.tone === "ok" ? "check-circle" : t.tone === "info" ? "info" : "alert"} size={18} />
           <span>{t.text}</span>
           <button className="icon-btn" onClick={() => props.onDismiss(t.id)} aria-label="Dismiss"><Icon name="x" size={16} /></button>

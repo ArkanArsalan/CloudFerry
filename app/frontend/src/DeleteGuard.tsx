@@ -26,7 +26,7 @@ export default function DeleteGuard(props: {
         <strong>{count}{where} would be deleted.</strong> Nothing has been deleted.
       </p>
       {names.length > 0 && (
-        <ul className="guard-list" aria-label="Files that would be deleted">
+        <ul className="guard-list" tabIndex={0} aria-label="Files that would be deleted">
           {shown.map((n) => <li key={n}>{n}</li>)}
           {names.length > shown.length && <li className="muted">…and {names.length - shown.length} more</li>}
         </ul>

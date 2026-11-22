@@ -5,12 +5,12 @@ import { DaemonEvent, Progress, ROOT_KEY } from "./model";
 import { Act, actFromEvent, actFromHistory } from "./view";
 import { errText } from "./ui";
 import { moving } from "./Stages";
+import { MAX_TOASTS, toastTtl } from "./toast";
 
 export const RECENT = 10;
 
 /** A short message at the bottom of the window that goes away by itself. */
 export interface Toast { id: number; tone: "ok" | "info" | "bad"; text: string }
-const TOAST_MS = 9000;
 
 export interface Store {
   up: boolean | null;
@@ -75,8 +75,9 @@ export function useStore(): Store {
   const dismissToast = useCallback((id: number) => setToasts((cur) => cur.filter((t) => t.id !== id)), []);
   const toast = useCallback((text: string, tone: Toast["tone"] = "ok") => {
     const id = ++toastId.current;
-    setToasts((cur) => [...cur.slice(-2), { id, tone, text }]);
-    window.setTimeout(() => dismissToast(id), TOAST_MS);
+    setToasts((cur) => [...cur.slice(-(MAX_TOASTS - 1)), { id, tone, text }]);
+    const ttl = toastTtl(tone);
+    if (ttl !== null) window.setTimeout(() => dismissToast(id), ttl);
   }, [dismissToast]);
   const userStopped = useCallback((key: string) => { stopped.current.add(key); }, []);
 
