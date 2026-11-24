@@ -4,7 +4,7 @@ import { api, CloudListing } from "./api";
 import { Empty, Notice, Skeleton, errText } from "./ui";
 import { Icon } from "./icons";
 import { formatBytes, relativeTime } from "./model";
-import { crumbs, joinPath, sizeText, syncBadge } from "./explorer";
+import { crumbs, hasTime, joinPath, sizeText, syncBadge } from "./explorer";
 import { Store } from "./store";
 
 /** Read-only look into the whole iCloud Drive of a pair, one folder at a time (FR-27, D-056). */
@@ -98,7 +98,7 @@ export default function Explorer(props: { store: Store }) {
                   {badge && <span className={`chip ${e.sync === "off" ? "off" : e.sync === "on" ? "ok" : "info"}`}>{badge}</span>}
                 </span>
                 <span className="xp-size">{sizeText(e.is_dir, e.size, formatBytes)}</span>
-                <span className="xp-mod">{e.mod_time ? relativeTime(e.mod_time, store.now) : ""}</span>
+                <span className="xp-mod">{hasTime(e.mod_time) ? relativeTime(e.mod_time, store.now) : ""}</span>
               </>
             );
             return (

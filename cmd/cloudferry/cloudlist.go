@@ -41,9 +41,9 @@ func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (api.Cl
 	}
 	cf := p.RemotePath
 	out := api.CloudListing{Path: rel, CloudFolder: cf, Entries: make([]api.CloudEntry, 0, len(ents)),
-		InsideCloudFolder: cf != "" && (rel == cf || strings.HasPrefix(rel, cf+"/"))}
+		InsideCloudFolder: cf == "" || rel == cf || strings.HasPrefix(rel, cf+"/")}
 	var states map[string]string
-	if cf != "" && rel == cf {
+	if rel == cf {
 		states = b.topLevelStates(ctx, name, d)
 	}
 	parent, base := splitCloud(cf)

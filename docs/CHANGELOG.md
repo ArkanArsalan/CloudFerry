@@ -101,3 +101,4 @@ One line per completed task, newest last.
 - 2026-11-25 make app-dev: separate dev app with its own sandbox daemon (.dev-sandbox/), own GTK/instance ID and port 9246; app-dev-live uses the real daemon
 - 2026-11-25 T-1.1.1: read-only cloud listing (D-056): GET /v1/pairs/{name}/cloud/list?path= (one level, rclone lsjson, no lock), api client, bridge, `cloudferry cloud ls`; old rclonecmd ListEntries renamed ListNames.
 - 2026-11-25 T-1.1.2: app "Cloud" tab (D-056): browse the whole iCloud Drive read-only, breadcrumbs, synced-folder and On/Off marks, loading/empty/error/signed-out states, mock states explorer, cloud-error, cloud-signed-out; own Explorer.tsx/explorer.css, 3 lines in App.tsx.
+- 2026-11-25 M-1.1: qa-reviewer APPROVE (+1 CLI test); fixes: empty modified time hidden, whole-drive pairs count as inside the synced folder; report docs/reports/M-1.1.md.

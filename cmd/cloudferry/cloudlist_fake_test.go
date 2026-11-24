@@ -71,3 +71,16 @@ func TestCloudListNestedCloudFolderMarksAndSiblings(t *testing.T) {
 		t.Errorf("unknown pair: %v", err)
 	}
 }
+
+func TestCloudListWholeDriveIsInsideCloudFolder(t *testing.T) {
+	b := fakeListBackend(t, "")
+	l, err := b.CloudList(context.Background(), "t", "Work")
+	if err != nil || !l.InsideCloudFolder {
+		t.Fatalf("inside=%v err=%v, want true", l.InsideCloudFolder, err)
+	}
+	for _, e := range l.Entries {
+		if e.Sync == "cloud_folder" {
+			t.Errorf("%s: cloud_folder mark without a cloud folder", e.Name)
+		}
+	}
+}

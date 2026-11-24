@@ -38,3 +38,10 @@ export function syncBadge(sync: string): string {
     default: return "";
   }
 }
+
+/** False for a missing, unparsable or zero time (Go's "0001-01-01T00:00:00Z"): show nothing then. */
+export function hasTime(iso: string | null | undefined): boolean {
+  if (!iso) return false;
+  const t = Date.parse(iso);
+  return !Number.isNaN(t) && new Date(t).getUTCFullYear() >= 1971;
+}

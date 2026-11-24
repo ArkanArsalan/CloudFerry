@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { crumbs, joinPath, sizeText, splitPath, syncBadge } from "./explorer.ts";
+import { crumbs, hasTime, joinPath, sizeText, splitPath, syncBadge } from "./explorer.ts";
 
 test("splitPath ignores empty parts", () => {
   assert.deepEqual(splitPath(""), []);
@@ -31,4 +31,10 @@ test("syncBadge maps the daemon values", () => {
   assert.equal(syncBadge("on"), "On");
   assert.equal(syncBadge("off"), "Off");
   assert.equal(syncBadge(""), "");
+});
+test("hasTime rejects empty, bad and Go zero times", () => {
+  assert.equal(hasTime(""), false);
+  assert.equal(hasTime("nope"), false);
+  assert.equal(hasTime("0001-01-01T00:00:00Z"), false);
+  assert.equal(hasTime("2026-11-25T10:00:00Z"), true);
 });
