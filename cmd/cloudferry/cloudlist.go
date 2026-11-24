@@ -79,7 +79,7 @@ func (b *daemonBackend) topLevelStates(ctx context.Context, name string, d *pair
 			st[n] = "off"
 		}
 	}
-	if d.pair.HomeMode {
+	if d.pairSnap().HomeMode {
 		l, err := b.HomeFolders(ctx, name)
 		if err != nil {
 			return nil

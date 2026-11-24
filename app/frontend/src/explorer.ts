@@ -1,0 +1,40 @@
+// Pure helpers of the Cloud tab (Explorer.tsx): paths of the iCloud Drive are relative to its root, "" = the root.
+
+export interface Crumb { label: string; path: string }
+
+export const ROOT_LABEL = "iCloud Drive";
+
+/** "A/B" -> ["A", "B"]; "" -> []. */
+export function splitPath(path: string): string[] {
+  return path.split("/").filter((p) => p !== "");
+}
+
+export function joinPath(dir: string, name: string): string {
+  return dir ? `${dir}/${name}` : name;
+}
+
+/** The clickable trail: the root first, then one crumb per folder. */
+export function crumbs(path: string): Crumb[] {
+  const out: Crumb[] = [{ label: ROOT_LABEL, path: "" }];
+  let acc = "";
+  for (const part of splitPath(path)) {
+    acc = joinPath(acc, part);
+    out.push({ label: part, path: acc });
+  }
+  return out;
+}
+
+/** Size text of a row: nothing for folders and for sizes the cloud does not give (-1). */
+export function sizeText(isDir: boolean, size: number, fmt: (n: number) => string): string {
+  return isDir || size < 0 ? "" : fmt(size);
+}
+
+/** Badge text for the "sync" field of an entry; "" when there is none. */
+export function syncBadge(sync: string): string {
+  switch (sync) {
+    case "cloud_folder": return "Synced by CloudFerry";
+    case "on": return "On";
+    case "off": return "Off";
+    default: return "";
+  }
+}

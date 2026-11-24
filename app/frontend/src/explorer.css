@@ -1,0 +1,25 @@
+/* Cloud tab: read-only look into the iCloud Drive. Only the custom properties of style.css. */
+.xp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.xp-crumbs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.xp-crumbs li { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+.xp-crumbs button { min-height: 32px; padding: 2px 8px; border-color: transparent; background: none; color: var(--accent-text); }
+.xp-crumbs button:hover:not(:disabled) { background: var(--btn); }
+.xp-crumbs [aria-current="page"] { padding: 2px 8px; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.xp-pair { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.xp-pair select { font: inherit; font-size: 14px; color: var(--text); background: var(--btn); border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px 8px; min-height: 32px; }
+.xp-note { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; background: var(--soft); }
+.xp-note .icon { color: var(--accent-text); flex: none; }
+.xp-list { list-style: none; margin: 0; padding: 0; }
+.xp-list > li { border-top: 1px solid var(--line); }
+.xp-list > li:first-child { border-top: 0; }
+.xp-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 16px; text-align: left; justify-content: flex-start; color: var(--text); }
+button.xp-row { border: 0; border-radius: 0; background: none; font-size: 14px; }
+button.xp-row:hover:not(:disabled) { background: var(--btn); }
+button.xp-row:focus-visible { outline-offset: -2px; }
+.xp-icon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--soft); color: var(--muted); }
+.xp-dir .xp-icon { color: var(--accent-text); }
+.xp-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.xp-size, .xp-mod { flex: none; font-size: 13px; color: var(--muted); text-align: right; white-space: nowrap; }
+.xp-size { min-width: 72px; }
+.xp-mod { min-width: 110px; }
+@media (max-width: 560px) { .xp-mod { display: none; } }

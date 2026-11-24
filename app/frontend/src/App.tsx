@@ -8,12 +8,14 @@ import Status from "./Status";
 import Activity from "./Activity";
 import Conflicts from "./Conflicts";
 import Trash from "./Trash";
+import Explorer from "./Explorer";
 import Settings from "./Settings";
 import Folders from "./Folders";
 import DevSwitcher from "./DevSwitcher";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "status", label: "Status", icon: "home" },
+  { id: "cloud", label: "Cloud", icon: "cloud" },
   { id: "activity", label: "Activity", icon: "list" },
   { id: "conflicts", label: "Conflicts", icon: "conflict" },
   { id: "trash", label: "Trash", icon: "trash" },
@@ -114,6 +116,7 @@ export default function App() {
           : <Status store={store} goto={setTab} openLegacyFolders={setFoldersOf} />)}
         {up === true && ready && tab === "activity" && <Activity key={epoch} store={store} />}
         {up === true && ready && tab === "conflicts" && <Conflicts store={store} highlight={highlight} />}
+        {up === true && ready && tab === "cloud" && <Explorer store={store} />}
         {up === true && ready && tab === "trash" && <Trash key={epoch} store={store} />}
         {up === true && ready && tab === "settings" && <Settings store={store} />}
       </main>

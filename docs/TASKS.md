@@ -169,7 +169,7 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | ID | Task | FRs | Status |
 |---|---|---|---|
 | T-1.1.1 | **Daemon:** read-only `GET /v1/pairs/{name}/cloud/list?path=` (one level, `rclone lsjson`), api client, `cloudferry cloud ls`, docs/API.md | 19, 38 | done |
-| T-1.1.2 | **App:** "Cloud" tab: breadcrumbs, folder list, loading/empty/error states, synced-folder marks, mock data | 27, 31 | in-progress |
+| T-1.1.2 | **App:** "Cloud" tab: breadcrumbs, folder list, loading/empty/error states, synced-folder marks, mock data | 27, 31 | done |
 | M-1.1 | qa-reviewer pass, report `docs/reports/M-1.1.md`, Arkan tests on real iCloud and merges the branch | | todo |
 
 ## After v1.0 (not planned)
