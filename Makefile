@@ -9,7 +9,7 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev tarball rpm srpm install uninstall release
+.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev app-dev-live tarball rpm srpm install uninstall release
 
 # Per-user install from source, no sudo (scripts/install.sh). Options: make install ARGS="--nautilus".
 install:
@@ -53,11 +53,18 @@ app:
 	cd app/frontend && npm run build
 	cd app && CGO_ENABLED=0 go build -tags $(APP_TAGS) -trimpath -ldflags "-s -w" -o build/bin/cloudferry-app .
 
-# Vite dev server plus the app (a non-production build loads FRONTEND_DEVSERVER_URL).
+# Dev copy of the desktop app with its OWN daemon (scripts/app-dev.sh): own socket, config and data in
+# .dev-sandbox/, starts with no folders linked, never touches your real folders or iCloud. Runs next to
+# the installed app. Vite on port 9246, window titled "CloudFerry (dev)".
 app-dev:
+	scripts/app-dev.sh
+
+# Same window, but connected to the daemon that is really running for you. Its buttons act on your
+# real folders.
+app-dev-live:
 	mkdir -p app/frontend/dist && touch app/frontend/dist/.keep
-	cd app/frontend && npm run dev -- --port 9245 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
-	cd app && FRONTEND_DEVSERVER_URL=http://127.0.0.1:9245 CGO_ENABLED=0 go run -tags purego .
+	cd app/frontend && npm run dev -- --port 9246 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
+	cd app && CLOUDFERRY_APP_DEV=1 FRONTEND_DEVSERVER_URL=http://127.0.0.1:9246 CGO_ENABLED=0 go run -tags purego .
 
 # Packaging (FR-32, docs/RELEASE.md). The package version comes from the spec file; the spec
 # stamps the same number into the binary (-X main.version). `make build` uses git describe (VERSION above).

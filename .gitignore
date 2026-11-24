@@ -35,3 +35,6 @@ graphify-out/
 __pycache__/
 *.pyc
 .claude/worktrees/
+
+# Dev sandbox for make app-dev
+/.dev-sandbox/

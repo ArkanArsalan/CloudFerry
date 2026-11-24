@@ -33,9 +33,42 @@ func (e *emitter) Emit(name string, data any) {
 	e.tray.observe(name, data)
 }
 
+// instanceID is the single-instance key. `make app-dev` sets CLOUDFERRY_APP_DEV=1
+// so a development copy can run next to the installed app instead of handing
+// off to it.
+func instanceID() string {
+	id := "io.github.arkanarsalan.cloudferry.app"
+	if devMode() {
+		id += ".dev"
+	}
+	return id
+}
+
+// devMode is true for `make app-dev`. It gets its own GTK application ID too:
+// GTK otherwise derives the same one (org.wails.CloudFerry) from the name and
+// D-Bus would hand the launch to the installed app.
+func devMode() bool { return os.Getenv("CLOUDFERRY_APP_DEV") != "" }
+
+// runtimeDir is where the daemon socket is. A dev copy may be pointed at another
+// daemon (scripts/app-dev.sh) with CLOUDFERRY_APP_RUNTIME_DIR.
+func runtimeDir() string {
+	if v := os.Getenv("CLOUDFERRY_APP_RUNTIME_DIR"); devMode() && v != "" {
+		return v
+	}
+	return bridge.DefaultRuntimeDir()
+}
+
+func linuxOptions() application.LinuxOptions {
+	o := application.LinuxOptions{DisableQuitOnLastWindowClosed: true}
+	if devMode() {
+		o.ApplicationID = "io.github.arkanarsalan.cloudferry.app.dev"
+	}
+	return o
+}
+
 func main() {
 	em := &emitter{}
-	svc := bridge.New(bridge.SocketPath(bridge.DefaultRuntimeDir()), em)
+	svc := bridge.New(bridge.SocketPath(runtimeDir()), em)
 
 	var window *application.WebviewWindow
 	show := func() {
@@ -50,7 +83,7 @@ func main() {
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		// A second launch brings the first window back instead of starting another app.
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: "io.github.arkanarsalan.cloudferry.app",
+			UniqueID: instanceID(),
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 				show()
 				// d.Args is the second process's os.Args (program name first).
@@ -59,12 +92,16 @@ func main() {
 				}
 			},
 		},
-		Linux: application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
+		Linux: linuxOptions(),
 	})
 	em.app = app
 
+	title := "CloudFerry"
+	if devMode() {
+		title += " (dev)"
+	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "CloudFerry",
+		Title:  title,
 		Width:  760,
 		Height: 720,
 		URL:    startURL(parseLaunch(os.Args)),
