@@ -94,7 +94,7 @@ func splitCloud(p string) (parent, base string) {
 // name, or with fold also a name that differs only in capitals).
 func (a *app) cloudHas(ctx context.Context, remote, p string, fold bool) (bool, error) {
 	parent, base := splitCloud(p)
-	names, err := a.runner.ListEntries(ctx, remote+":"+parent)
+	names, err := a.runner.ListNames(ctx, remote+":"+parent)
 	if err != nil {
 		return false, err
 	}

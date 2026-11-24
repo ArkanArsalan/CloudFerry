@@ -35,6 +35,7 @@ Commands:
                                    choose which folders sync (home: ~/Documents etc.)
   cloud-folder rename|switch <pair> <name>
                                    rename the iCloud folder, or use another one
+  cloud ls [path] [--pair name]    list a folder of your whole iCloud Drive (read-only)
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   integration install|uninstall|status
@@ -120,6 +121,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdFolders(rest[1:], stdout, stderr)
 	case "cloud-folder":
 		return cmdCloudFolder(rest[1:], stdout, stderr)
+	case "cloud":
+		return cmdCloud(rest[1:], stdout, stderr)
 	case "service":
 		return cmdService(rest[1:], stdout, stderr)
 	case "integration":

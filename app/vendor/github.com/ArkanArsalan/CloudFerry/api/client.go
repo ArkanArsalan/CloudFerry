@@ -380,6 +380,14 @@ func (c *Client) HomeFolders(name string) (HomeFolderList, error) {
 	return l, err
 }
 
+// CloudList lists one level of the pair's iCloud Drive; path is relative to the
+// root of the drive ("" = the root). Read-only.
+func (c *Client) CloudList(pair, path string) (CloudListing, error) {
+	var l CloudListing
+	err := c.doBodyT(2*time.Minute, "GET", pairPath(pair, "cloud/list")+"?path="+url.QueryEscape(path), nil, &l)
+	return l, err
+}
+
 // HomeFolderPreview shows what switching a home folder on would do; like LinkPreview.
 func (c *Client) HomeFolderPreview(name, folder string) (LinkPreview, error) {
 	var pv LinkPreview

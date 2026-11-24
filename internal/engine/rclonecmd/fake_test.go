@@ -21,6 +21,7 @@ import (
 
 type scenario struct {
 	Lines      []string // written to stderr, one per line
+	Stdout     string   // written to stdout
 	BigLine    int      // if >0, a single stderr line of this many bytes
 	Exit       int
 	SleepMs    int  // sleep after printing (waits for a signal)
@@ -64,6 +65,9 @@ func runFake(file string) {
 		signal.Ignore(syscall.SIGTERM)
 	} else if sc.TermExit > 0 {
 		signal.Notify(termCh, syscall.SIGTERM)
+	}
+	if sc.Stdout != "" {
+		fmt.Fprint(os.Stdout, sc.Stdout)
 	}
 	for _, l := range sc.Lines {
 		fmt.Fprintln(os.Stderr, l)

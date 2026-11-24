@@ -42,6 +42,14 @@ export function CloudFolderSwitch(pair: string, name: string): $CancellablePromi
 }
 
 /**
+ * CloudList lists one folder of the pair's whole iCloud Drive (path is relative to its top, "" = the
+ * top), read-only (D-056).
+ */
+export function CloudList(pair: string, path: string): $CancellablePromise<api$0.CloudListing> {
+    return $Call.ByID(3616309175, pair, path);
+}
+
+/**
  * ConfirmDeletes allows ONE forced sync after a delete-guard stop. The daemon
  * answers 409 unless the pair is guard-stopped; its message reaches the user as is.
  */

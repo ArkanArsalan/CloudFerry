@@ -221,6 +221,16 @@ func (s *Service) FolderOff(pair, folder string, removeLocal bool) (api.FolderOf
 	return s.client.FolderOff(pair, folder, removeLocal)
 }
 
+// CloudList lists one folder of the pair's whole iCloud Drive (path is relative to its top, "" = the
+// top), read-only (D-056).
+func (s *Service) CloudList(pair, path string) (api.CloudListing, error) {
+	l, err := s.client.CloudList(pair, path)
+	if l.Entries == nil {
+		l.Entries = []api.CloudEntry{}
+	}
+	return l, err
+}
+
 // HomeFolders lists the folders of the user's home folder that can be synced (D-046).
 func (s *Service) HomeFolders(pair string) (api.HomeFolderList, error) {
 	l, err := s.client.HomeFolders(pair)

@@ -104,6 +104,13 @@ type CloudFolders interface {
 	CloudFolderSwitch(ctx context.Context, name, newName string) (api.Pair, error)
 }
 
+// CloudBrowser is the part of the API that lists the pair's whole cloud drive,
+// one folder at a time, read-only (D-056). A Backend that does not implement it
+// answers 501. path has been checked with api.CheckCloudPath.
+type CloudBrowser interface {
+	CloudList(ctx context.Context, name, path string) (api.CloudListing, error)
+}
+
 // FileStatuser is the part of the API that answers per-file states (FR-20).
 // A Backend that does not implement it answers 501 unavailable.
 type FileStatuser interface {
@@ -238,6 +245,7 @@ func newHandler(b Backend, started time.Time) http.Handler {
 	folders(mux, b)
 	homeFolders(mux, b)
 	registerCloudFolders(mux, b)
+	registerCloudList(mux, b)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		f := api.HistoryFilter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
@@ -831,4 +839,32 @@ func serveEvents(w http.ResponseWriter, r *http.Request, b Backend) {
 			}
 		}
 	}
+}
+
+// registerCloudList registers GET cloud/list (docs/API.md). It only reads and
+// takes no sync lock.
+func registerCloudList(mux *http.ServeMux, b Backend) {
+	cb, ok := b.(CloudBrowser)
+	mux.HandleFunc("GET /v1/pairs/{name}/cloud/list", func(w http.ResponseWriter, r *http.Request) {
+		if !ok {
+			writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot list the cloud drive")
+			return
+		}
+		path := r.URL.Query().Get("path")
+		if err := api.CheckCloudPath(path); err != nil {
+			writeErr(w, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		l, err := cb.CloudList(ctx, r.PathValue("name"), path)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if l.Entries == nil {
+			l.Entries = []api.CloudEntry{}
+		}
+		writeJSON(w, http.StatusOK, l)
+	})
 }
