@@ -358,3 +358,20 @@ func TestCheckCloudPath(t *testing.T) {
 		t.Error("too long accepted")
 	}
 }
+
+func TestCloudListEndpointRawEncodedPaths(t *testing.T) {
+	f := newFake()
+	c := &api.Client{SocketPath: api.SocketPath(t.TempDir())}
+	start(t, c.SocketPath, f)
+	var ae *api.APIError
+	for _, bad := range []string{"%2e%2e%2fx", "%2E%2E", "a%2F..%2Fb", "%2Fetc", "a%5Cb", "a%0Ab"} {
+		if err := c.Do("GET", "/v1/pairs/t/cloud/list?path="+bad, nil); !errors.As(err, &ae) || ae.HTTPStatus != 400 {
+			t.Errorf("path=%s: %v, want 400", bad, err)
+		}
+	}
+	for _, ok := range []string{"Fedora%20Link", "Caf%C3%A9%20%E2%98%95%2Fr%C3%A9sum%C3%A9", "a+b", "Other"} {
+		if err := c.Do("GET", "/v1/pairs/t/cloud/list?path="+ok, nil); err != nil && !errors.Is(err, api.ErrNotFound) {
+			t.Errorf("path=%s: %v, want accepted", ok, err)
+		}
+	}
+}
