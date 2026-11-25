@@ -104,3 +104,4 @@ One line per completed task, newest last.
 - 2026-11-25 T-1.1.2: app "Cloud" tab (D-056): browse the whole iCloud Drive read-only, breadcrumbs, synced-folder and On/Off marks, loading/empty/error/signed-out states, mock states explorer, cloud-error, cloud-signed-out; own Explorer.tsx/explorer.css, 3 lines in App.tsx.
 - 2026-11-25 M-1.1: qa-reviewer APPROVE (+1 CLI test); fixes: empty modified time hidden, whole-drive pairs count as inside the synced folder; report docs/reports/M-1.1.md.
 - 2026-11-25 T-1.1.3: Cloud tab brought into the Ferry Timetable world (timetable column heads, mono figures, neutral plates, hover chevron); active-tab underline glides between tabs and the new page arrives from the side travelled to (tabWake.ts), reduced motion keeps only colour.
+- 2026-11-25 Workflow (D-057): tech lead + user-level agents architect, backend-dev-lite, backend-dev, frontend-dev, qa; project agents go-developer, qa, qa-reviewer removed; CLAUDE.md rewritten.

@@ -15,7 +15,7 @@
 - There is **one list**, in build order: v0.1 → v0.6, then v1.0. Each version ends with a milestone row (`M-…`) that points to its report in `docs/reports/`.
 - Status values: `todo` / `in-progress` / `done`.
 - Per task: developer → Planner checks (gofmt, vet, tests) → commit → short report (from v1.0: chat + CHANGELOG only, no report file).
-- One qa-reviewer pass per milestone, after its last task (D-032). Spikes write a note in `docs/spikes/`.
+- No separate milestone reviewer: the tech lead reviews the whole milestone diff before the report (D-057, supersedes the qa-reviewer pass of D-032). Spikes write a note in `docs/spikes/`.
 - **Naming:** a task is `T-<version>.<number>` (e.g. `T-0.2.13` = v0.2, task 13); a milestone is `M-<version>`. Follow-up tasks found during a milestone (fixes, small extras) get the next free number in their version. Reports use the same names: `docs/reports/T-0.2.13.md`, `docs/reports/M-0.2.md` (D-050).
 - Review notes that are not fixed right away go in **Carry-over notes** at the end of this file.
 
