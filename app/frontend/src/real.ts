@@ -30,6 +30,7 @@ export function realApi(): Api {
       const page = await S.History(f);
       return { entries: page.entries ?? [], next_before: page.next_before };
     },
+    listCloud: async (p, path) => { const l = await S.CloudList(p, path); return { ...l, entries: l.entries ?? [] }; },
     listTrash: async () => (await S.GetTrash("")) ?? [],
     restoreTrash: (p, runId, path) => S.RestoreTrash(p, runId, path),
     getConfig: () => S.GetConfig(),

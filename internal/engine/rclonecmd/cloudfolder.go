@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// ListEntries returns the names of the files and folders directly in dest
+// ListNames returns the names of the files and folders directly in dest
 // ("remote:path"), read-only. A dest that does not exist has none.
-func (r *Runner) ListEntries(ctx context.Context, dest string) ([]string, error) {
+func (r *Runner) ListNames(ctx context.Context, dest string) ([]string, error) {
 	if err := r.check(); err != nil {
 		return nil, err
 	}

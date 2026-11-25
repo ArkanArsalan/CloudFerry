@@ -165,6 +165,15 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
+## v1.1 Cloud explorer (D-056)
+
+| ID | Task | FRs | Status |
+|---|---|---|---|
+| T-1.1.1 | **Daemon:** read-only `GET /v1/pairs/{name}/cloud/list?path=` (one level, `rclone lsjson`), api client, `cloudferry cloud ls`, docs/API.md | 19, 38 | done |
+| T-1.1.2 | **App:** "Cloud" tab: breadcrumbs, folder list, loading/empty/error states, synced-folder marks, mock data | 27, 31 | done |
+| T-1.1.3 | **App:** Cloud tab in the Ferry Timetable world (T-1.0.22); gliding active-tab underline and directional page arrival | 27, 31 | done |
+| M-1.1 | qa-reviewer pass, report `docs/reports/M-1.1.md`, Arkan tests on real iCloud and merges the branch | | QA APPROVE, report written; merged into main 2026-11-25 after Arkan's screen check; real-iCloud test still open |
+
 ## After v1.0 (not planned)
 
 Other clouds (FR-33), embedded librclone (FR-34), macOS (FR-35) and Windows (FR-36) stay as seams only. If Arkan wants one later, it becomes one milestone of at most 3 big tasks, using the same plan as v1.0.

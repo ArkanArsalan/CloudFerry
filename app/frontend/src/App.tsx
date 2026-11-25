@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, Tab } from "./api";
 import { useStore } from "./store";
 import { Empty, Skeleton, Toasts } from "./ui";
@@ -11,9 +11,12 @@ import Trash from "./Trash";
 import Settings from "./Settings";
 import Folders from "./Folders";
 import DevSwitcher from "./DevSwitcher";
+import Explorer from "./Explorer";
+import { travel, useTabWake } from "./tabWake";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "status", label: "Status", icon: "home" },
+  { id: "cloud", label: "Cloud", icon: "cloud" },
   { id: "activity", label: "Activity", icon: "list" },
   { id: "conflicts", label: "Conflicts", icon: "conflict" },
   { id: "trash", label: "Trash", icon: "trash" },
@@ -30,6 +33,11 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(mockStart.tab ?? (query.get("view") === "conflicts" ? "conflicts" : "status"));
   const [focusPath, setFocusPath] = useState(query.get("path") ?? "");
   const [foldersOf, setFoldersOf] = useState<string | null>(null);
+  // Which way the user travelled along the rail: the new page slides in from that side.
+  const [dir, setDir] = useState<-1 | 0 | 1>(0);
+  const go = (next: Tab) => { setDir(travel(TABS.map((t) => t.id), tab, next)); setTab(next); };
+  const nav = useRef<HTMLElement>(null);
+  useTabWake(nav, up === true ? tab : "");
   const [setup, setSetup] = useState<{ pair: string; legacy: boolean } | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
 
@@ -90,19 +98,20 @@ export default function App() {
         <div className="appbar-in">
           <span className="app-title"><Icon name="ferry" size={22} /> CloudFerry</span>
           {up === true && (
-            <nav className="tabs" aria-label="Sections">
+            <nav className="tabs" aria-label="Sections" ref={nav}>
               {TABS.map((t) => (
                 <button key={t.id} className={tab === t.id ? "tab on" : "tab"} aria-current={tab === t.id ? "page" : undefined}
-                  onClick={() => { store.setError(""); store.setNotice(""); setFoldersOf(null); setTab(t.id); }}>
+                  onClick={() => { store.setError(""); store.setNotice(""); setFoldersOf(null); go(t.id); }}>
                   <Icon name={t.icon} size={16} /><span>{t.label}</span>
                   {t.id === "conflicts" && conflicts.length > 0 && <span className="badge" aria-label={`${conflicts.length} conflicts`}>{conflicts.length}</span>}
                 </button>
               ))}
+              <span className="tab-wake" aria-hidden="true" />
             </nav>
           )}
         </div>
       </header>
-      <main>
+      <main data-travel={dir}>
         {up === false && (
           <section className="card down" aria-labelledby="down-h">
             <Empty icon="offline" title="CloudFerry is not running.">
@@ -114,7 +123,8 @@ export default function App() {
         {up !== false && !ready && <><Skeleton rows={1} label="Loading" /><div className="card"><Skeleton rows={4} label="Loading folders" /></div></>}
         {up === true && ready && tab === "status" && (foldersOf
           ? <Folders key={foldersOf} pair={foldersOf} onClose={() => setFoldersOf(null)} />
-          : <Status store={store} goto={setTab} openLegacyFolders={setFoldersOf} />)}
+          : <Status store={store} goto={go} openLegacyFolders={setFoldersOf} />)}
+        {up === true && ready && tab === "cloud" && <Explorer store={store} />}
         {up === true && ready && tab === "activity" && <Activity key={epoch} store={store} />}
         {up === true && ready && tab === "conflicts" && <Conflicts store={store} highlight={highlight} />}
         {up === true && ready && tab === "trash" && <Trash key={epoch} store={store} />}

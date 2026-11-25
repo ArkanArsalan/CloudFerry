@@ -3,9 +3,60 @@ package rclonecmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
+
+// ErrNotFound is returned by ListEntries when the folder does not exist.
+var ErrNotFound = errors.New("rclonecmd: folder not found")
+
+// Entry is one file or folder of a cloud listing.
+type Entry struct {
+	Name    string
+	IsDir   bool
+	Size    int64 // -1 when the cloud does not say (folders)
+	ModTime time.Time
+}
+
+// ListEntries lists the files and folders directly in dest ("remote:path"),
+// one level only, read-only (rclone lsjson, never -R). A folder that does not
+// exist gives ErrNotFound. Nothing is downloaded or changed.
+func (r *Runner) ListEntries(ctx context.Context, dest string) ([]Entry, error) {
+	if err := r.check(); err != nil {
+		return nil, err
+	}
+	if dest == "" || strings.HasPrefix(dest, "-") {
+		return nil, fmt.Errorf("rclonecmd: invalid destination %q", dest)
+	}
+	out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "--no-mimetype", dest)
+	if err != nil {
+		return nil, err
+	}
+	switch exit {
+	case 0:
+	case 3: // directory not found
+		return nil, ErrNotFound
+	default:
+		return nil, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+	}
+	var raw []struct {
+		Name    string
+		Size    int64
+		ModTime string
+		IsDir   bool
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return nil, fmt.Errorf("rclonecmd: unreadable listing: %w", err)
+	}
+	list := make([]Entry, 0, len(raw))
+	for _, e := range raw {
+		t, _ := time.Parse(time.RFC3339Nano, e.ModTime)
+		list = append(list, Entry{Name: e.Name, IsDir: e.IsDir, Size: e.Size, ModTime: t})
+	}
+	return list, nil
+}
 
 // ListDirs returns the names of the top-level folders of dest ("remote:path"
 // or an absolute path), read-only, with the same isolated config and

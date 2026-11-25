@@ -562,3 +562,60 @@ func (e *APIError) Is(target error) bool {
 	}
 	return false
 }
+
+// CloudListing is the answer of GET /v1/pairs/{name}/cloud/list: one level of
+// the pair's whole iCloud Drive (read-only, FR-38).
+type CloudListing struct {
+	Path        string `json:"path"`         // as asked, relative to the root of the drive ("" = root)
+	CloudFolder string `json:"cloud_folder"` // the pair's iCloud folder (remote_path)
+	// InsideCloudFolder: Path is the cloud folder or below it.
+	InsideCloudFolder bool         `json:"inside_cloud_folder"`
+	Entries           []CloudEntry `json:"entries"`
+}
+
+// CloudEntry is one file or folder of a CloudListing.
+type CloudEntry struct {
+	Name    string    `json:"name"`
+	IsDir   bool      `json:"is_dir"`
+	Size    int64     `json:"size"` // bytes; -1 if the cloud does not say
+	ModTime time.Time `json:"mod_time"`
+	// Sync: "cloud_folder" for the pair's iCloud folder itself (listing its
+	// parent); "on" or "off" for a folder directly inside the cloud folder;
+	// "" everywhere else.
+	Sync string `json:"sync"`
+}
+
+// CloudPathMax is the longest cloud path the API accepts.
+const CloudPathMax = 1024
+
+// CheckCloudPath checks a path for GET cloud/list: "" (the root) or a clean
+// relative slash path. The error wraps ErrBadRequest.
+func CheckCloudPath(p string) error {
+	bad := func(why string) error { return fmt.Errorf("%w: path %q %s", ErrBadRequest, p, why) }
+	if p == "" {
+		return nil
+	}
+	if len(p) > CloudPathMax {
+		return bad("is too long")
+	}
+	if strings.HasPrefix(p, "/") {
+		return bad("must be relative to the root of iCloud Drive")
+	}
+	if strings.HasPrefix(p, "-") {
+		return bad("must not start with -")
+	}
+	for _, r := range p {
+		if r == '\\' || r < 0x20 || r == 0x7f {
+			return bad("has a backslash or control character")
+		}
+	}
+	for _, seg := range strings.Split(p, "/") {
+		switch seg {
+		case "":
+			return bad("has an empty part")
+		case ".", "..":
+			return bad("has a . or .. part")
+		}
+	}
+	return nil
+}

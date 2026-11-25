@@ -1,0 +1,40 @@
+/* Cloud tab (D-056): the iCloud Drive as a timetable. Tokens of style.css only. */
+.xp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.xp-crumbs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.xp-crumbs li { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+.xp-crumbs button { min-height: 32px; padding: 2px 8px; border-color: transparent; background: none; color: var(--accent-text); border-radius: 4px; }
+.xp-crumbs button:hover:not(:disabled) { background: var(--btn); }
+.xp-crumbs [aria-current="page"] { padding: 2px 8px; color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
+.xp-pair { display: inline-flex; align-items: center; gap: 6px; }
+.xp-pair select { font: inherit; font-size: 14px; color: var(--text); background: var(--btn); border: 1px solid var(--line-strong); border-radius: 4px; padding: 4px 8px; min-height: 32px; }
+.xp-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: 4px; font-size: 14px;
+  background: var(--soft); border: 1px solid var(--line); }
+.xp-note .icon { color: var(--accent-text); flex: none; }
+
+.xp-card { padding-top: 4px; }
+.xp-head { margin-top: 0; }
+.xp-head > :first-child { margin-left: 30px; }
+.xp-h-size { width: 88px; flex: none; text-align: right; }
+.xp-h-mod { width: 112px; flex: none; text-align: right; }
+.xp-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-strong); }
+.xp-list > li { border-top: 1px solid var(--line); }
+.xp-list > li:first-child { border-top: 0; }
+.xp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 0; text-align: left; justify-content: flex-start; color: var(--text); }
+button.xp-row { border: 0; border-radius: 0; background: none; font-size: 15px; font-weight: 400; transition: background-color .15s ease-out; }
+button.xp-row:hover:not(:disabled) { background: var(--soft); }
+button.xp-row:focus-visible { outline-offset: -2px; }
+.xp-icon { width: 20px; display: grid; place-items: center; flex: none; color: var(--muted); }
+.xp-dir .xp-icon { color: var(--accent-text); }
+.xp-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.xp-dir .xp-name { font-weight: 600; }
+/* the chevron of a folder row slides a step on hover: this row opens */
+.xp-dir .xp-name::after { content: ""; width: 14px; height: 14px; flex: none; margin-left: auto; background: var(--muted); opacity: 0;
+  -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transform: translateX(-4px);
+  transition: opacity .15s ease-out, transform .25s cubic-bezier(.16,1,.3,1); }
+.xp-dir:hover .xp-name::after, .xp-dir:focus-visible .xp-name::after { opacity: 1; transform: none; }
+.xp-size, .xp-mod { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; white-space: nowrap; }
+.xp-size { width: 88px; color: var(--text); }
+.xp-mod { width: 112px; color: var(--muted); }
+.chip.xp-tag { --c: var(--text); background: var(--card); border-color: var(--line-strong); }
+@media (max-width: 560px) { .xp-mod, .xp-h-mod { display: none; } }
+@media (prefers-reduced-motion: reduce) { .xp-dir .xp-name::after { transform: none; } }

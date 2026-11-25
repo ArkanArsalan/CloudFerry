@@ -3,7 +3,7 @@
 // is chosen ONLY when the URL has ?mock=<state> (never by guessing, so the real app
 // can never show demo data by mistake).
 import type {
-  AddPairRequest, CheckInfo, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
+  AddPairRequest, CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
   LoginContinueRequest, LoginStartRequest, LoginStep, Pair, ResolveRequest, Status, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import type { DaemonEvent } from "./model";
@@ -11,7 +11,7 @@ import { realApi } from "./real";
 import { mockApi } from "./mock";
 
 export type {
-  AddPairRequest, CheckInfo, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
+  AddPairRequest, CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
   LoginStep, Pair, ResolveRequest, Status, TrashItem,
 };
 
@@ -34,7 +34,7 @@ export interface Handlers {
   onReset(): void;
 }
 
-export type Tab = "status" | "activity" | "conflicts" | "trash" | "settings";
+export type Tab = "status" | "cloud" | "activity" | "conflicts" | "trash" | "settings";
 export type SetupStep = "welcome" | "cloud" | "signin" | "twofa" | "choose";
 
 /** What a mock state asks the shell to show first (never set by the real api). */
@@ -75,6 +75,8 @@ export interface Api {
   listConflicts(): Promise<Conflict[]>;
   resolveConflict(r: ResolveRequest): Promise<void>;
   listHistory(f: HistoryFilter): Promise<HistoryPage>;
+  /** One folder of the whole iCloud Drive, read-only (cloud/list, D-056); path is relative to the drive root, "" = root. */
+  listCloud(pair: string, path: string): Promise<CloudListing>;
   listTrash(): Promise<TrashItem[]>;
   restoreTrash(pair: string, runId: string, path: string): Promise<string>;
   getConfig(): Promise<Config>;

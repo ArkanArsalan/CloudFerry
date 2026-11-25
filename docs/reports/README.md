@@ -21,6 +21,7 @@ From v1.0 there are no task report files any more: tasks are in `docs/CHANGELOG.
 | [M-0.4.md](M-0.4.md) | v0.4 Nautilus: emblems, status column, right-click menu |
 | [M-0.5.md](M-0.5.md) | v0.5 desktop app and in-app iCloud sign-in; also covers v0.3 (the daemon API) |
 | [M-1.0.md](M-1.0.md) | v1.0 public release: home mode, new app, background checks, self-test. **The current one.** |
+| [M-1.1.md](M-1.1.md) | v1.1 cloud explorer: browse the whole iCloud Drive read-only (Cloud tab, `cloud/list`, `cloudferry cloud ls`) |
 
 There is no `M-0.3.md` (it is part of `M-0.5.md`) and no `M-0.6.md` (packaging was reviewed in `M-0.2.md` part 2 and finishes in v1.0).
 

@@ -75,6 +75,27 @@ func (f *fakeBackend) Trash(string) ([]api.TrashItem, error)                    
 func (f *fakeBackend) RestoreTrash(string, string, string) (string, error) {
 	return "", api.ErrNotFound
 }
+func (f *fakeBackend) CloudList(_ context.Context, n, path string) (api.CloudListing, error) {
+	f.mu.Lock()
+	p, ok := f.pairs[n]
+	f.mu.Unlock()
+	switch {
+	case !ok:
+		return api.CloudListing{}, fmt.Errorf("%w: no pair %q", api.ErrNotFound, n)
+	case p.SignedOut:
+		return api.CloudListing{}, fmt.Errorf("%w: signed out of iCloud; sign in first", api.ErrConflict)
+	case path == "missing":
+		return api.CloudListing{}, fmt.Errorf("%w: no such folder", api.ErrNotFound)
+	}
+	l := api.CloudListing{Path: path, CloudFolder: "Fedora Link"}
+	if path == "" {
+		l.Entries = []api.CloudEntry{{Name: "Fedora Link", IsDir: true, Size: -1, Sync: "cloud_folder"}, {Name: "n.txt", Size: 3}}
+	} else if path == "Fedora Link" {
+		l.InsideCloudFolder = true
+		l.Entries = []api.CloudEntry{{Name: "Docs", IsDir: true, Size: -1, Sync: "on"}, {Name: "Pics", IsDir: true, Size: -1, Sync: "off"}}
+	}
+	return l, nil
+}
 func (f *fakeBackend) Events() *Hub { return f.hub }
 func (f *fakeBackend) ConfirmDeletes(n string) error {
 	return fmt.Errorf("%w: not blocked", api.ErrConflict)
@@ -285,5 +306,72 @@ func TestEventsEndpoint(t *testing.T) {
 	}
 	if err := c.Do("GET", "/v1/files/status?path=/x", nil); !errors.As(err, &ae) || ae.HTTPStatus != 501 || ae.Code != api.CodeUnavailable {
 		t.Errorf("files/status: %v", err)
+	}
+}
+
+func TestCloudListEndpoint(t *testing.T) {
+	f := newFake()
+	c := &api.Client{SocketPath: api.SocketPath(t.TempDir())}
+	start(t, c.SocketPath, f)
+
+	l, err := c.CloudList("t", "")
+	if err != nil || len(l.Entries) != 2 || l.Entries[0].Sync != "cloud_folder" || l.CloudFolder != "Fedora Link" {
+		t.Fatalf("root: %+v %v", l, err)
+	}
+	l, err = c.CloudList("t", "Fedora Link")
+	if err != nil || !l.InsideCloudFolder || l.Entries[0].Sync != "on" || l.Entries[1].Sync != "off" {
+		t.Fatalf("cloud folder: %+v %v", l, err)
+	}
+	if l, err = c.CloudList("t", "Other"); err != nil || l.Entries == nil {
+		t.Fatalf("empty folder must give [] not null: %+v %v", l, err)
+	}
+	for _, bad := range []string{"../x", "a/../b", "/abs", "-r", "a//b", "./a", "a/.", "a\\b", "a\x00b", "a/"} {
+		if _, err := c.CloudList("t", bad); !errors.Is(err, api.ErrBadRequest) {
+			t.Errorf("path %q: %v, want bad request", bad, err)
+		}
+	}
+	if _, err := c.CloudList("t", "missing"); !errors.Is(err, api.ErrNotFound) {
+		t.Errorf("missing folder: %v", err)
+	}
+	if _, err := c.CloudList("nope", ""); !errors.Is(err, api.ErrNotFound) {
+		t.Errorf("unknown pair: %v", err)
+	}
+	f.mu.Lock()
+	f.pairs["t"].SignedOut = true
+	f.mu.Unlock()
+	if _, err := c.CloudList("t", ""); !errors.Is(err, api.ErrConflict) {
+		t.Errorf("signed out: %v", err)
+	}
+}
+
+func TestCheckCloudPath(t *testing.T) {
+	for _, ok := range []string{"", "a", "a/b c/d", "Fedora Link/ü"} {
+		if err := api.CheckCloudPath(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	long := make([]byte, api.CloudPathMax+1)
+	for i := range long {
+		long[i] = 'a'
+	}
+	if api.CheckCloudPath(string(long)) == nil {
+		t.Error("too long accepted")
+	}
+}
+
+func TestCloudListEndpointRawEncodedPaths(t *testing.T) {
+	f := newFake()
+	c := &api.Client{SocketPath: api.SocketPath(t.TempDir())}
+	start(t, c.SocketPath, f)
+	var ae *api.APIError
+	for _, bad := range []string{"%2e%2e%2fx", "%2E%2E", "a%2F..%2Fb", "%2Fetc", "a%5Cb", "a%0Ab"} {
+		if err := c.Do("GET", "/v1/pairs/t/cloud/list?path="+bad, nil); !errors.As(err, &ae) || ae.HTTPStatus != 400 {
+			t.Errorf("path=%s: %v, want 400", bad, err)
+		}
+	}
+	for _, ok := range []string{"Fedora%20Link", "Caf%C3%A9%20%E2%98%95%2Fr%C3%A9sum%C3%A9", "a+b", "Other"} {
+		if err := c.Do("GET", "/v1/pairs/t/cloud/list?path="+ok, nil); err != nil && !errors.Is(err, api.ErrNotFound) {
+			t.Errorf("path=%s: %v, want accepted", ok, err)
+		}
 	}
 }

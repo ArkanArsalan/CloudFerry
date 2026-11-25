@@ -56,6 +56,49 @@ export interface CheckInfo {
 }
 
 /**
+ * CloudEntry is one file or folder of a CloudListing.
+ */
+export interface CloudEntry {
+    "name": string;
+    "is_dir": boolean;
+
+    /**
+     * bytes; -1 if the cloud does not say
+     */
+    "size": number;
+    "mod_time": string;
+
+    /**
+     * Sync: "cloud_folder" for the pair's iCloud folder itself (listing its
+     * parent); "on" or "off" for a folder directly inside the cloud folder;
+     * "" everywhere else.
+     */
+    "sync": string;
+}
+
+/**
+ * CloudListing is the answer of GET /v1/pairs/{name}/cloud/list: one level of
+ * the pair's whole iCloud Drive (read-only, FR-38).
+ */
+export interface CloudListing {
+    /**
+     * as asked, relative to the root of the drive ("" = root)
+     */
+    "path": string;
+
+    /**
+     * the pair's iCloud folder (remote_path)
+     */
+    "cloud_folder": string;
+
+    /**
+     * InsideCloudFolder: Path is the cloud folder or below it.
+     */
+    "inside_cloud_folder": boolean;
+    "entries": CloudEntry[] | null;
+}
+
+/**
  * Config is the effective configuration (GET /v1/config). It holds no secrets.
  */
 export interface Config {
