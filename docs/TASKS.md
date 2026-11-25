@@ -161,6 +161,7 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.19 | **Status honesty (critique `.impeccable/critique/2026-11-22T16-11-18Z__app-frontend-src-status-tsx.md`, P1 + P2-D):** folder chips must follow the banner state (offline, retrying, signed out, error, unlinked never show green "Synced"); `aria-live` only on the banner title, not on time/progress | 27, 31 | done |
 | T-1.0.20 | **Frontend backlog from the Status critique and the frontend audit (all remaining P2/P3):** needs-you screen without duplicate actions and clearer guard buttons; chips only for exceptions, no blue row tint; Waiting icon; switch and input contrast; active tab/filter contrast; placeholder color; 28 px dismiss targets; conflict button labels; text wrapping; reduced-motion scroll; toast cap keeps errors; "Open folder" wording; sign-in age warning. Old folder screens (Folders.tsx, HomeFolders.tsx) are NOT in scope (Arkan to decide) | 27, 31 | done |
 | T-1.0.21 | **Harden (audit `.impeccable/audit/2026-11-22T16-31-02Z__app-frontend.md`, P1 + P2):** dark-mode danger-fill text contrast, error toasts stay until dismissed, keyboard-focusable scroll boxes | 27, 31 | done |
+| T-1.0.22 | **Visual redesign "The Ferry Timetable" (Arkan 2026-11-25: UI too generic):** new world for the whole app per `.impeccable/surfaces/app-frontend-src-app-tsx.md`: harbour-navy rail, bundled Overpass + Overpass Mono, route-board status banner with the ferry marker, timetable folder list. Layout, controls, copy and behaviour unchanged; status colours stay meaning-only | 27, 31 | done |
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
@@ -169,6 +170,8 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 Other clouds (FR-33), embedded librclone (FR-34), macOS (FR-35) and Windows (FR-36) stay as seams only. If Arkan wants one later, it becomes one milestone of at most 3 big tasks, using the same plan as v1.0.
 
 ## Carry-over notes
+
+- (T-1.0.22) Finish review ceiling notes, not material: the Folders and Recent activity cards below the route board still read as standard cards; Activity could be set as a manifest (timetable time column). Old screens Folders.tsx/HomeFolders.tsx/Legacy.tsx keep `.pill`/`.error`/`button.link` styles. docs/screenshots/ show the old look.
 
 Old notes (v0.1–v0.6) are in `docs/reports/carry-over-archive.md`. Still open, to fold into a v1.0 task:
 

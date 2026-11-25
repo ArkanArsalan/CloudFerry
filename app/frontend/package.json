@@ -10,6 +10,8 @@
     "test": "node --test src/chip.test.ts src/toast.test.ts src/guardGroups.test.ts"
   },
   "dependencies": {
+    "@fontsource-variable/overpass": "^5.3.0",
+    "@fontsource-variable/overpass-mono": "^5.3.0",
     "@wailsio/runtime": "3.1.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"

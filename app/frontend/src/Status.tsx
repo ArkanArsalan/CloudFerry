@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { api, Pair, ROOT_KEY, Tab } from "./api";
 import { Bar, Dialog, Empty, Notice, Skeleton, Spinner, Toggle } from "./ui";
 import { Icon, folderIcon } from "./icons";
@@ -41,6 +42,18 @@ function useSpeed(bytes: number | undefined): string | null {
   return speed && speed > 0 ? `${formatBytes(speed)}/s` : null;
 }
 
+/** Where the ferry sits on the route and how the line looks, from the banner kind. */
+export function routeFor(kind: BannerKind, pct: number | null): { cls: string; x: number } {
+  switch (kind) {
+    case "ok": return { cls: "done", x: 1 };
+    case "syncing": case "setup": return pct === null ? { cls: "work bob", x: 0.5 } : { cls: "work", x: pct / 100 };
+    case "pending": case "checked": case "retrying": return { cls: "wait", x: 0 };
+    case "offline": return { cls: "idle", x: 0 };
+    case "paused": return { cls: "idle", x: 0.5 };
+    default: return { cls: "bad", x: 0.4 };
+  }
+}
+
 function BannerView(props: {
   b: BannerData; store: Store; pairs: Pair[]; onReview: () => void; onSignIn: () => void; onJump: () => void; onStartAll: () => void; checkedCount: number; guardShowing: boolean;
 }) {
@@ -51,15 +64,26 @@ function BannerView(props: {
   const allPaused = pairs.length > 0 && pairs.every((p) => p.paused);
   const syncing = b.kind === "syncing";
   const working = syncing || b.kind === "setup";
+  const route = routeFor(b.kind, pct);
+  const routeProps = working
+    ? { role: "progressbar", "aria-label": b.linking ? "Setup progress" : "Sync progress", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct ?? undefined }
+    : { "aria-hidden": true as const };
   return (
     <section className={`banner ${b.tone}`}>
-      <span className={`banner-icon ${working ? "spin" : ""}`}><Icon name={BANNER_ICON[b.kind]} size={26} /></span>
+      <div className={`route ${route.cls}`} style={{ "--x": route.x } as CSSProperties} {...routeProps}>
+        <span className="term">This computer</span>
+        <span className="lane"><span className="ferry-mark"><Icon name="ferry" size={18} /></span></span>
+        <span className="term end">iCloud Drive</span>
+      </div>
+      <div className="banner-body">
       <div className="banner-text">
-        <h1 aria-live="polite">{b.title}</h1>
+        <div className={`banner-title ${working ? "spin" : ""}`}>
+          <Icon name={BANNER_ICON[b.kind]} size={22} />
+          <h1 aria-live="polite">{b.title}</h1>
+        </div>
         {b.detail && <p className="muted">{b.detail}</p>}
-        {syncing && (
+        {working && (
           <div className="banner-progress">
-            <Bar value={pct} label={b.linking ? "Setup progress" : "Sync progress"} />
             <p className="muted">
               {prog ? progressText(prog) : "Starting…"}
               {speed ? ` · ${speed}` : ""}
@@ -79,6 +103,7 @@ function BannerView(props: {
           ? <button disabled={store.busy} onClick={() => store.act(() => api.resumeAll())}><Icon name="play" size={16} /> Resume</button>
           : <button disabled={store.busy || b.kind === "signin"} onClick={() => store.act(() => api.pauseAll())}><Icon name="pause" size={16} /> Pause</button>}
       </div>}
+      </div>
     </section>
   );
 }
@@ -168,6 +193,8 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
         <Empty icon="folder" title="No folders to show">There are no visible folders in your home folder yet. New ones appear here, switched off.</Empty>
       )}
       {list && rows.length > 0 && (
+        <>
+        <div className="frows-head" aria-hidden="true"><span>Folder</span><span className="h-size">Size</span><span className="h-sync">Sync</span></div>
         <ul className="frows">
           {rows.map(({ key, name, sub, size, f }) => {
             const staged = inBetween(f.state);
@@ -177,15 +204,17 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
             return (
               <li key={key} className={`frow ${f.state !== "off" ? "on" : ""}`}>
                 <div className="frow-main">
-                  <span className="frow-icon"><Icon name={folderIcon(key)} size={22} /></span>
+                  <span className="frow-icon"><Icon name={folderIcon(key)} size={20} /></span>
                   <div className="frow-text">
                     <strong>{name}</strong>
                     {sub && <span className="muted">{sub}</span>}
                   </div>
                   <span className="frow-ctl">
                     <span className={`size ${size === "counting…" ? "counting" : ""}`}>{size}</span>
-                    {chip && <span className={`chip ${chip.tone}`}>{chip.icon && <Icon name={chip.icon} size={12} />}{chip.label}</span>}
-                    {!chip && <span className="sr-only">Synced</span>}
+                    <span className="frow-slot">
+                      {chip && <span className={`chip ${chip.tone}`}>{chip.icon && <Icon name={chip.icon} size={12} />}{chip.label}</span>}
+                      {!chip && <span className="sr-only">Synced</span>}
+                    </span>
                     <Toggle checked={f.state !== "off"} disabled={!!working || staged || (f.state === "off" && !!(f as any).reason)}
                       label={`Sync ${name}`} onChange={(v) => (v ? switchOn(key, !!(f as any).quick_offered) : setOffFor(key))} />
                   </span>
@@ -209,6 +238,7 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
             );
           })}
         </ul>
+        </>
       )}
 
       {quickFor && <QuickDialog name={label(quickFor)} busy={store.busy} onPick={(m) => startCheck(quickFor, m)} onClose={() => setQuickFor(null)} />}

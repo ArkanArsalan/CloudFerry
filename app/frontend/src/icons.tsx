@@ -37,6 +37,7 @@ const P: Record<string, ReactNode> = {
   code: <><path d="M8.5 8L4.5 12l4 4" /><path d="M15.5 8l4 4-4 4" /></>,
   doc: <><path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z" /><path d="M8.5 12h7M8.5 15.5h7" /></>,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><path d="M12 7.5v.01" /></>,
+  ferry: <><path d="M3.5 13.5h17l-2.5 4.5H6z" /><path d="M7 13.5V9.5h9v4" /><path d="M10 9.5V6.5h4v3" /><path d="M3 21c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0" /></>,
   x: <><path d="M6 6l12 12" /><path d="M18 6L6 18" /></>,
 };
 

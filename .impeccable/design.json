@@ -1,124 +1,762 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-22T00:00:00Z",
+  "generatedAt": "2026-11-25T12:00:00Z",
   "title": "Design System: CloudFerry",
   "extensions": {
     "colorMeta": {
-      "accent": { "role": "primary", "displayName": "Ferry Blue", "canonical": "#1c71d8", "tonalRamp": ["#0b2a52","#0f3f7d","#14559f","#1c71d8","#4a90e6","#78aeed","#a9cbf4","#dcebfb"] },
-      "synced-green": { "role": "secondary", "displayName": "Synced Green", "canonical": "#17713f", "tonalRamp": ["#0a301b","#0f4a2a","#17713f","#238a52","#3fae72","#6fdc9b","#a6ebc3","#dcf7e8"] },
-      "syncing-blue": { "role": "secondary", "displayName": "Syncing Blue", "canonical": "#1a5fb4", "tonalRamp": ["#0b2a52","#12417f","#1a5fb4","#3a7bc9","#5f97d8","#8dbdf5","#bcd8f8","#e3effc"] },
-      "waiting-amber": { "role": "secondary", "displayName": "Waiting Amber", "canonical": "#8a5300", "tonalRamp": ["#3a2300","#5e3900","#8a5300","#b06f0b","#d18f26","#f2c35f","#f8dd9c","#fcf0d0"] },
-      "needs-you-red": { "role": "secondary", "displayName": "Needs-You Red", "canonical": "#c01c28", "tonalRamp": ["#4d0a10","#7d1019","#c01c28","#d94450","#e8706f","#ff8f80","#ffbbb0","#ffe3de"] },
-      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#241f31", "tonalRamp": ["#241f31","#3d3a46","#5e5c64","#85848b","#aeadb2","#cfcfd3","#e6e6e9","#f4f4f6"] }
+      "harbour-navy": {
+        "role": "primary",
+        "displayName": "Harbour Navy",
+        "canonical": "#13324a",
+        "tonalRamp": [
+          "#030c16",
+          "#162735",
+          "#2e4558",
+          "#48657d",
+          "#6886a0",
+          "#8fa9bf",
+          "#b7ccdf",
+          "#e0f1ff"
+        ]
+      },
+      "ferry-yellow": {
+        "role": "secondary",
+        "displayName": "Ferry Yellow",
+        "canonical": "#f2c230",
+        "tonalRamp": [
+          "#170700",
+          "#382000",
+          "#5c3b00",
+          "#825900",
+          "#a57b00",
+          "#c4a13e",
+          "#e3c67d",
+          "#ffedb6"
+        ]
+      },
+      "on-navy": {
+        "role": "neutral",
+        "displayName": "On Navy",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "channel-blue-text": {
+        "role": "primary",
+        "displayName": "Channel Blue Text",
+        "canonical": "#1b5d8c",
+        "tonalRamp": [
+          "#000c1d",
+          "#032741",
+          "#174568",
+          "#2d6692",
+          "#4f88b6",
+          "#7babd2",
+          "#a8ceef",
+          "#d5f3ff"
+        ]
+      },
+      "harbour-mist": {
+        "role": "neutral",
+        "displayName": "Harbour Mist",
+        "canonical": "#eef2f5",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#232527",
+          "#404244",
+          "#5e6264",
+          "#7f8385",
+          "#a2a5a8",
+          "#c7c9cb",
+          "#edeff0"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#13202c",
+        "tonalRamp": [
+          "#070c11",
+          "#1e262e",
+          "#38434e",
+          "#556370",
+          "#768492",
+          "#9aa7b3",
+          "#c0cbd5",
+          "#e7f0f7"
+        ]
+      },
+      "slate-muted": {
+        "role": "neutral",
+        "displayName": "Slate Muted",
+        "canonical": "#55636f",
+        "tonalRamp": [
+          "#070c10",
+          "#1f262c",
+          "#39434c",
+          "#56636e",
+          "#778490",
+          "#9ba7b1",
+          "#c1cbd3",
+          "#e8f0f6"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#d5dde3",
+        "tonalRamp": [
+          "#090b0d",
+          "#222628",
+          "#3e4346",
+          "#5c6267",
+          "#7d8388",
+          "#a0a6aa",
+          "#c5cacd",
+          "#ebeff2"
+        ]
+      },
+      "soft-fill": {
+        "role": "neutral",
+        "displayName": "Soft Fill",
+        "canonical": "#e4eaef",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232528",
+          "#3f4246",
+          "#5d6266",
+          "#7e8387",
+          "#a1a6a9",
+          "#c6cacd",
+          "#eceff1"
+        ]
+      },
+      "button-hover": {
+        "role": "neutral",
+        "displayName": "Button Hover",
+        "canonical": "#e8eef2",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232527",
+          "#3f4345",
+          "#5d6265",
+          "#7e8386",
+          "#a1a6a9",
+          "#c6cacc",
+          "#eceff1"
+        ]
+      },
+      "bollard-grey": {
+        "role": "neutral",
+        "displayName": "Bollard Grey",
+        "canonical": "#7d8b96",
+        "tonalRamp": [
+          "#070c0f",
+          "#1f262c",
+          "#3a434b",
+          "#57636d",
+          "#77848e",
+          "#9ca7b0",
+          "#c1cbd2",
+          "#e8f0f5"
+        ]
+      },
+      "synced-green": {
+        "role": "tertiary",
+        "displayName": "Synced Green",
+        "canonical": "#17713f",
+        "tonalRamp": [
+          "#001102",
+          "#002e14",
+          "#0f4f2b",
+          "#257244",
+          "#4a9564",
+          "#79b58b",
+          "#a6d7b4",
+          "#d4fade"
+        ]
+      },
+      "underway-blue": {
+        "role": "tertiary",
+        "displayName": "Underway Blue",
+        "canonical": "#1a5fb4",
+        "tonalRamp": [
+          "#000828",
+          "#002351",
+          "#0e407e",
+          "#2360ae",
+          "#4683d4",
+          "#74a7ed",
+          "#a2ccff",
+          "#d0f1ff"
+        ]
+      },
+      "waiting-amber": {
+        "role": "tertiary",
+        "displayName": "Waiting Amber",
+        "canonical": "#8a5300",
+        "tonalRamp": [
+          "#190600",
+          "#3a1d00",
+          "#5f3700",
+          "#875413",
+          "#ab763a",
+          "#c99b6b",
+          "#e8c19b",
+          "#ffe9cb"
+        ]
+      },
+      "needs-you-red": {
+        "role": "tertiary",
+        "displayName": "Needs-You Red",
+        "canonical": "#c01c28",
+        "tonalRamp": [
+          "#260000",
+          "#510002",
+          "#7f0312",
+          "#b11e27",
+          "#d94948",
+          "#f57b74",
+          "#ffa9a2",
+          "#ffd7d0"
+        ]
+      },
+      "on-bad": {
+        "role": "neutral",
+        "displayName": "On Bad",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "night-ground": {
+        "role": "neutral",
+        "displayName": "Night Ground",
+        "canonical": "#0e1a24",
+        "tonalRamp": [
+          "#070c10",
+          "#1f262d",
+          "#39434c",
+          "#56636e",
+          "#778490",
+          "#9ba7b1",
+          "#c1cbd3",
+          "#e8f0f6"
+        ]
+      },
+      "night-card": {
+        "role": "neutral",
+        "displayName": "Night Card",
+        "canonical": "#15242f",
+        "tonalRamp": [
+          "#060c10",
+          "#1d262d",
+          "#38444d",
+          "#54646f",
+          "#748591",
+          "#99a7b2",
+          "#bfcbd4",
+          "#e7f0f7"
+        ]
+      },
+      "night-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "#e9eff3",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232527",
+          "#3f4345",
+          "#5d6265",
+          "#7e8386",
+          "#a1a6a9",
+          "#c6cacc",
+          "#eceff1"
+        ]
+      },
+      "night-muted": {
+        "role": "neutral",
+        "displayName": "Night Muted",
+        "canonical": "#9fb0bd",
+        "tonalRamp": [
+          "#070c10",
+          "#1e262c",
+          "#38444c",
+          "#55636e",
+          "#768590",
+          "#9aa7b1",
+          "#c0cbd3",
+          "#e7f0f6"
+        ]
+      },
+      "night-hairline": {
+        "role": "neutral",
+        "displayName": "Night Hairline",
+        "canonical": "#2a3b48",
+        "tonalRamp": [
+          "#060c11",
+          "#1d262e",
+          "#37444e",
+          "#536471",
+          "#738593",
+          "#98a7b3",
+          "#becbd5",
+          "#e6f0f8"
+        ]
+      },
+      "night-soft": {
+        "role": "neutral",
+        "displayName": "Night Soft",
+        "canonical": "#1c2e3a",
+        "tonalRamp": [
+          "#060c11",
+          "#1c272e",
+          "#36444e",
+          "#526471",
+          "#728593",
+          "#97a8b3",
+          "#becbd5",
+          "#e6f0f8"
+        ]
+      },
+      "night-button-hover": {
+        "role": "neutral",
+        "displayName": "Night Button Hover",
+        "canonical": "#243846",
+        "tonalRamp": [
+          "#050c11",
+          "#1b272f",
+          "#35444f",
+          "#506472",
+          "#718594",
+          "#96a8b5",
+          "#bdcbd6",
+          "#e5f0f9"
+        ]
+      },
+      "night-accent": {
+        "role": "primary",
+        "displayName": "Night Accent",
+        "canonical": "#6fa6cf",
+        "tonalRamp": [
+          "#000d1a",
+          "#09283c",
+          "#1f4661",
+          "#356689",
+          "#5788ad",
+          "#81abca",
+          "#accee8",
+          "#d8f3ff"
+        ]
+      },
+      "night-on-accent": {
+        "role": "neutral",
+        "displayName": "Night On Accent",
+        "canonical": "#0b1620",
+        "tonalRamp": [
+          "#070c10",
+          "#1f262d",
+          "#3a434c",
+          "#57636e",
+          "#778490",
+          "#9ba7b1",
+          "#c1cad3",
+          "#e8eff6"
+        ]
+      },
+      "night-accent-text": {
+        "role": "neutral",
+        "displayName": "Night Accent Text",
+        "canonical": "#9cc6e6",
+        "tonalRamp": [
+          "#020c16",
+          "#122736",
+          "#29455a",
+          "#426680",
+          "#6387a3",
+          "#8aaac2",
+          "#b3cde1",
+          "#def2ff"
+        ]
+      },
+      "night-line-strong": {
+        "role": "neutral",
+        "displayName": "Night Line Strong",
+        "canonical": "#6c7f8d",
+        "tonalRamp": [
+          "#060c11",
+          "#1d262e",
+          "#37444e",
+          "#536470",
+          "#738592",
+          "#98a7b3",
+          "#becbd5",
+          "#e6f0f7"
+        ]
+      },
+      "night-rail": {
+        "role": "neutral",
+        "displayName": "Night Rail",
+        "canonical": "#0a1620",
+        "tonalRamp": [
+          "#070c10",
+          "#1e262d",
+          "#39434c",
+          "#56636f",
+          "#768490",
+          "#9ba7b1",
+          "#c1cbd3",
+          "#e8f0f6"
+        ]
+      },
+      "night-green": {
+        "role": "tertiary",
+        "displayName": "Night Green",
+        "canonical": "#6fdc9b",
+        "tonalRamp": [
+          "#001201",
+          "#003011",
+          "#005228",
+          "#007540",
+          "#319860",
+          "#6ab988",
+          "#9cdab2",
+          "#cdfcdc"
+        ]
+      },
+      "night-blue": {
+        "role": "tertiary",
+        "displayName": "Night Blue",
+        "canonical": "#8dbdf5",
+        "tonalRamp": [
+          "#000b1d",
+          "#0d2641",
+          "#234468",
+          "#3b6392",
+          "#5b85b6",
+          "#84a8d2",
+          "#aeccef",
+          "#daf1ff"
+        ]
+      },
+      "night-amber": {
+        "role": "tertiary",
+        "displayName": "Night Amber",
+        "canonical": "#f0a04b",
+        "tonalRamp": [
+          "#1c0300",
+          "#401800",
+          "#673200",
+          "#914e00",
+          "#b6701b",
+          "#d3975a",
+          "#f0be8e",
+          "#ffe6c2"
+        ]
+      },
+      "night-red": {
+        "role": "tertiary",
+        "displayName": "Night Red",
+        "canonical": "#ff8f80",
+        "tonalRamp": [
+          "#200000",
+          "#460e0a",
+          "#70261f",
+          "#9d3f35",
+          "#c36155",
+          "#e08b7f",
+          "#fcb4aa",
+          "#ffdfd6"
+        ]
+      },
+      "night-on-bad": {
+        "role": "neutral",
+        "displayName": "Night On Bad",
+        "canonical": "#2d0a0a",
+        "tonalRamp": [
+          "#150706",
+          "#351e1d",
+          "#583936",
+          "#7d5553",
+          "#a07673",
+          "#c09b98",
+          "#e0c1be",
+          "#ffe8e6"
+        ]
+      }
     },
     "typographyMeta": {
-      "display": { "displayName": "Display", "purpose": "Welcome headline only." },
-      "headline": { "displayName": "Headline", "purpose": "Page and setup-card titles." },
-      "title": { "displayName": "Title", "purpose": "Card headings." },
-      "body": { "displayName": "Body", "purpose": "Running text." },
-      "label": { "displayName": "Label", "purpose": "Chips, tabs, buttons, form labels." }
+      "display": {
+        "displayName": "Display",
+        "purpose": "Onboarding welcome headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Route board status line, page and step titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text; muted paragraphs cap at 70ch."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "Secondary lines, muted notes, file lists."
+      },
+      "label": {
+        "displayName": "Signage Label",
+        "purpose": "Uppercase route terminals and timetable column heads only."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "Every size, count, time and code, tabular and right-aligned."
+      }
     },
     "shadows": [
-      { "name": "dialog", "value": "0 10px 40px rgba(0,0,0,.3)", "purpose": "Modal dialogs." },
-      { "name": "toast", "value": "0 6px 20px rgb(0 0 0 / .22)", "purpose": "Transient notifications." },
-      { "name": "switch-thumb", "value": "0 1px 2px rgba(0,0,0,.35)", "purpose": "Toggle knob." }
+      {
+        "name": "dialog-lift",
+        "value": "0 10px 40px rgba(0,0,0,.3)",
+        "purpose": "Modal dialogs, over a 50% black backdrop."
+      },
+      {
+        "name": "toast-lift",
+        "value": "0 6px 20px rgb(0 0 0 / .22)",
+        "purpose": "Toasts floating at the bottom of the window."
+      },
+      {
+        "name": "switch-knob",
+        "value": "0 1px 2px rgba(0,0,0,.35)",
+        "purpose": "Toggle thumb only."
+      }
     ],
     "motion": [
-      { "name": "state-transition", "value": ".15s", "purpose": "Button, row and tab color changes." },
-      { "name": "rise", "value": ".2s ease-out", "purpose": "Dialogs and setup cards entering." },
-      { "name": "spin", "value": "2.2s linear infinite", "purpose": "Syncing icon; disabled under reduced motion." }
+      {
+        "name": "state-fade",
+        "value": ".15s",
+        "purpose": "Button background, border and colour changes."
+      },
+      {
+        "name": "tone-shift",
+        "value": ".3s",
+        "purpose": "Banner background and border when the status tone changes."
+      },
+      {
+        "name": "ferry-glide",
+        "value": "left .6s cubic-bezier(.16,1,.3,1)",
+        "purpose": "Ferry marker moving along the route at sync progress."
+      },
+      {
+        "name": "ferry-bob",
+        "value": "1.8s ease-in-out infinite, 3px",
+        "purpose": "Ferry waiting mid-route while working without a percentage."
+      },
+      {
+        "name": "rise",
+        "value": ".2s-.25s ease-out, 6px",
+        "purpose": "Dialogs and onboarding cards entering."
+      },
+      {
+        "name": "disclosure",
+        "value": "transform .2s",
+        "purpose": "Chevron rotating 90 degrees when a disclosure opens."
+      },
+      {
+        "name": "bar-fill",
+        "value": "width .4s cubic-bezier(.16,1,.3,1)",
+        "purpose": "Progress bar fill growing with progress."
+      },
+      {
+        "name": "bar-slide",
+        "value": "slide 1.3s ease-in-out infinite, 35% segment",
+        "purpose": "Indeterminate progress bar; static full width at 60% opacity under reduced motion."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "Bob and glide removed; all other durations collapse to .001s."
+      }
     ],
     "breakpoints": [
-      { "name": "narrow", "value": "560px" }
+      {
+        "name": "narrow",
+        "value": "560px"
+      },
+      {
+        "name": "minimum",
+        "value": "480px"
+      },
+      {
+        "name": "content",
+        "value": "720px"
+      }
     ]
   },
   "components": [
     {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default action plate: card fill, bollard-grey border.",
+      "html": "<button class=\"ds-btn\">Sync now</button>",
+      "css": ".ds-btn { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 4px; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; border: 1px solid var(--line-strong, #7d8b96); background: var(--btn, #ffffff); color: var(--text, #13202c); } .ds-btn:hover { background: var(--btn-hover, #e8eef2); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #13324a); outline-offset: 2px; }"
+    },
+    {
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Main action on a card or dialog.",
-      "html": "<button class=\"ds-btn-primary\">Start syncing</button>",
-      "css": ".ds-btn-primary{font:inherit;font-size:14px;font-weight:600;min-height:36px;padding:6px 14px;border-radius:8px;border:1px solid #1c71d8;background:#1c71d8;color:#fff;cursor:pointer;transition:background-color .15s,filter .15s}.ds-btn-primary:hover{filter:brightness(1.08)}.ds-btn-primary:focus-visible{outline:2px solid #1c71d8;outline-offset:2px}"
+      "description": "The one forward action on a screen, in harbour navy.",
+      "html": "<button class=\"ds-btn-primary\">Start sync</button>",
+      "css": ".ds-btn-primary { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 4px; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; border: 1px solid var(--accent, #13324a); background: var(--accent, #13324a); color: var(--on-accent, #ffffff); } .ds-btn-primary:hover { filter: brightness(1.08); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent, #13324a); outline-offset: 2px; }"
     },
     {
-      "name": "Default Button",
+      "name": "Danger Button",
       "kind": "button",
-      "refersTo": "button-default",
-      "description": "Secondary actions.",
-      "html": "<button class=\"ds-btn\">Pause</button>",
-      "css": ".ds-btn{font:inherit;font-size:14px;min-height:36px;padding:6px 14px;border-radius:8px;border:1px solid #dcdce0;background:#f4f4f6;color:#241f31;cursor:pointer;transition:background-color .15s}.ds-btn:hover{background:#e9e9ed}.ds-btn:focus-visible{outline:2px solid #1c71d8;outline-offset:2px}"
+      "refersTo": "button-danger",
+      "description": "Destructive or guard actions: red outline, red tint on hover.",
+      "html": "<button class=\"ds-btn-danger\">Empty trash</button>",
+      "css": ".ds-btn-danger { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 4px; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; border: 1px solid var(--bad, #c01c28); background: transparent; color: var(--bad, #c01c28); } .ds-btn-danger:hover { background: color-mix(in srgb, var(--bad, #c01c28) 12%, transparent); } .ds-btn-danger:focus-visible { outline: 2px solid var(--accent, #13324a); outline-offset: 2px; }"
     },
     {
-      "name": "Status Chip",
+      "name": "Status Chips",
       "kind": "chip",
-      "refersTo": "chip-synced",
-      "description": "Per-folder state, always with a word.",
-      "html": "<span class=\"ds-chip\">Synced</span>",
-      "css": ".ds-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;color:#17713f;background:color-mix(in srgb,#17713f 14%,transparent)}"
+      "refersTo": "chip",
+      "description": "Signage plates shown only by exception; tone always paired with icon or word.",
+      "html": "<span class=\"ds-chip ds-ok\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12l5 5 9-10\"/></svg>Linked</span> <span class=\"ds-chip ds-warn\">Offline</span> <span class=\"ds-chip ds-bad\">Held</span> <span class=\"ds-chip ds-off\">Off</span>",
+      "css": ".ds-chip { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; --c: var(--muted, #55636f); color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); } .ds-ok { --c: var(--ok, #17713f); } .ds-warn { --c: var(--warn, #8a5300); } .ds-bad { --c: var(--bad, #c01c28); } .ds-off { background: var(--soft, #e4eaef); border-color: var(--line, #d5dde3); }"
     },
     {
-      "name": "Card",
-      "kind": "card",
-      "refersTo": "card",
-      "description": "Flat container with a hairline border.",
-      "html": "<div class=\"ds-card\"><strong>Documents</strong><p>Everything inside stays in step.</p></div>",
-      "css": ".ds-card{background:#fff;border:1px solid #dcdce0;border-radius:14px;padding:14px 16px;color:#241f31;font:15px/1.45 system-ui,sans-serif}.ds-card p{margin:4px 0 0;color:#5e5c64;font-size:13px}"
-    },
-    {
-      "name": "Text Input",
+      "name": "Text Field",
       "kind": "input",
       "refersTo": "input",
-      "description": "Labeled field.",
-      "html": "<input class=\"ds-input\" placeholder=\"Fedora Link\">",
-      "css": ".ds-input{font:inherit;width:100%;min-height:38px;padding:9px 12px;border-radius:8px;border:1px solid #dcdce0;background:#fafafb;color:#241f31}.ds-input:focus-visible{outline:2px solid #1c71d8;outline-offset:2px}"
+      "description": "Mist-filled field with a bollard-grey border and the accent focus ring.",
+      "html": "<input class=\"ds-input\" placeholder=\"Apple ID\" />",
+      "css": ".ds-input { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; font-size: 15px; padding: 9px 12px; border-radius: 4px; border: 1px solid var(--line-strong, #7d8b96); background: var(--bg, #eef2f5); color: var(--text, #13202c); min-height: 38px; width: 100%; caret-color: var(--accent, #13324a); } .ds-input:focus-visible { outline: 2px solid var(--accent, #13324a); outline-offset: 2px; }"
     },
     {
-      "name": "Folder Switch",
-      "kind": "custom",
-      "description": "On/off toggle for a folder.",
-      "html": "<span class=\"ds-switch\"><input type=\"checkbox\" checked aria-label=\"Documents\"><span class=\"ds-track\"></span></span>",
-      "css": ".ds-switch{position:relative;display:inline-block;width:42px;height:24px}.ds-switch input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}.ds-track{position:absolute;inset:0;background:#85858f;border-radius:999px;transition:background-color .2s;pointer-events:none}.ds-track::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35);transition:transform .2s}.ds-switch input:checked+.ds-track{background:#1c71d8}.ds-switch input:checked+.ds-track::after{transform:translateX(18px)}"
+      "name": "App Bar",
+      "kind": "nav",
+      "refersTo": "app-bar",
+      "description": "Navy rail with the yellow ferry wordmark and tabs; the active tab has a yellow underline.",
+      "html": "<header class=\"ds-bar\"><span class=\"ds-word\"><svg class=\"ds-icon\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 13.5h17l-2.5 4.5H6z\"/><path d=\"M7 13.5V9.5h9v4\"/><path d=\"M10 9.5V6.5h4v3\"/><path d=\"M3 21c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0\"/></svg> CloudFerry</span><nav class=\"ds-tabs\"><button class=\"ds-tab ds-on\">Status</button><button class=\"ds-tab\">Activity</button><button class=\"ds-tab\">Conflicts<span class=\"ds-badge\">2</span></button><button class=\"ds-tab\">Trash</button></nav></header>",
+      "css": ".ds-bar { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; background: #13324a; color: #fff; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 8px 16px 0; flex-wrap: wrap; } .ds-word { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; padding-bottom: 8px; } .ds-word .ds-icon { color: #f2c230; } .ds-tabs { display: flex; gap: 2px; } .ds-tab { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; border: 0; background: transparent; color: rgba(255,255,255,.78); padding: 8px 12px 9px; font-weight: 600; font-size: 14px; cursor: pointer; } .ds-tab:hover { background: rgba(255,255,255,.08); color: #fff; } .ds-tab.ds-on { color: #fff; box-shadow: inset 0 -3px 0 #f2c230; } .ds-badge { background: #fff; color: #13324a; border-radius: 4px; font-size: 11px; font-weight: 700; padding: 0 6px; min-width: 18px; text-align: center; margin-left: 6px; } .ds-tab:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }"
     },
     {
-      "name": "Status Banner",
+      "name": "Route Board",
       "kind": "custom",
-      "description": "Top-of-screen state: tinted card with tone circle icon.",
-      "html": "<div class=\"ds-banner\"><span class=\"ds-bicon\">✓</span><div><b>All synced</b><div class=\"ds-sub\">Last checked a minute ago</div></div></div>",
-      "css": ".ds-banner{display:flex;gap:14px;align-items:center;padding:16px;border-radius:14px;border:1px solid color-mix(in srgb,#17713f 45%,#dcdce0);background:color-mix(in srgb,#17713f 9%,#fff);font:15px system-ui,sans-serif;color:#241f31}.ds-bicon{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,#17713f 20%,transparent);color:#17713f;font-size:20px}.ds-sub{font-size:13px;color:#5e5c64}"
+      "refersTo": "card",
+      "description": "Signature status banner: two terminals, the route line and the ferry, all in the status tone.",
+      "html": "<section class=\"ds-banner\"><div class=\"ds-route\"><span class=\"ds-term\">This computer</span><span class=\"ds-lane\"><span class=\"ds-ferry\"><svg class=\"ds-icon\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 13.5h17l-2.5 4.5H6z\"/><path d=\"M7 13.5V9.5h9v4\"/><path d=\"M10 9.5V6.5h4v3\"/><path d=\"M3 21c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0\"/></svg></span></span><span class=\"ds-term ds-end\">iCloud Drive</span></div><h1 class=\"ds-head\">Everything is up to date.</h1><p class=\"ds-muted\">Last sync 2 minutes ago.</p></section>",
+      "css": ".ds-banner { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; --tone: var(--ok, #17713f); display: grid; gap: 12px; padding: 16px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--line, #d5dde3)); background: color-mix(in srgb, var(--tone) 6%, var(--card, #fff)); color: var(--text, #13202c); } .ds-route { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; } .ds-term { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #55636f); white-space: nowrap; } .ds-term::before { content: ''; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--tone); background: var(--card, #fff); } .ds-end { flex-direction: row-reverse; } .ds-lane { position: relative; height: 30px; min-width: 40px; } .ds-lane::before { content: ''; position: absolute; left: 0; right: 0; top: 13px; height: 4px; border-radius: 2px; background: var(--tone); } .ds-ferry { position: absolute; top: 0; right: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--card, #fff); border: 2px solid var(--tone); color: var(--tone); } .ds-head { font-size: 20px; font-weight: 700; line-height: 1.25; margin: 0; } .ds-muted { margin: 0; font-size: 13px; color: var(--muted, #55636f); }"
+    },
+    {
+      "name": "Progress Bar",
+      "kind": "custom",
+      "refersTo": "card",
+      "description": "Thin underway gauge for folder checks, first links and setup; the banner uses the route instead.",
+      "html": "<div class=\"ds-bar\" role=\"progressbar\" aria-valuenow=\"40\"><span style=\"width:40%\"></span></div><div class=\"ds-bar ds-indeterminate\" role=\"progressbar\" style=\"margin-top:12px\"><span></span></div>",
+      "css": ".ds-bar { height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--info, #1a5fb4) 18%, var(--line, #d5dde3)); overflow: hidden; width: 100%; } .ds-bar > span { display: block; height: 100%; background: var(--info, #1a5fb4); border-radius: 2px; transition: width .4s cubic-bezier(.16,1,.3,1); } .ds-indeterminate > span { width: 35%; animation: ds-slide 1.3s ease-in-out infinite; } @keyframes ds-slide { from { margin-left: -35%; } to { margin-left: 100%; } } @media (prefers-reduced-motion: reduce) { .ds-indeterminate > span { width: 100%; margin: 0; opacity: .6; animation: none; } }"
+    },
+    {
+      "name": "Folder Timetable Row",
+      "kind": "custom",
+      "refersTo": "card",
+      "description": "Even 52 px row: folder name, mono right-aligned size in ink, exception chip slot, switch; below 560 px a grid with the chip under the name.",
+      "html": "<div class=\"ds-frow\"><strong class=\"ds-fname\">Documents</strong><span class=\"ds-size\">4.2 GB</span><span class=\"ds-switch\"><span></span></span></div>",
+      "css": ".ds-frow { font-family: \"Overpass Variable\", \"Overpass\", system-ui, sans-serif; display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line, #d5dde3); color: var(--text, #13202c); } .ds-fname { flex: 1; font-size: 15px; font-weight: 600; } .ds-size { font-family: \"Overpass Mono Variable\", \"Overpass Mono\", ui-monospace, monospace; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; width: 88px; text-align: right; white-space: nowrap; color: var(--text, #13202c); } .ds-switch { position: relative; width: 42px; height: 24px; border-radius: 999px; background: var(--accent, #13324a); } .ds-switch span { position: absolute; top: 3px; left: 21px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.35); }"
     }
   ],
   "narrative": {
-    "northStar": "The Quiet Ferry",
-    "overview": "CloudFerry looks like it belongs on a GNOME desktop: calm, flat, rounded, and unhurried. The interface is a status window for a background service, so its job is to disappear while all is well and speak clearly when something needs the user. Reassurance comes from honest state and plain words, not from decoration.",
+    "northStar": "The Ferry Timetable",
+    "overview": "Sync is a ferry crossing between two terminals, This computer and iCloud Drive. The app reads like the departures board at a harbour: a navy rail across the top carrying the wordmark and a single yellow ferry, a route board that shows where the ferry is right now, and a timetable of folders with their figures set in mono and right-aligned. The visitor knows within one glance whether files are safe, and acts only when the line shows a break.\n\nThe world is calm and flat. Depth comes from a cool harbour-mist ground under white cards with hairline borders, not from shadows. Colour carries meaning, not decoration: one brand navy, one yellow kept to the rail, and four status tones that only ever mean synced, underway, waiting, or needs you. Everything is set in one bundled family, Overpass (transit-signage lettering) with Overpass Mono for every figure.\n\nDensity is a desktop utility at about 720 px wide that still works at 480 px. Rows are even and generous (52 px), controls are 36 px tall, and the page asks for attention only by exception.",
     "keyCharacteristics": [
-      "Libadwaita-flavored: rounded cards, hairline borders, flat surfaces, system fonts.",
-      "One accent (blue) plus four status tones used as meaning, never as decoration.",
-      "Light and dark mode through prefers-color-scheme, with a forced override for demos.",
-      "Works from 480 px to 720 px wide; the 720 px column is centered.",
-      "Plain words in every label; icons accompany every status color."
+      "Harbour-navy rail with a ferry-yellow mark; yellow lives nowhere else.",
+      "Route board: two terminals joined by a line, the ferry riding it at sync progress.",
+      "Folder timetable with uppercase column heads and mono, tabular figures.",
+      "Status by exception: healthy rows carry no chip.",
+      "Signage-plate corners (4 px) on controls and chips, 6 px on cards.",
+      "Flat surfaces, hairline borders, light and dark from the same tokens."
     ],
     "rules": [
-      { "name": "The Meaning-Only Rule", "body": "Green, blue, amber and red appear only to state sync status. They are never used to decorate.", "section": "colors" },
-      { "name": "The Never-Color-Alone Rule", "body": "Every status tone ships with an icon or a word.", "section": "colors" },
-      { "name": "The Tint-Don't-Fill Rule", "body": "Status surfaces are the tone at about 9 to 16 percent over the card, with a tone border at about 45 percent; solid fills are for primary and danger-fill buttons only.", "section": "colors" },
-      { "name": "The System-Font Rule", "body": "Never load a web font; the app must look native on Fedora, Ubuntu and others.", "section": "typography" },
-      { "name": "The Flat-Until-Floating Rule", "body": "Only overlays and the switch thumb cast shadows. Cards never do.", "section": "elevation" }
+      {
+        "name": "The Meaning-Only Tone Rule",
+        "body": "Green, blue, amber and red mean synced, underway, waiting and needs you, nothing else, and are never the only signal: every tone travels with an icon or a word.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Beacon Rule",
+        "body": "Ferry yellow appears only on the navy rail (wordmark glyph, active-tab underline) and on the navy onboarding logo plate. Never on the page ground, never on a card, never as a status.",
+        "section": "colors"
+      },
+      {
+        "name": "The Same Tokens, Two Tides Rule",
+        "body": "Light and dark are the same token names redefined under `prefers-color-scheme: dark`; components never hard-code a scheme colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Every-Figure-Is-Mono Rule",
+        "body": "Sizes, counts, times and codes are set in Overpass Mono with `tabular-nums`, right-aligned in columns.",
+        "section": "typography"
+      },
+      {
+        "name": "The Signage-Caps Rule",
+        "body": "Uppercase tracked labels are reserved for real signage: the two route terminals and the timetable column heads. Headings and content stay sentence case.",
+        "section": "typography"
+      },
+      {
+        "name": "The Only-Floaters-Cast-Shadows Rule",
+        "body": "Cards, banners, chips and buttons never carry a shadow. Only dialogs, toasts and the switch knob do.",
+        "section": "elevation"
+      }
     ],
     "dos": [
-      "Do use the four status tones only for sync state, and pair each with an icon or word.",
-      "Do keep surfaces flat: hairline borders on cards, shadows only on dialogs and toasts.",
-      "Do use CSS variables for every color so light and dark both work, and test both.",
-      "Do keep labels in plain language; say \"kept both versions\", \"trash\", \"needs you\".",
-      "Do keep touch and click targets at 36 px or more and show a 2 px accent focus ring.",
-      "Do keep layouts working at 480 px and honor prefers-reduced-motion."
+      "**Do** keep ferry yellow on navy only: the rail wordmark glyph, the active-tab underline, the onboarding logo plate.",
+      "**Do** pair every status tone with an icon or a word, and use the four tones only for synced, underway, waiting and needs you.",
+      "**Do** show status by exception: a healthy folder row has no chip.",
+      "**Do** set every size, count and time in Overpass Mono with tabular numerals, right-aligned.",
+      "**Do** keep controls at 36px minimum height (the 28px dismiss icon button is the one exception) and the focus ring at 2px solid accent with 2px offset (white on the rail).",
+      "**Do** define colours as tokens and redefine them for dark mode; check every screen at 480px wide.",
+      "**Do** honour `prefers-reduced-motion`: the ferry stops bobbing and stops gliding, all other motion collapses to an instant.",
+      "**Do** reuse the route (terminals, lane, ferry) whenever a screen shows travel between the two sides."
     ],
     "donts": [
-      "Don't introduce web fonts or a second typeface.",
-      "Don't show technical terms (rclone, bisync, resync, unit, pair) or say \"deleted permanently\".",
-      "Don't use color as the only signal.",
-      "Don't add heavy shadows, gradients or decoration to cards. The only gradient is the app logo tile.",
-      "Don't show a green or \"synced\" look when state is paused, offline or logged out."
+      "**Don't** put a shadow on a card, banner, chip or button; shadows are for dialogs, toasts and the switch knob.",
+      "**Don't** use yellow for status, highlights or the page body.",
+      "**Don't** use uppercase tracked labels as decoration above headings; caps belong to the route terminals and the timetable column heads.",
+      "**Don't** load fonts from a CDN or fall back to system faces for display; Overpass is bundled.",
+      "**Don't** round corners past 6px except for the route's round markers and the switch."
     ]
   }
 }

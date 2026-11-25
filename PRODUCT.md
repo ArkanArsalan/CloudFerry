@@ -10,7 +10,7 @@ The UI is a React/TypeScript web app (Vite, plain CSS) that runs inside a Wails 
 
 ## Stack
 
-Existing codebase: Go backend/daemon (`cloudferry`), Wails v3 shell in `app/`, React + TypeScript frontend in `app/frontend/src`, plain CSS (`style.css`), system fonts only, no routing library, no UI framework. A mock layer (`mock.ts`) and a dev state switcher exist.
+Existing codebase: Go backend/daemon (`cloudferry`), Wails v3 shell in `app/`, React + TypeScript frontend in `app/frontend/src`, plain CSS (`style.css`), one bundled type family (Overpass + Overpass Mono via @fontsource, no CDN), no routing library, no UI framework. A mock layer (`mock.ts`) and a dev state switcher exist.
 
 ## Users
 
@@ -48,7 +48,7 @@ Two-way iCloud sync on Linux with data safety as the core promise: conflicts kee
 - Voice: plain, calm, reassuring about data safety.
 - Light and dark mode via CSS variables and `prefers-color-scheme`.
 - Status colors: green synced, blue syncing, amber paused/offline/waiting, red needs you.
-- Fits GNOME (libadwaita feel) on GNOME desktops: rounded cards, soft borders, generous spacing, no heavy shadows. Ubuntu and other desktops must still look right. (From `docs/UI-PROMPT.md`.)
+- Has its own identity, "The Ferry Timetable" (Arkan 2026-11-25 replaced the earlier libadwaita look as too generic): harbour-navy rail, signage-plate corners, a route line between This computer and iCloud Drive. Calm and flat, no heavy shadows; must look right on GNOME, Ubuntu and other desktops.
 
 ## Evidence on Hand
 

@@ -144,21 +144,25 @@ export default function Onboarding(props: {
     <section className="setup-page" aria-label="Set up CloudFerry">
       <div className="setup-card">
         <div className="stepper" role="group" aria-label={`Step ${idx + 1} of ${STEPS.length}: ${STEPS[idx]?.[1]}`}>
-          <ol>
-            {STEPS.map(([s, label], i) => (
-              <li key={s} className={i < idx ? "done" : i === idx ? "current" : ""} aria-current={i === idx ? "step" : undefined}>
-                <span className="dot">{i < idx ? <Icon name="check" size={12} /> : i + 1}</span>
-                <span className="step-label">{label}</span>
-              </li>
-            ))}
-          </ol>
+          <div className="stepper-route">
+            <span className="term" aria-hidden="true">This computer</span>
+            <ol>
+              {STEPS.map(([s, label], i) => (
+                <li key={s} className={i < idx ? "done" : i === idx ? "current" : ""} aria-current={i === idx ? "step" : undefined}>
+                  <span className="dot">{i < idx ? <Icon name="check" size={12} /> : i === idx ? <Icon name="ferry" size={16} /> : i + 1}</span>
+                  <span className="step-label">{label}</span>
+                </li>
+              ))}
+            </ol>
+            <span className="term end" aria-hidden="true">iCloud Drive</span>
+          </div>
           <p className="step-now">Step {idx + 1} of {STEPS.length} · {STEPS[idx]?.[1]}</p>
         </div>
         {msg && <Notice tone="bad">{msg}</Notice>}
 
         {step === "welcome" && (
           <div className="welcome">
-            <div className="logo" aria-hidden="true"><Icon name="sync" size={38} /></div>
+            <div className="logo" aria-hidden="true"><Icon name="ferry" size={40} /></div>
             <h1>CloudFerry</h1>
             <p className="lead">Carries your files between your cloud and your desktop, both ways.</p>
             <p className="muted">It keeps the folders you choose in your home folder in sync with iCloud Drive, in the background.</p>

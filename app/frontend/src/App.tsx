@@ -71,6 +71,9 @@ export default function App() {
   if (up === true && setup) {
     return (
       <>
+        <header className="appbar setup-rail">
+          <div className="appbar-in"><span className="app-title"><Icon name="ferry" size={22} /> CloudFerry</span></div>
+        </header>
         <main className="wide">
           <Onboarding key={`${epoch}-${setup.pair}`} pair={setup.pair} legacy={setup.legacy} existing={pairs.map((p) => p.name)}
             onClose={closeSetup} onCancel={cancelSetup} mock={api.mode === "mock" && mockStart.step ? mockStart : undefined} />
@@ -85,7 +88,7 @@ export default function App() {
     <>
       <header className="appbar">
         <div className="appbar-in">
-          <span className="app-title"><Icon name="sync" size={20} /> CloudFerry</span>
+          <span className="app-title"><Icon name="ferry" size={22} /> CloudFerry</span>
           {up === true && (
             <nav className="tabs" aria-label="Sections">
               {TABS.map((t) => (
