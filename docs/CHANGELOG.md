@@ -106,3 +106,4 @@ One line per completed task, newest last.
 - 2026-11-25 T-1.1.3: Cloud tab brought into the Ferry Timetable world (timetable column heads, mono figures, neutral plates, hover chevron); active-tab underline glides between tabs and the new page arrives from the side travelled to (tabWake.ts), reduced motion keeps only colour.
 - 2026-11-25 Workflow (D-057): tech lead + user-level agents architect, backend-dev-lite, backend-dev, frontend-dev, qa; project agents go-developer, qa, qa-reviewer removed; CLAUDE.md rewritten.
 - 2026-12-03 Agents (D-057): architect, backend-dev-lite, backend-dev, frontend-dev, qa moved into the repo's .claude/agents/ so they travel with the project.
+- 2026-12-03 graphify set up: .graphifyignore (skips app/vendor, tool setup, images), /graphify skill copied into .claude/skills/, first graph built (4,014 nodes, 167 communities).

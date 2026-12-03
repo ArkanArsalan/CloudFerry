@@ -1,0 +1,12 @@
+# Third-party Go code, not ours
+app/vendor/
+# Claude Code / Copilot tool setup (skills, agents, hooks), not CloudFerry itself
+.claude/
+.github/agents/
+.github/skills/
+.github/hooks/
+.impeccable/
+# Images: each would need its own extraction agent; screenshots and icons add little to the code map
+*.png
+*.svg
+*.jpg
