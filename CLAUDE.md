@@ -31,7 +31,7 @@ For each task in `docs/TASKS.md`, in order:
 
 ## Engineering workflow
 
-You (the main session) are the tech lead. Subagents live in `~/.claude/agents/` (user level) and only you can call them.
+You (the main session) are the tech lead. Subagents live in `.claude/agents/` in this repo and only you can call them.
 
 | Agent | Model / effort | Use for |
 |---|---|---|
