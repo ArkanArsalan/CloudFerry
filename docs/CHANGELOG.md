@@ -108,3 +108,4 @@ One line per completed task, newest last.
 - 2026-12-03 Agents (D-057): architect, backend-dev-lite, backend-dev, frontend-dev, qa moved into the repo's .claude/agents/ so they travel with the project.
 - 2026-12-03 graphify set up: .graphifyignore (skips app/vendor, tool setup, images), /graphify skill copied into .claude/skills/, first graph built (4,014 nodes, 167 communities).
 - 2026-12-03 Delete guard boundary test (FR invariant I4): TestRealDeleteGuardBoundary pins the rclone 1.75.2 --max-delete rule (strictly greater, marker counted, DeleteFloor, full wipe of a small folder trips) against real rclone, both directions; test only.
+- 2026-12-05 Workflow (D-058): CLAUDE.md lists which docs each change updates; architect proposals need Arkan's agreement before the spec, TASKS rows and code.
