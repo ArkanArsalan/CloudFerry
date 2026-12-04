@@ -3,6 +3,9 @@
 # rename and switch of the cloud folder (D-054), sign out (D-053). Own-config mode
 # like a real install; a local folder is "iCloud". Never touches real dirs or keyring.
 set -uo pipefail
+# has: grep -q on a pipe. It reads all input first: a plain `cmd | grep -q` quits at the
+# first match, cmd then dies of SIGPIPE, and pipefail reports the match as a failure.
+has() { local all; all=$(cat); grep -q "$@" <<<"$all"; }
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; BIN="$REPO/bin/cloudferry"
 [ -x "$BIN" ] || (cd "$REPO" && make build)
 REAL_HOME="$HOME"
@@ -72,7 +75,7 @@ s=$(waitstate Pictures "checked on"); sleep 2; s=$(fstate Pictures)
 [ "$s" = checked ] && [ "$(cat "$C/CF/Pictures/p.jpg")" = "cloud pic" ] && [ "$(cat "$H/Pictures/p.jpg")" = pic ] && pass "A3 Pictures: a file would be replaced, so it waits for Start; nothing changed" || fail "A3 Pictures state $s"
 tok=$(api GET /v1/pairs/sb/home-folders | python3 -c "import sys,json; d=json.load(sys.stdin); print([f for f in d['folders'] if f['name']=='Pictures'][0]['check']['result']['token'])")
 api POST /v1/pairs/sb/home-folders/Pictures/apply "{\"token\":\"$tok\"}" >/dev/null
-s=$(waitstate Pictures on); [ "$s" = on ] && [ "$(cat "$C/CF/Pictures/p.jpg")" = pic ] && "$BIN" trash list 2>/dev/null | grep -q 'p.jpg' && pass "A4 Start pressed: the newer (local) version won, the older cloud copy is in CloudFerry's trash" || fail "A4 Pictures after Start: $s"
+s=$(waitstate Pictures on); [ "$s" = on ] && [ "$(cat "$C/CF/Pictures/p.jpg")" = pic ] && "$BIN" trash list 2>/dev/null | has 'p.jpg' && pass "A4 Start pressed: the newer (local) version won, the older cloud copy is in CloudFerry's trash" || fail "A4 Pictures after Start: $s"
 
 # B. rename (D-054 a)
 "$BIN" sync sb >/dev/null 2>&1; sleep 1
@@ -81,7 +84,7 @@ out=$("$BIN" cloud-folder rename sb "CF Renamed" 2>&1); rc=$?
 [ $rc = 0 ] && [ ! -e "$C/CF" ] && [ "$(tree "$C/CF Renamed")" = "$C0" ] && grep -q 'remote_path = "CF Renamed"' "$CFG" && pass "B1 rename: 'CF' is now 'CF Renamed' in the cloud, same files, settings updated" || fail "B1 rename rc=$rc: $out"
 echo after >"$H/Documents/after.txt"; "$BIN" sync sb >/dev/null 2>&1
 waitfile "$C/CF Renamed/Documents/after.txt" && [ ! -e "$C/CF" ] && pass "B2 next sync: a new file reaches the renamed folder; the old name is not recreated" || fail "B2 sync after rename"
-! find "$H" "$C" -name '*conflict*' | grep -q . && pass "B3 no conflict copies anywhere after the rename" || fail "B3 conflict copies appeared"
+! find "$H" "$C" -name '*conflict*' | has . && pass "B3 no conflict copies anywhere after the rename" || fail "B3 conflict copies appeared"
 grep -q -- '--resync' "$SB/daemon.log" && fail "B4 a full re-compare ran after the rename" || pass "B4 no full re-compare was needed after the rename (sync records moved)"
 "$BIN" cloud-folder rename sb "CF Renamed" >/dev/null 2>&1 && fail "B5 same name accepted" || pass "B5 renaming to the current name is refused"
 mkdir -p "$C/Taken"; "$BIN" cloud-folder rename sb "taken" >/dev/null 2>&1 && fail "B6 existing name accepted" || pass "B6 renaming onto an existing folder (other capitals) is refused, nothing moved"; [ -d "$C/Taken" ] && [ -d "$C/CF Renamed" ] && rmdir "$C/Taken"
@@ -105,14 +108,14 @@ echo out >"$H/Documents/while-out.txt"
 sleep 5; [ ! -e "$C/CF New/Documents/while-out.txt" ] && pass "D5 a change on this computer is not uploaded while signed out (watcher too)" || fail "D5 uploaded while signed out"
 "$BIN" cloud-folder rename sb "X" >/dev/null 2>&1 || "$BIN" cloud-folder switch sb "X" >/dev/null 2>&1 && fail "D6 rename/switch accepted while signed out" || pass "D6 rename and switch are refused while signed out"
 mkdir -p "$H/Music"; echo m >"$H/Music/m.txt"
-api POST /v1/pairs/sb/home-folders/Music/check '{}' | grep -qi 'sign' && pass "D7 switching a new folder on is refused while signed out" || fail "D7 check accepted while signed out"
+api POST /v1/pairs/sb/home-folders/Music/check '{}' | has -i 'sign' && pass "D7 switching a new folder on is refused while signed out" || fail "D7 check accepted while signed out"
 rm -rf "$H/Documents/while-out.txt" "$H/Music"
 [ "$(ltree)" = "$L2" ] && [ "$(tree "$C/CF New")" = "$N2" ] && pass "D8 every file stays on this computer and in the cloud after sign out" || fail "D8 files changed"
-"$BIN" status sb 2>&1 | grep -qi 'signed out' && pass "D9 status says: $("$BIN" status sb 2>&1 | grep -i 'signed out' | head -1 | sed 's/^ *//' | cut -c1-70)" || fail "D9 status: $("$BIN" status sb 2>&1 | head -4 | tr '\n' ' ')"
+"$BIN" status sb 2>&1 | has -i 'signed out' && pass "D9 status says: $("$BIN" status sb 2>&1 | grep -i 'signed out' | head -1 | sed 's/^ *//' | cut -c1-70)" || fail "D9 status: $("$BIN" status sb 2>&1 | head -4 | tr '\n' ' ')"
 kill $DPID; wait $DPID 2>/dev/null
 "$BIN" run >>"$SB/daemon.log" 2>&1 & DPID=$!; sleep 4
-"$BIN" status sb 2>&1 | grep -qi 'signed out' && [ ! -e "$C/CF New/Documents/while-out.txt" ] && pass "D10 after a restart it is still signed out and nothing syncs" || fail "D10 after restart"
-[ -e "$H/.ssh/id" ] && ! find "$C" -path '*.ssh*' | grep -q . && pass "E1 hidden folders never left this computer" || fail "E1 hidden folder leaked"
+"$BIN" status sb 2>&1 | has -i 'signed out' && [ ! -e "$C/CF New/Documents/while-out.txt" ] && pass "D10 after a restart it is still signed out and nothing syncs" || fail "D10 after restart"
+[ -e "$H/.ssh/id" ] && ! find "$C" -path '*.ssh*' | has . && pass "E1 hidden folders never left this computer" || fail "E1 hidden folder leaked"
 kill $DPID 2>/dev/null; wait $DPID 2>/dev/null
 echo; echo "summary: $P passed, $F failed"
 case "$SB" in /tmp/cfnf.*) rm -rf "$SB" ;; esac

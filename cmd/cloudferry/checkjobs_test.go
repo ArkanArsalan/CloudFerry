@@ -150,14 +150,19 @@ func TestChecksOneAtATimeAndAlongsideALink(t *testing.T) {
 	if o.State != "check_queued" || o.Check == nil || o.Check.QueuePos != 1 || checkOf(t, cl, "Documents").State != "linking" {
 		t.Fatalf("Other %+v, Documents %s", o, checkOf(t, cl, "Documents").State)
 	}
-	time.Sleep(500 * time.Millisecond)
-	n := 0
-	for _, l := range strings.Split(logText(checkLog), "\n") {
-		if strings.Contains(l, "/h/Pictures ") || strings.Contains(l, "/h/Other ") {
-			n++
+	started := func() (n int) {
+		for _, l := range strings.Split(logText(checkLog), "\n") {
+			if strings.Contains(l, "/h/Pictures ") || strings.Contains(l, "/h/Other ") {
+				n++
+			}
 		}
+		return n
 	}
-	if n != 1 {
+	// "checking" is set before rclone has started: wait for it, then give a
+	// second check the chance to start wrongly.
+	waitCond(t, "the first check's rclone", func() bool { return started() > 0 })
+	time.Sleep(500 * time.Millisecond)
+	if started() != 1 {
 		t.Fatalf("two checks ran together:\n%s", logText(checkLog))
 	}
 	os.Remove(hold)

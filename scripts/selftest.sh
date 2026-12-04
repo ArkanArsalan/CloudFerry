@@ -6,6 +6,9 @@
 #
 #   scripts/selftest.sh [--app] [--keep DIR] [--verbose]
 set -euo pipefail
+# has: grep -q on a pipe. It reads all input first: a plain `cmd | grep -q` quits at the
+# first match, cmd then dies of SIGPIPE, and pipefail reports the match as a failure.
+has() { local all; all=$(cat); grep -q "$@" <<<"$all"; }
 
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -131,7 +134,7 @@ absent() { ! exists "$1"; }
 has_content() { [ -f "$1" ] && [ "$(cat "$1")" = "$2" ]; }
 count_files() { find "$1" -type f ! -name '.cloudferry-marker' 2>/dev/null | wc -l; }
 sync_count() { cf log --kind sync -n 500 2>/dev/null | grep -c ' sync ' || true; }
-pair_idle() { cf status sb 2>&1 | grep -q 'state: *idle'; }
+pair_idle() { cf status sb 2>&1 | has 'state: *idle'; }
 # do_sync: ask the daemon to sync and wait until a new sync run has finished
 do_sync() {
 	local n0
@@ -156,7 +159,7 @@ rm -f "$CFG"
 DAEMON_PID=$!
 if wait_for 15 grep -q 'CloudFerry is running' "$SB/daemon.log"; then
 	cfq status
-	if kill -0 "$DAEMON_PID" 2>/dev/null && echo "$OUT" | grep -qi 'no config file'; then
+	if kill -0 "$DAEMON_PID" 2>/dev/null && echo "$OUT" | has -i 'no config file'; then
 		pass "1 daemon without config: runs, status answers with the set-up hint"
 	else
 		fail "1 daemon without config: status said: $(echo "$OUT" | head -2 | tr '\n' ' ')"
@@ -208,9 +211,9 @@ fi
 # ---- 3. folders home --------------------------------------------------------
 cfq folders home sb
 LIST="$OUT"
-if echo "$LIST" | grep -q '^Documents' && echo "$LIST" | grep -q '^Other' && echo "$LIST" | grep -q '^Pictures' &&
-	echo "$LIST" | grep -q '^Downloads' && echo "$LIST" | grep -q 'files in your home' &&
-	! echo "$LIST" | grep -q '\.ssh\|\.bashrc'; then
+if echo "$LIST" | has '^Documents' && echo "$LIST" | has '^Other' && echo "$LIST" | has '^Pictures' &&
+	echo "$LIST" | has '^Downloads' && echo "$LIST" | has 'files in your home' &&
+	! echo "$LIST" | has '\.ssh\|\.bashrc'; then
 	pass "3 folders home: lists visible folders and the files entry, no hidden entries"
 else
 	fail "3 folders home: unexpected list: $(echo "$LIST" | tr '\n' '|')"
@@ -223,7 +226,7 @@ else
 fi
 
 # ---- 4. switch on Documents -------------------------------------------------
-if cfq folders home on --yes sb Documents && echo "$OUT" | grep -q 'is on'; then
+if cfq folders home on --yes sb Documents && echo "$OUT" | has 'is on'; then
 	:
 fi
 if exists "$CF_CLOUD/Documents/readme.txt" && exists "$CF_CLOUD/Documents/Work/deep/d.txt" &&
@@ -293,7 +296,7 @@ ncld="$(find "$CF_CLOUD/Documents/Work/deep" -type f | wc -l)"
 cfq trash list sb
 TL7="$OUT"
 if has_content "$H/Documents/Work/deep/d.txt" "cloud version" && has_content "$CF_CLOUD/Documents/Work/deep/d.txt" "cloud version" \
-	&& [ "$nloc" = "$ncld" ] && ! ls "$H/Documents/Work/deep" | grep -q 'conflict'; then
+	&& [ "$nloc" = "$ncld" ] && ! ls "$H/Documents/Work/deep" | has 'conflict'; then
 	pass "7a conflict: the newer (cloud) version won on both sides, no conflict copy left ($nloc file(s): $(ls "$H/Documents/Work/deep" | tr '\n' ' '))"
 else
 	fail "7a conflict: local has $(ls "$H/Documents/Work/deep" | tr '\n' ' ') d.txt='$(cat "$H/Documents/Work/deep/d.txt" 2>&1)', cloud has $(ls "$CF_CLOUD/Documents/Work/deep" | tr '\n' ' ')"
@@ -312,7 +315,7 @@ else
 	fail "7b the older version is not in the trash: $(echo "$TL7" | tr '\n' '|')"
 fi
 cfq log --kind conflict
-if echo "$OUT" | grep -q 'replaced-cloud' && echo "$OUT" | grep -q 'd.txt'; then
+if echo "$OUT" | has 'replaced-cloud' && echo "$OUT" | has 'd.txt'; then
 	pass "7c the log says the newer cloud version replaced the older one"
 else
 	fail "7c log --kind conflict: $(echo "$OUT" | head -3 | tr '\n' ' ')"
@@ -340,7 +343,7 @@ do_sync || true
 settle
 cfq trash list sb
 TL="$OUT"
-if absent "$H/Documents/Work/plan.txt" && echo "$TL" | grep -q 'Documents/Work/plan.txt' && echo "$TL" | grep -qF "deep/e8.txt"; then
+if absent "$H/Documents/Work/plan.txt" && echo "$TL" | has 'Documents/Work/plan.txt' && echo "$TL" | has -F "deep/e8.txt"; then
 	pass "8b 2 cloud deletes pass the guard; both files left this computer through CloudFerry's trash (trash list shows them)"
 else
 	fail "8b cloud deletes: local plan.txt exists=$(exists "$H/Documents/Work/plan.txt" && echo yes || echo no); trash=$(echo "$TL" | tr '\n' '|')"
@@ -371,7 +374,7 @@ sleep 3
 AFTER="$(count_files "$CF_CLOUD/Documents/Bulk")"
 cfq status sb
 ST="$OUT"
-if [ "$BEFORE" = 14 ] && [ "$AFTER" = 14 ] && echo "$ST" | grep -qi 'delet\|blocked\|stopped\|confirm'; then
+if [ "$BEFORE" = 14 ] && [ "$AFTER" = 14 ] && echo "$ST" | has -i 'delet\|blocked\|stopped\|confirm'; then
 	pass "9a delete guard: 12 of 14 deletes held back (cloud still has $AFTER), status says: $(echo "$ST" | grep -i 'delet\|blocked\|stopped\|confirm' | head -1 | sed 's/^ *//')"
 else
 	fail "9a delete guard: cloud files before=$BEFORE after=$AFTER; status: $(echo "$ST" | tr '\n' '|')"
@@ -393,7 +396,7 @@ cnt_local_before="$(count_files "$H/Documents/Bulk")"
 for i in $(seq 1 12); do rm -f "$CF_CLOUD/Documents/Bulk/c$i.txt"; done
 do_sync || true
 sleep 3
-if [ "$(count_files "$H/Documents/Bulk")" = "$cnt_local_before" ] && cf status sb 2>&1 | grep -qi 'too many deletes'; then
+if [ "$(count_files "$H/Documents/Bulk")" = "$cnt_local_before" ] && cf status sb 2>&1 | has -i 'too many deletes'; then
 	pass "9c delete guard also stops mass deletes coming from the cloud (local files untouched)"
 else
 	fail "9c cloud-side mass delete: local has $(count_files "$H/Documents/Bulk") files (was $cnt_local_before); status: $(cf status sb 2>&1 | grep -i reason | head -1)"

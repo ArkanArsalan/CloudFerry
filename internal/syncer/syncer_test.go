@@ -162,7 +162,11 @@ func TestUnlinked(t *testing.T) {
 }
 
 func TestStartAndDebounce(t *testing.T) {
-	r := newRig(t, baseCfg(), &fakeEngine{})
+	// Wide margins: with short ones a stalled CI runner opened a gap in the
+	// burst longer than the timers and the test saw an early sync.
+	cfg := baseCfg()
+	cfg.Debounce, cfg.MaxWait = 300*time.Millisecond, 2*time.Second
+	r := newRig(t, cfg, &fakeEngine{})
 	waitFor(t, "start sync", 2*time.Second, func() bool { return r.eng.count() == 1 })
 	time.Sleep(100 * time.Millisecond)
 
@@ -173,16 +177,16 @@ func TestStartAndDebounce(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	waitFor(t, "debounced sync", 2*time.Second, func() bool { return r.eng.count() == 2 })
-	if got := r.eng.call(1).at.Sub(lastEv); got < 30*time.Millisecond {
+	if got := r.eng.call(1).at.Sub(lastEv); got < 250*time.Millisecond {
 		t.Fatalf("sync %v after last event, want about Debounce", got)
 	}
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
 	if n := r.eng.count(); n != 2 {
 		t.Fatalf("burst produced %d syncs, want 1 extra", n)
 	}
 
 	// Continuous events beyond MaxWait force a sync before they stop.
-	stop := time.Now().Add(600 * time.Millisecond)
+	stop := time.Now().Add(5 * time.Second)
 	for time.Now().Before(stop) && r.eng.count() < 3 {
 		r.send("c")
 		time.Sleep(10 * time.Millisecond)
