@@ -12,7 +12,7 @@
 
 ## How this file works
 
-**From v1.0.0 on (D-060):** new work is tracked as GitHub issues and milestones, and this file becomes the roadmap. Commits follow Conventional Commits (see `CONTRIBUTING.md`). The rest of this section describes how v0.1–v1.0 were run.
+**From v1.0.0 on (D-060, D-061):** new work is tracked as GitHub issues and milestones, and this file becomes the roadmap. Work happens on `dev`; `main` only changes at a release. Commits follow Conventional Commits (see `CONTRIBUTING.md`). The rest of this section describes how v0.1–v1.0 were run.
 
 - There is **one list**, in build order: v0.1 → v0.6, then v1.0. Each version ends with a milestone row (`M-…`) that points to its report in `docs/reports/`.
 - Status values: `todo` / `in-progress` / `done`.
@@ -168,7 +168,8 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.24 | **Docs folders:** release notes moved to `docs/release-notes/`, testing guides to `docs/testing/`; live links updated. Docs only | — | done |
 | T-1.0.25 | **Flaky CI:** `TestManyDirectories` waited a fixed 1 s for the initial walk; it now recreates the file until the event arrives. All tests then run 5 times on one CPU: the first-link tests expected tied file times but never set them; a later full run showed the journal visibility test searching a tail window and still allowing compaction. All fixed. Tests only | — | done |
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
-| T-1.0.26 | **Contributor workflow (D-060):** Conventional Commits (PR-title check, `make hooks`), branch → PR → squash merge, CODEOWNERS for the safety packages, git-cliff changelog and release notes (`cliff.toml`, `make changelog`, root `CHANGELOG.md`), CONTRIBUTING/CLAUDE/RELEASE updated. Docs and CI only | — | in-progress (PR open) |
+| T-1.0.26 | **Contributor workflow (D-060):** Conventional Commits (PR-title check, `make hooks`), branch → PR → squash merge, CODEOWNERS for the safety packages, git-cliff changelog and release notes (`cliff.toml`, `make changelog`, root `CHANGELOG.md`), CONTRIBUTING/CLAUDE/RELEASE updated. Docs and CI only | — | done |
+| T-1.0.27 | **Branches (D-061):** `main` = releases, `dev` = development and default branch, a branch per change; no PRs for Arkan's own work; release and hotfix steps in `docs/RELEASE.md`; "Idea" issue template | — | in-progress (needs Arkan to merge PR #1 and create `dev`) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
 ## v1.1 Cloud explorer (D-056)

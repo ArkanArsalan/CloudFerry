@@ -114,3 +114,4 @@ One line per completed task, newest last.
 - 2026-12-05 T-1.0.25: TestManyDirectories no longer assumes the watcher's initial walk ends within 1 s (flaky in CI). Test only.
 - 2026-12-05 T-1.0.25: first-link tests set equal file times (a slow machine made the cloud copy newer, D-051); journal visibility tests read all new lines, cap their writers and disable compaction. Tests only.
 - 2026-12-05 T-1.0.26 (D-060): contributor workflow: Conventional Commits with a PR-title check and `make hooks`, squash-merge PRs, CODEOWNERS, git-cliff changelog and release notes. After v1.0.0 the commit log and the root CHANGELOG.md replace this file.
+- 2026-12-05 T-1.0.27 (D-061): branches: `main` = releases, `dev` = development (default branch), a branch per change; no PRs for Arkan's own work; release and hotfix steps in docs/RELEASE.md; Idea issue template.

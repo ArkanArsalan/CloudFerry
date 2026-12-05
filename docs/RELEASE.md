@@ -2,6 +2,10 @@
 
 Packaging design (FR-32): one spec, `packaging/rpm/cloudferry.spec`, three packages (`cloudferry`, `cloudferry-app`, `cloudferry-nautilus`). The source tarball carries `vendor/` for both Go modules and the pre-built frontend, so the RPM build needs no network, no npm and no wails CLI. This is also what COPR needs, because COPR builds run offline by default.
 
+## Hotfix (urgent bug in the released version)
+
+Fix it on `main` without bringing along unreleased work from `dev`: `git switch main`, make a branch `fix/<slug>`, fix and test, `git switch main && git merge --squash fix/<slug> && git commit` (message `fix(scope): …`), bump the patch version as above, tag `vX.Y.Z+1`, push `main` and the tag, then bring it back: `git switch dev && git merge main && git push origin dev`.
+
 ## Before tagging
 
 - [ ] `docs/TASKS.md` milestone is approved by Arkan; `docs/CHANGELOG.md` is up to date (from v1.0.0 on: `make changelog NEXT=vX.Y.Z` writes `CHANGELOG.md`, D-060).
@@ -38,4 +42,17 @@ CloudFerry does not run any of these. COPR builds from the GitHub repo with the 
 
 Real-iCloud testing is still pending at 1.0.0 (stated in the release notes); do it before announcing.
 
-For later versions (D-060): pick the version from the commits since the last release (only `fix` → patch, any `feat` → minor, a breaking change → major); run `make changelog NEXT=vX.Y.Z` (needs `git-cliff`) to rewrite `CHANGELOG.md`; bump `Version:` and `%changelog` in the spec; commit both as `chore(release): vX.Y.Z` through a PR; tag `vX.Y.Z` on `main`. The Release workflow writes the GitHub release notes from the commits, putting `docs/release-notes/RELEASE-NOTES-X.Y.Z.md` first if you wrote one. Then rebuild in COPR with the new committish (the GitHub release is created by the workflow, no manual `gh release create`). The binary's version string comes from the spec (`-X main.version=%{version}-%{release}`); `make build` uses `git describe` of the tag.
+For later versions (D-060, D-061), released from `dev`:
+
+```
+git switch dev && git pull
+make changelog NEXT=vX.Y.Z            # needs git-cliff; rewrites CHANGELOG.md
+# bump Version: and %changelog in packaging/rpm/cloudferry.spec
+git commit -am "chore(release): vX.Y.Z" && git push origin dev
+git switch main && git pull
+git merge --no-ff dev -m "chore(release): vX.Y.Z"   # a normal merge, never a squash
+git tag vX.Y.Z && git push origin main vX.Y.Z
+git switch dev && git merge --ff-only main && git push origin dev   # keep dev level with main
+```
+
+Pick the version from the commits since the last release: only `fix` → patch, any `feat` → minor, a breaking change → major. To test packages before a release, tag `vX.Y.Z-rc1` on `dev` (a pre-release). The Release workflow writes the GitHub release notes from the commits, putting `docs/release-notes/RELEASE-NOTES-X.Y.Z.md` first if you wrote one. Then rebuild in COPR with the new committish (the GitHub release is created by the workflow, no manual `gh release create`). The binary's version string comes from the spec (`-X main.version=%{version}-%{release}`); `make build` uses `git describe` of the tag.

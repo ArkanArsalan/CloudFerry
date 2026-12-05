@@ -35,13 +35,16 @@ For each task in `docs/TASKS.md`, in order:
 1. Mark it in-progress (add the row first if the work is not listed yet).
 2. Pick the path from "Engineering workflow" below and brief the agent(s): task ID, FR IDs, files, acceptance criteria. Go code is backend; the app UI (TSX/CSS) is frontend.
 3. Sync, delete, conflict and auth changes are never "small": they always go through `backend-dev` -> `qa`, and the tech lead reads the safety logic.
-4. Verify every task yourself: `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...` (plus the UI build for frontend work). Then update the docs (see "Documentation"), commit on the task branch, push, open the PR, and post the Task report with the PR link. Arkan merges.
+4. Verify every task yourself: `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...` (plus the UI build for frontend work). Then update the docs (see "Documentation"), land it on `dev` (see "Commits, branches and PRs"), push `dev`, and post the Task report. Arkan tries it with `make app-dev`.
 5. **End of milestone** (no separate milestone reviewer, D-057): review the whole milestone diff yourself for bugs, security, missing edge cases and missing tests (`/code-review`), send real issues to the dev agent once, re-verify, run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for Arkan's approval.
 
 ## Commits, branches and PRs (D-060; full rules in CONTRIBUTING.md)
-- Never commit to `main` directly. One branch per task: `<type>/<short-slug>`, e.g. `fix/delete-guard-empty-folder`.
+- Branches (D-061): `main` = released code only (every commit a tag); `dev` = development, the default branch; `feat/…`, `fix/…`, `docs/…` = one change each, made from `dev`.
+- **Arkan's own work (including everything I do for him) uses no pull requests.** Small change: commit directly on `dev`. Bigger change: a local branch `<type>/<slug>` from `dev`; when verified, `git merge --squash` it into `dev` as one conventional commit and delete the branch. Push `dev` after the checks pass.
+- `main` changes only when Arkan says to release (or for a hotfix), following `docs/RELEASE.md`. Never commit feature work to `main`.
+- Contributors (anyone else) fork, branch from `dev` and open a PR into `dev`. Review it; Arkan merges (squash).
 - Commit messages and PR titles: Conventional Commits, `type(scope): summary`, lower case, imperative, no full stop. Types: `feat fix perf refactor docs test build ci chore revert`; `!` after the type/scope for a breaking change. Scopes: `sync engine rclone trash journal watcher daemon api cli ui nautilus packaging install deps`. No task IDs in the first line: put `Fixes #<issue>` (or `Refs: T-1.0.x` for the remaining v1.0 rows) in the body or PR description.
-- PRs are squash-merged; the PR title is the commit on `main`. Never merge a PR yourself; Arkan merges.
+- Commits that land on `dev` are single conventional commits (squash); the release merge `dev` → `main` is a normal merge (`--no-ff`), never a squash, so the two branches do not drift apart.
 - `feat` → minor, `fix` → patch, `!` → major. The release steps are in `docs/RELEASE.md`.
 
 ## Safety rules

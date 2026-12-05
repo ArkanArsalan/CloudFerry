@@ -37,12 +37,21 @@ Cloud-specific code lives in its provider package, OS-specific code in its platf
 
 The data-safety code (`internal/engine`, `syncer`, `trash`, `journal`, `watcher`, `provider`) is listed in `.github/CODEOWNERS` and always gets a careful review.
 
+## Branches
+
+| Branch | What it is |
+|---|---|
+| `main` | Released code only. Every commit on it is a tagged version, and that is what users install. Nobody works on it directly. |
+| `dev` | Where development happens (the default branch). It always builds and passes CI, but may hold features that are not released yet. |
+| `feat/…`, `fix/…`, `docs/…` | One branch per change, made from `dev`, e.g. `fix/delete-guard-empty-folder`, `feat/cloud-tab-search`. |
+
 ## How a change gets in
 
 1. **Issue first** for anything bigger than a small fix: open one (or comment on an existing one) so we agree on the approach before you write code. Anything that touches sync, delete, conflicts or sign-in always starts with an issue.
-2. **Branch** from `main`, named after what it does: `fix/delete-guard-empty-folder`, `feat/cloud-tab-search`, `docs/install-ubuntu`.
-3. **Pull request** into `main`. The PR title must follow the commit format below (a check enforces it). Put `Fixes #123` in the description to close the issue on merge.
-4. CI must pass, and the maintainer reviews. PRs are **squash-merged**: the PR title becomes the one commit on `main`, so the commits inside your branch can be messy.
+2. **Fork** the repo on GitHub, and in your fork make a **branch from `dev`** named after what it does.
+3. **Pull request** from your branch into **`dev`** (not `main`). The PR title must follow the commit format below (a check enforces it). Put `Fixes #123` in the description to close the issue on merge.
+4. CI must pass, and the maintainer reviews. PRs are **squash-merged**: the PR title becomes the one commit on `dev`, so the commits inside your branch can be messy.
+5. Your change reaches `main` and users with the next release.
 
 Keep a change small and about one thing. Standard library first; a new dependency needs a one-line reason in the pull request. Add or update tests for what you change: one test per rule or acceptance criterion is enough. Update the docs (`README.md`, `docs/INSTALL.md`, `docs/API.md`, `docs/ARCHITECTURE.md`) when what users or clients see changes.
 
@@ -74,7 +83,7 @@ After the first line, a blank line and a few lines of *why* if it is not obvious
 
 ## Releases and versions
 
-Versions follow [Semantic Versioning](https://semver.org): a release with only `fix` changes bumps the patch (1.0.1), any `feat` bumps the minor (1.1.0), and a breaking change bumps the major (2.0.0). `CHANGELOG.md` and the GitHub release notes are generated from the commit messages ([git-cliff](https://git-cliff.org), `cliff.toml`), which is why the format matters. The maintainer tags releases; see [docs/RELEASE.md](docs/RELEASE.md).
+Versions follow [Semantic Versioning](https://semver.org): a release with only `fix` changes bumps the patch (1.0.1), any `feat` bumps the minor (1.1.0), and a breaking change bumps the major (2.0.0). `CHANGELOG.md` and the GitHub release notes are generated from the commit messages ([git-cliff](https://git-cliff.org), `cliff.toml`), which is why the format matters. The maintainer releases by merging `dev` into `main` and tagging it; see [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Reporting problems
 

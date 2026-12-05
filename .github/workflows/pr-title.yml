@@ -1,6 +1,6 @@
 name: PR title
 
-# Pull requests are squash-merged and the PR title becomes the commit on main,
+# Pull requests (into dev) are squash-merged and the PR title becomes the commit,
 # so the title must follow Conventional Commits (CONTRIBUTING.md). Commits inside
 # the branch can be anything.
 
