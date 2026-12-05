@@ -36,6 +36,7 @@ The one local API used by the CLI, the desktop app and (later) the Nautilus exte
   "web_url": "https://www.icloud.com/iclouddrive/",
   "auth_help": "…",         // shown when state is auth-required
   // A locked keyring (own rclone config encrypted, key unreadable) shows state "backoff", outcome "KeyUnavailable" and a reason "…unlock your keyring…"; it retries by itself and deletes nothing.
+  // A missing key while the keyring works (D-064) shows state "auth-required", outcome "KeyMissing" and a reason "…sign in again…"; it does not retry. Sign-in sets the unreadable config aside and starts a fresh one.
   "auth_age_days": 3,       // whole days since the sign-in was last confirmed (sync, link or login); null if unknown
   "signed_out": true        // only present when the user signed out (D-053): state is then "auth-required", paused is true
   "cloud_folder": "Fedora Link",   // the iCloud folder in use (config remote_path)

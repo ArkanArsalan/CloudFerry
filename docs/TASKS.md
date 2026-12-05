@@ -2,6 +2,7 @@
 
 ## Where we are now
 
+- **2026-12-05: v1.0.0 is released** (all distros, D-063). **Now: v1.0.1**, fix #4 (missing keyring key, D-064, spec `docs/specs/4-missing-keyring-key.md`). From here every task starts with the architect (D-065).
 - **Done:** v0.1 to v0.6 are built and passed QA (the COPR build moved into v1.0).
 - **Only one milestone is left: v1.0, the public release (D-043).**
 - **Waiting for Arkan:**

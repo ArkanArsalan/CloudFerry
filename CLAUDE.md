@@ -58,7 +58,7 @@ You (the main session) are the tech lead. Subagents live in `.claude/agents/` in
 
 | Agent | Model / effort | Use for |
 |---|---|---|
-| `architect` | opus | Design spec + API contract for large or design-heavy work |
+| `architect` | opus | First step of every task (D-065): design spec + API contract |
 | `backend-dev-lite` | haiku / high | SMALL backend changes |
 | `backend-dev` | sonnet / medium | Everything backend that is not small |
 | `frontend-dev` | sonnet / medium | All UI work, using the impeccable plugin |
@@ -67,13 +67,11 @@ You (the main session) are the tech lead. Subagents live in `.claude/agents/` in
 ### What counts as small
 About one file and under ~30 changed lines, clear approach, no API/data-model/dependency change, no cross-module behavior change. Examples: small bug fix, add a field or flag, tweak validation, rename, small helper. If unsure, it is not small. If `backend-dev-lite` replies `ESCALATE`, rerun the task with `backend-dev`.
 
-### Pick the path
+### Pick the path (D-065: architect first for every task)
 - **Trivial** (typo, one-liner, question): do it yourself, no agents.
-- **Small backend**: `backend-dev-lite` only (it writes its own test).
-- **Medium backend** (several files, clear approach): `backend-dev` (tell it qa will test) -> `qa`.
-- **Large / design-heavy**: `architect` -> agree with Arkan -> docs -> `backend-dev` (+ `frontend-dev` in parallel once the contract is defined) -> `qa`.
+- **Every other task**: `architect` -> agree with Arkan -> docs -> `backend-dev` (+ `frontend-dev` in parallel once the contract is defined) -> `qa` where the rules below need it. `backend-dev-lite` is not picked directly any more.
 - **UI work**: `frontend-dev`, which uses the impeccable plugin. If it replies `NEEDS_IMPECCABLE`, run the impeccable command yourself in the main session.
-- **Bug**: small -> `backend-dev-lite`; otherwise `qa` writes a failing test first, `backend-dev` fixes, `qa` confirms.
+- **Bug**: `architect` first; then `qa` writes a failing test, `backend-dev` fixes, `qa` confirms.
 
 ### Architect: agree first, then docs, then code (D-058)
 The architect is a subagent and cannot talk to Arkan; the tech lead carries the conversation.
