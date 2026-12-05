@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -230,6 +231,9 @@ func trashEmpty(args []string, stdout, stderr io.Writer) int {
 // ctx ends. Retention comes from pair.TrashExpired; "forever" never expires.
 func purgeTrashes(ctx context.Context, a *app, pairs func() []*pairDaemon, log *slog.Logger) {
 	purge := func() {
+		if a.cfg.Daemon.OwnConfig { // set-aside copies of CloudFerry's own config only (D-064)
+			purgeUnreadableConfigs(filepath.Dir(a.cfg.Daemon.RcloneConfig), time.Now(), log)
+		}
 		for _, d := range pairs() {
 			n, err := trash.Trash{Root: a.paths(d.pair.Name).Trash}.Purge(d.pair.TrashExpired, time.Now())
 			if err != nil {

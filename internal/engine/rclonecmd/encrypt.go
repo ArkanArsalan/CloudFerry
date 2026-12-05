@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -19,6 +22,77 @@ import (
 // KeyName is the credential-store name of the key of CloudFerry's own rclone
 // config (FR-23c, D-035).
 const KeyName = "rclone-config-key"
+
+// KeyNameFor is the credential-store name of the key of one config file: one
+// key per file, so another CloudFerry install never shares or clears it.
+// scripts/uninstall.sh computes the same name with sha256sum.
+func KeyNameFor(cfgPath string) string {
+	if abs, err := filepath.Abs(cfgPath); err == nil {
+		cfgPath = abs
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(cfgPath)))
+	return KeyName + "-" + hex.EncodeToString(sum[:])[:16]
+}
+
+// KeyStatus is what CheckKey found.
+type KeyStatus int
+
+// Key states. Only KeyMissing allows the recovery (set the config aside).
+const (
+	KeyOK      KeyStatus = iota // the key is stored and readable
+	KeyMissing                  // the keyring works and the key is not in it
+	KeyLocked                   // the credential store is not usable (locked, no service)
+	KeyError                    // anything else: unknown, so never treated as missing
+)
+
+const probeName = "keyring-probe"
+
+// CheckKey says whether the key called name is missing from a working
+// keyring. It is KeyMissing only if the lookup says "not found", a probe
+// secret can be written and read back, and a second lookup still says "not
+// found": a dismissed unlock prompt can look like "not found" otherwise.
+func CheckKey(ctx context.Context, store platform.Secrets, name string) KeyStatus {
+	if st, done := lookupStatus(ctx, store, name); done {
+		return st
+	}
+	probe, err := newKey()
+	if err != nil {
+		return KeyError
+	}
+	if err := store.Set(ctx, probeName, probe); err != nil {
+		return failStatus(err)
+	}
+	back, err := store.Get(ctx, probeName)
+	if err != nil {
+		return failStatus(err)
+	}
+	if back != probe {
+		return KeyError
+	}
+	if st, done := lookupStatus(ctx, store, name); done {
+		return st
+	}
+	return KeyMissing
+}
+
+// lookupStatus reads the key; done is false only when it is not found.
+func lookupStatus(ctx context.Context, store platform.Secrets, name string) (st KeyStatus, done bool) {
+	_, err := store.Get(ctx, name)
+	switch {
+	case err == nil:
+		return KeyOK, true
+	case errors.Is(err, platform.ErrSecretNotFound):
+		return KeyMissing, false
+	}
+	return failStatus(err), true
+}
+
+func failStatus(err error) KeyStatus {
+	if errors.Is(err, platform.ErrSecretsUnavailable) {
+		return KeyLocked
+	}
+	return KeyError
+}
 
 // EncryptState is what EnsureEncrypted found or did.
 type EncryptState string
@@ -63,7 +137,7 @@ func PasswordCommand(exe string, args ...string) string {
 
 // ConfigCrypt encrypts and decrypts one rclone config file with rclone's own
 // `config encryption` commands. PassCmd must print the key held in Store
-// under KeyName; the key is never in argv, in a file or in the environment.
+// under KeyNameFor(Config); the key is never in argv, in a file or in the environment.
 type ConfigCrypt struct {
 	RclonePath string
 	Config     string // absolute path of CloudFerry's own rclone config
@@ -118,7 +192,8 @@ func (c ConfigCrypt) Ensure(ctx context.Context) (EncryptState, error) {
 	case enc:
 		return Encrypted, nil
 	}
-	key, err := c.Store.Get(ctx, KeyName)
+	name := KeyNameFor(c.Config)
+	key, err := c.Store.Get(ctx, name)
 	switch {
 	case err == nil:
 		// A key from an earlier run that stored it but did not finish.
@@ -126,13 +201,13 @@ func (c ConfigCrypt) Ensure(ctx context.Context) (EncryptState, error) {
 		if key, err = newKey(); err != nil {
 			return Failed, err
 		}
-		if err := c.Store.Set(ctx, KeyName, key); err != nil { // 1. store the key FIRST
+		if err := c.Store.Set(ctx, name, key); err != nil { // 1. store the key FIRST
 			return stateOf(err), err
 		}
 	default:
 		return stateOf(err), err
 	}
-	back, err := c.Store.Get(ctx, KeyName) // the key must really be readable
+	back, err := c.Store.Get(ctx, name) // the key must really be readable
 	if err != nil {
 		return stateOf(err), err
 	}
@@ -146,6 +221,34 @@ func (c ConfigCrypt) Ensure(ctx context.Context) (EncryptState, error) {
 		return Failed, errors.New("rclone reported success but the config is not encrypted")
 	}
 	return Encrypted, nil
+}
+
+// Migrate copies the old shared key (KeyName) to the per-config name when only
+// the old one exists. It never deletes the old entry: another install may
+// still use it. Call it for an encrypted config.
+func (c ConfigCrypt) Migrate(ctx context.Context) error {
+	name := KeyNameFor(c.Config)
+	if _, err := c.Store.Get(ctx, name); !errors.Is(err, platform.ErrSecretNotFound) {
+		return err // nil: already there
+	}
+	old, err := c.Store.Get(ctx, KeyName)
+	if errors.Is(err, platform.ErrSecretNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := c.Store.Set(ctx, name, old); err != nil {
+		return err
+	}
+	back, err := c.Store.Get(ctx, name)
+	if err != nil {
+		return err
+	}
+	if back != old {
+		return errors.New("the credential store did not return the copied key")
+	}
+	return nil
 }
 
 func stateOf(err error) EncryptState {

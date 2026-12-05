@@ -76,8 +76,8 @@ func TestEnsureKeyFirstAndPlainKept(t *testing.T) {
 	if state, err := c.Ensure(context.Background()); state != Failed || err == nil {
 		t.Fatalf("state %v err %v, want failed", state, err)
 	}
-	if !reflect.DeepEqual(st.ops, []string{"get", "set", "get"}) || len(st.vals[KeyName]) < 43 {
-		t.Fatalf("ops %v key %q: want get,set,get and a 32-byte base64 key", st.ops, st.vals[KeyName])
+	if !reflect.DeepEqual(st.ops, []string{"get", "set", "get"}) || len(st.vals[KeyNameFor(cfg)]) < 43 {
+		t.Fatalf("ops %v key %q: want get,set,get and a 32-byte base64 key", st.ops, st.vals[KeyNameFor(cfg)])
 	}
 	if b, _ := os.ReadFile(cfg); string(b) != content {
 		t.Fatalf("plain config changed: %q", b)
@@ -167,7 +167,7 @@ func TestRealEncryptedRoundTrip(t *testing.T) {
 	}
 	e.write(e.local, "a.txt", "alpha")
 	e.link() // before encryption: link() runs rclone without a password command
-	store := &memStore{vals: map[string]string{KeyName: "KEYVALUE"}}
+	store := &memStore{vals: map[string]string{KeyNameFor(e.cfg): "KEYVALUE"}}
 	e.runner.PasswordCommand = good
 	if state, err := e.runner.Crypt(store).Ensure(context.Background()); state != Encrypted || err != nil {
 		t.Fatalf("Ensure: %v %v", state, err)

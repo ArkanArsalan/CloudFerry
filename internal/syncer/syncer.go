@@ -834,6 +834,9 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 			s.backoff(StateBackoff, reason)
 		case engine.Offline:
 			s.backoff(StateOffline, reason)
+		case engine.KeyMissing: // only a new sign-in helps: no backoff retries
+			s.setState(StateAuthRequired, reason)
+			return
 		case engine.AuthRequired:
 			if s.cfg.AuthHelp != "" {
 				reason = strings.TrimSpace(reason + " " + s.cfg.AuthHelp)

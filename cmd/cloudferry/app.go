@@ -270,7 +270,7 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 	}
 	r := &rclonecmd.Runner{RclonePath: rpath, RcloneConfig: s.cfg.Daemon.RcloneConfig, InnerMounts: s.inner}
 	if s.cfg.Daemon.OwnConfig { // own-config mode only: advanced mode never gets the flag (D-035)
-		if r.PasswordCommand, err = ownPassCmd(); err != nil {
+		if r.PasswordCommand, err = ownPassCmd(s.cfg.Daemon.RcloneConfig); err != nil {
 			return nil, err
 		}
 	}
@@ -610,6 +610,8 @@ func describeOutcome(o engine.Outcome, pair string, maxDelete int) string {
 		return "the cloud service wants you to sign in again; fix the rclone remote (\"rclone config reconnect <remote>:\") and sync again"
 	case engine.KeyUnavailable:
 		return rclonecmd.KeyUnavailableMessage
+	case engine.KeyMissing:
+		return rclonecmd.KeyMissingMessage
 	case engine.DeleteGuard:
 		return fmt.Sprintf("blocked: this sync would delete more than %d%% of the files. Nothing was deleted. If the deletions are intended, run \"cloudferry sync --confirm-deletes %s\"", maxDelete, pair)
 	case engine.PartlyBlocked:

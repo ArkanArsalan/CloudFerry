@@ -267,10 +267,14 @@ const (
 	// rest (Result.Blocked) are stopped by the delete guard or a missing
 	// folder. Nothing else went wrong.
 	PartlyBlocked
+	// KeyMissing: the keyring works but the key of CloudFerry's own rclone
+	// config is gone (checked with a probe, see rclonecmd.CheckKey). Only a new
+	// sign-in helps; nothing ran and nothing was deleted.
+	KeyMissing
 )
 
 var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
-	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "KeyUnavailable", "PartlyBlocked"}
+	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "KeyUnavailable", "PartlyBlocked", "KeyMissing"}
 
 func (o Outcome) String() string {
 	if o >= 0 && int(o) < len(outcomeNames) {

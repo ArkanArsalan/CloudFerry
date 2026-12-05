@@ -71,10 +71,13 @@ func pairOf(d *pairDaemon) api.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
 	linked, watchFail, authOK, signedOut := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK(), d.sw.st.SignedOut
-	moveNote := d.sw.st.CloudMove.note()
+	moveNote, signOutNote := d.sw.st.CloudMove.note(), d.sw.signOutNote
 	d.sw.mu.Unlock()
 	if signedOut { // D-053: the sign-in expired state, with its own reason
 		st.State, st.Reason = syncer.StateAuthRequired, signedOutReason
+		if signOutNote != "" {
+			st.Reason = signOutNote
+		}
 	}
 	if watchFail != "" {
 		st.Reason = watchFail

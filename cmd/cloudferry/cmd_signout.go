@@ -29,13 +29,18 @@ func cmdSignOut(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
-	if _, err := cl.SignOut(p.Name); err != nil {
+	pr, err := cl.SignOut(p.Name)
+	if err != nil {
 		if errors.Is(err, api.ErrNoDaemon) {
 			fmt.Fprintln(stderr, "cloudferry signout: cloudferry is not running; start it with `cloudferry run` or `cloudferry service install`")
 		} else {
 			fmt.Fprintf(stderr, "cloudferry signout: %v\n", err)
 		}
 		return 1
+	}
+	if pr.Reason == signedOutSetAsideNote {
+		fmt.Fprintf(stdout, "%s\nSign in again with \"cloudferry login %s\".\n", signedOutSetAsideNote, p.Name)
+		return 0
 	}
 	fmt.Fprintf(stdout, "Signed out of iCloud for pair %s. Syncing is stopped; your files and folders stay on this computer and in iCloud.\nSign in again with \"cloudferry login %s\".\n", p.Name, p.Name)
 	return 0

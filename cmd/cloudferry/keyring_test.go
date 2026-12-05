@@ -60,11 +60,11 @@ func withStore(t *testing.T, s platform.Secrets) {
 // stderr, nothing on stdout) when the keyring cannot give it.
 func TestRcloneConfigPass(t *testing.T) {
 	var out, errb bytes.Buffer
-	if code := rcloneConfigPass(&testStore{vals: map[string]string{rclonecmd.KeyName: "K3Y"}}, &out, &errb); code != 0 || out.String() != "K3Y\n" || errb.Len() != 0 {
+	if code := rcloneConfigPass(&testStore{vals: map[string]string{rclonecmd.KeyName: "K3Y"}}, "", &out, &errb); code != 0 || out.String() != "K3Y\n" || errb.Len() != 0 {
 		t.Fatalf("code %d out %q err %q", code, out.String(), errb.String())
 	}
 	out.Reset()
-	if code := rcloneConfigPass(&testStore{err: platform.ErrSecretsUnavailable}, &out, &errb); code != 1 || out.Len() != 0 || errb.Len() == 0 {
+	if code := rcloneConfigPass(&testStore{err: platform.ErrSecretsUnavailable}, "", &out, &errb); code != 1 || out.Len() != 0 || errb.Len() == 0 {
 		t.Fatalf("locked: code %d out %q err %q", code, out.String(), errb.String())
 	}
 	if code := cmdInternal([]string{"nope"}, &out, &errb); code != 2 {

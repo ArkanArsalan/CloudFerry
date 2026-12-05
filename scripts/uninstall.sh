@@ -72,10 +72,15 @@ if [ "$PURGE" = 1 ]; then
 		read -r -p 'Type "delete" to continue: ' ans
 		if [ "$ans" = delete ]; then
 			for d in "${dirs[@]}"; do rm -rf -- "$d"; done
-			if command -v secret-tool >/dev/null; then
-				secret-tool clear application cloudferry kind rclone-config-key 2>/dev/null || true
+			if command -v secret-tool >/dev/null && command -v sha256sum >/dev/null; then
+				# Only the key of THIS config file (same name as rclonecmd.KeyNameFor): other
+				# installs on this desktop keep theirs.
+				conf_hash=$(printf '%s' "${CONF%/}/cloudferry/rclone.conf" | sha256sum | cut -c1-16)
+				secret-tool clear application cloudferry kind "rclone-config-key-$conf_hash" 2>/dev/null || true
 			fi
-			say "Settings, state, trash and the keyring entry are deleted."
+			say "Settings, state, trash and this install's keyring entry are deleted."
+			say "The old shared entry (older versions) is not touched; to remove it by hand:"
+			say "  secret-tool clear application cloudferry kind rclone-config-key"
 		else
 			say "Cancelled; settings were kept."
 		fi

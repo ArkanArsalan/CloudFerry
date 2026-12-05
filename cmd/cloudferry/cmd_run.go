@@ -51,6 +51,8 @@ type stateWriter struct {
 	lastKey   string
 	logged    map[string]bool
 	watchFail string // set when the watcher stopped with an error
+	// signOutNote is shown instead of signedOutReason after a sign-out that set the config aside (not persisted).
+	signOutNote string
 
 	rules    *notifyRules // nil: notifications are off
 	provider string

@@ -287,7 +287,7 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 		st.State = syncer.StateOffline
 	case engine.PartlyBlocked:
 		st.State = syncer.StateAttention
-	case engine.AuthRequired:
+	case engine.AuthRequired, engine.KeyMissing:
 		st.State = syncer.StateAuthRequired
 	default:
 		st.State = syncer.StateBlocked

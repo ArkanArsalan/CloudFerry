@@ -297,12 +297,8 @@ func (o loginOpts) begin(ctx context.Context) (loginResult, error) {
 // If the config cannot be encrypted (no keyring) the sign-in goes on with the
 // plain file.
 func (o loginOpts) editConfig(ctx context.Context, obscured string) error {
-	if o.Crypt != nil {
-		if enc, _ := rclonecmd.ConfigIsEncrypted(o.Config); enc {
-			if err := o.Crypt.Remove(ctx); err != nil {
-				return fmt.Errorf("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): %w", err)
-			}
-		}
+	if _, err := o.openConfigForEdit(ctx); err != nil { // a set-aside config just means a fresh one is made
+		return err
 	}
 	err := upsertRemote(o.Config, o.Remote, "iclouddrive", o.AppleID, obscured)
 	if o.Crypt != nil {

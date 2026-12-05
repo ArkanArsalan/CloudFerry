@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
-	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 )
 
@@ -76,22 +75,25 @@ func removeSession(path, name string) (appleID string, err error) {
 // signOutConfig removes the session from the own config like editConfig edits
 // it: an encrypted config is decrypted for the edit and encrypted again right
 // after, even if the edit failed.
-func (o loginOpts) signOutConfig(ctx context.Context) (string, error) {
-	if o.Crypt != nil {
-		if enc, _ := rclonecmd.ConfigIsEncrypted(o.Config); enc {
-			if err := o.Crypt.Remove(ctx); err != nil {
-				return "", fmt.Errorf("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): %w", err)
-			}
-		}
+//
+// If the key of the encrypted config is gone from a working keyring, the
+// config is set aside (never deleted) and the note says so (D-064).
+func (o loginOpts) signOutConfig(ctx context.Context) (appleID, note string, err error) {
+	setAside, err := o.openConfigForEdit(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if setAside {
+		return "", signedOutSetAsideNote, nil
 	}
 	id, err := removeSession(o.Config, o.Remote)
 	if o.Crypt != nil {
 		_, _ = o.Crypt.Ensure(ctx)
 	}
 	if err != nil {
-		return "", fmt.Errorf("cannot remove the sign-in from the rclone config: %w", err)
+		return "", "", fmt.Errorf("cannot remove the sign-in from the rclone config: %w", err)
 	}
-	return id, nil
+	return id, "", nil
 }
 
 // isSignedOut is true from the moment a sign-out starts until a sign-in
@@ -190,12 +192,13 @@ func (b *daemonBackend) removeSignedInSession(ctx context.Context, d *pairDaemon
 	}
 	b.onb.loginMu.Lock()
 	defer b.onb.loginMu.Unlock()
-	id, err := o.signOutConfig(ctx)
+	id, note, err := o.signOutConfig(ctx)
 	if err != nil {
 		return err
 	}
 	d.sw.mu.Lock()
 	defer d.sw.mu.Unlock()
+	d.sw.signOutNote = note
 	d.sw.st.SignedOut, d.sw.st.Paused = true, true
 	d.sw.st.SignedOutID, d.sw.st.LoginID = "", ""
 	if id != "" {
@@ -256,6 +259,7 @@ func (b *daemonBackend) finishSignIn(d *pairDaemon) error {
 	}
 	d.sw.mu.Lock()
 	d.sw.st.SignedOut, d.sw.st.Paused = false, false
+	d.sw.signOutNote = ""
 	d.sw.st.SignedOutID, d.sw.st.LoginID = "", ""
 	d.sw.st.AuthOKAt = time.Now()
 	_ = d.sw.write(d.s.Status()) // logs its own failure

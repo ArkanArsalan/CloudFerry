@@ -21,6 +21,7 @@ const (
 	sigInterrupted
 	sigCritical
 	sigKey
+	sigKeyMissing
 	numSignals
 )
 
@@ -65,6 +66,9 @@ var patterns = []pattern{
 	{sig: sigKey, text: "unable to decrypt configuration"},
 	{sig: sigKey, text: "couldn't decrypt configuration"},
 	{sig: sigKey, text: "enter configuration password"},
+	// Printed by `cloudferry internal rclone-config-pass` when the key is gone
+	// although the keyring works (rcloneConfigPass in cmd/cloudferry).
+	{sig: sigKeyMissing, text: "rclone config key missing (keyring works)"},
 	// UNVERIFIED (offline):
 	{sig: sigOffline, text: "no such host", skipInfo: true},
 	{sig: sigOffline, text: "dial tcp", skipInfo: true},
@@ -98,6 +102,9 @@ var patterns = []pattern{
 // KeyUnavailableMessage is the reason shown for a config whose key cannot be read.
 const KeyUnavailableMessage = "CloudFerry's rclone config is encrypted and its key could not be read: unlock your keyring (log in to the desktop session or unlock the Secret Service), then it continues by itself. Nothing was changed or deleted"
 
+// KeyMissingMessage is the reason shown when the key of the config was removed from a working keyring.
+const KeyMissingMessage = "CloudFerry's saved sign-in can no longer be opened because its key was removed from your keyring. Sign in again to continue. Nothing was changed or deleted"
+
 // classify decides the outcome from the exit code, whether this runner
 // interrupted the process, and the log signals (D-024 item 4). Priority is
 // the order of the checks below.
@@ -118,6 +125,8 @@ func classifyLog(exit int, st *logState) (engine.Outcome, string) {
 	switch {
 	case exit == 0:
 		return engine.OK, "sync completed"
+	case seen(sigKeyMissing):
+		return engine.KeyMissing, KeyMissingMessage
 	case seen(sigKey):
 		// First after OK: rclone never got to read the config, so no other signal is real.
 		return engine.KeyUnavailable, KeyUnavailableMessage

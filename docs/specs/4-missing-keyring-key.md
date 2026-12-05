@@ -70,3 +70,12 @@ The hourly purge loop (`cmd_run.go`, next to `purgeTrashes`) removes `rclone.con
 7. Migration: an encrypted config with only the old entry is readable (password-command fallback). After `ensureEncrypted` both entries exist and the old one was not deleted. `Ensure` on a plain config never uses the old key.
 8. uninstall hash: the shell hash of a fixed path equals `KeyNameFor`. The test is skipped if `sha256sum` is missing.
 9. Retention: a set-aside file 31 days old is removed; a 29-day-old one, one with a bad or future timestamp, and `rclone.conf` itself are kept.
+
+## As built (2026-12-05)
+Small choices made while building, within the spec (told to Arkan):
+- The plain sign-out message is kept in memory only. It replaces the signed-out reason until the next sign-in; after a daemon restart the normal signed-out reason shows. `cloudferry signout` prints it.
+- The 30-day purge runs only in own-config mode, and only for files next to `rclone.conf` named `rclone.conf.unreadable-<timestamp>`. A file set aside by hand without a timestamp is never removed.
+- Recovery (set-aside and the `KeyMissing` marker) needs both the per-config name and the old shared name to be missing, so an upgraded install with only the old key is never set aside (test `TestOldSharedKeyOnlyNeverSetsAside`).
+- `cloudferry keyring status` shows the key state only (OK, missing, locked), without the raw keyring error text.
+- The probe secret `keyring-probe` stays in the keyring after a check; it holds a random value and nothing reads it.
+- Not tested against a real Secret Service (fakes only), e.g. a dismissed unlock prompt.
