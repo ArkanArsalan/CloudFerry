@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
@@ -27,6 +28,14 @@ func (e *realEnv) seedRemote() {
 	e.write(e.remote, "only-remote.txt", "R")
 	e.write(e.remote, "same.txt", "same")
 	e.write(e.remote, "doc.txt", "cloud version!")
+	// The tests expect a tie (both versions kept, D-051 c). Set it: on a slow
+	// machine the two writes are more than quickModWindow apart.
+	at := time.Now().Add(-time.Hour)
+	for _, side := range []string{e.local, e.remote} {
+		if err := os.Chtimes(filepath.Join(side, "doc.txt"), at, at); err != nil {
+			e.t.Fatal(err)
+		}
+	}
 }
 
 // files lists every file under dir (slash paths).

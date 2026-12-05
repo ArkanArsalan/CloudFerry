@@ -112,3 +112,4 @@ One line per completed task, newest last.
 - 2026-12-05 T-1.0.23: fixed three flaky checks (self-test `cmd | grep -q` under pipefail killed cmd with SIGPIPE; TestStartAndDebounce margins too small; TestChecksOneAtATimeAndAlongsideALink did not wait for rclone to start); added docs/specs/ for agreed designs (D-058). Tests and docs only.
 - 2026-12-05 T-1.0.24: release notes moved to docs/release-notes/, testing guides to docs/testing/ (D-059); live links updated.
 - 2026-12-05 T-1.0.25: TestManyDirectories no longer assumes the watcher's initial walk ends within 1 s (flaky in CI). Test only.
+- 2026-12-05 T-1.0.25: first-link tests set equal file times (a slow machine made the cloud copy newer, D-051); journal visibility tests read all new lines, cap their writers and disable compaction. Tests only.

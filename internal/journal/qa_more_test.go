@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -140,8 +142,7 @@ func TestMarkSemanticsInFlight(t *testing.T) {
 		if m > rm {
 			aheadOfReturn++
 		}
-		data := tailOf(t, p, 256<<10)
-		if !bytes.Contains(data, []byte(fmt.Sprintf(`{"s":%d,`, m))) && m != 0 {
+		if m != 0 && !inFile(t, p, 256<<10, m) {
 			t.Fatalf("Mark %d visible but not in the file", m)
 		}
 	}
@@ -160,7 +161,9 @@ func TestMarkSemanticsInFlight(t *testing.T) {
 // visible only after its record is in the file.
 func TestVisibilityImpliesOnDisk(t *testing.T) {
 	p := newPath(t)
-	j := openT(t, p, WithCompactSize(1<<30))
+	// No compaction by either trigger: it may drop an acked line between the
+	// observation and the read, so the file must only grow here.
+	j := openT(t, p, WithCompactSize(1<<62), WithCompactDead(1<<30))
 	defer j.Close()
 	var stop atomic.Bool
 	var wg sync.WaitGroup
@@ -168,7 +171,8 @@ func TestVisibilityImpliesOnDisk(t *testing.T) {
 		wg.Add(1)
 		go func(g int) {
 			defer wg.Done()
-			for i := 0; !stop.Load(); i++ {
+			// Bounded, so that a slow machine cannot grow the file without limit.
+			for i := 0; i < 20000 && !stop.Load(); i++ {
 				if _, err := j.Append(w(fmt.Sprintf("g%d/%d", g, i))); err != nil {
 					t.Error(err)
 					return
@@ -189,16 +193,35 @@ func TestVisibilityImpliesOnDisk(t *testing.T) {
 			time.Sleep(200 * time.Microsecond)
 		}
 	}()
-	var maxSeen uint64
-	for i := 0; i < 1500; i++ {
+	file, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	onDisk := map[uint64]bool{}
+	var rest []byte // an incomplete last line, finished by a later read
+	// Keep looking while the writers make progress, not for a fixed count only.
+	for i := 0; i < 1500 || j.Mark() < 20000; i++ {
 		pe := j.Pending() // observe memory first, then disk
 		cnt := j.PendingCount()
-		data := tailOf(t, p, 1<<20)
+		more, err := io.ReadAll(file) // only what was added since the last read
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := bytes.Split(append(rest, more...), []byte("\n"))
+		rest = lines[len(lines)-1]
+		for _, l := range lines[:len(lines)-1] {
+			if _, after, ok := bytes.Cut(l, []byte(`{"s":`)); ok {
+				num, _, _ := bytes.Cut(after, []byte(","))
+				if seq, err := strconv.ParseUint(string(num), 10, 64); err == nil {
+					onDisk[seq] = true
+				}
+			}
+		}
 		for _, e := range pe {
-			if !bytes.Contains(data, []byte(fmt.Sprintf(`{"s":%d,`, e.Seq))) {
+			if !onDisk[e.Seq] {
 				t.Fatalf("pending seq %d not in file", e.Seq)
 			}
-			maxSeen = max(maxSeen, e.Seq)
 		}
 		_ = cnt
 	}
@@ -210,6 +233,17 @@ func TestVisibilityImpliesOnDisk(t *testing.T) {
 	if j2.Damaged() {
 		t.Fatal("damaged")
 	}
+}
+
+func hasSeq(data []byte, seq uint64) bool {
+	return bytes.Contains(data, []byte(fmt.Sprintf(`{"s":%d,`, seq)))
+}
+
+// inFile looks in the last n bytes first, then in the whole file: on a slow
+// machine newer lines can push the wanted one out of the tail.
+func inFile(t *testing.T, p string, n int64, seq uint64) bool {
+	t.Helper()
+	return hasSeq(tailOf(t, p, n), seq) || hasSeq(tailOf(t, p, 1<<62), seq)
 }
 
 func tailOf(t *testing.T, p string, n int64) []byte {
