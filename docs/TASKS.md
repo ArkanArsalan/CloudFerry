@@ -5,9 +5,9 @@
 - **Done:** v0.1 to v0.6 are built and passed QA (the COPR build moved into v1.0).
 - **Only one milestone is left: v1.0, the public release (D-043).**
 - **Waiting for Arkan:**
-  1. Real-iCloud and on-screen tests: the app (`docs/reports/M-0.5.md`), folder toggles (`docs/reports/M-0.2.md`, part 1), Nautilus (`docs/TESTING-v0.4.md`), keyring.
+  1. Real-iCloud and on-screen tests: the app (`docs/reports/M-0.5.md`), folder toggles (`docs/reports/M-0.2.md`, part 1), Nautilus (`docs/testing/TESTING-v0.4.md`), keyring.
   2. The four questions at the end of `docs/reports/M-0.2.md` (part 3): new folders in folder mode, small-folder delete guard, fast single-file upload, license + COPR name.
-- **Status 2026-11-16:** everything buildable for v1.0 is done and reviewed (T-1.0.2–T-1.0.5, T-1.0.6…T-1.0.9, T-1.0.11 preparation; `docs/reports/M-1.0.md` + addendum). **WAITING for Arkan:** `make selftest`, then the real-iCloud checklist in `docs/TESTING-v1.0.md` (findings become more T-1.0.1 fixes), then publishing (Fedora account for COPR, tag, GitHub release).
+- **Status 2026-11-16:** everything buildable for v1.0 is done and reviewed (T-1.0.2–T-1.0.5, T-1.0.6…T-1.0.9, T-1.0.11 preparation; `docs/reports/M-1.0.md` + addendum). **WAITING for Arkan:** `make selftest`, then the real-iCloud checklist in `docs/testing/TESTING-v1.0.md` (findings become more T-1.0.1 fixes), then publishing (Fedora account for COPR, tag, GitHub release).
 - **v2.0 (later):** download on click (D-046).
 
 ## How this file works
@@ -163,6 +163,7 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.21 | **Harden (audit `.impeccable/audit/2026-11-22T16-31-02Z__app-frontend.md`, P1 + P2):** dark-mode danger-fill text contrast, error toasts stay until dismissed, keyboard-focusable scroll boxes | 27, 31 | done |
 | T-1.0.22 | **Visual redesign "The Ferry Timetable" (Arkan 2026-11-25: UI too generic):** new world for the whole app per `.impeccable/surfaces/app-frontend-src-app-tsx.md`: harbour-navy rail, bundled Overpass + Overpass Mono, route-board status banner with the ferry marker, timetable folder list. Layout, controls, copy and behaviour unchanged; status colours stay meaning-only | 27, 31 | done |
 | T-1.0.23 | **Flaky CI:** self-test pipes into `grep -q` failed under `pipefail` (check A4, SIGPIPE); `TestStartAndDebounce` timing margins widened; `TestChecksOneAtATimeAndAlongsideALink` waits for the first check instead of a fixed 500 ms. Tests only | — | done |
+| T-1.0.24 | **Docs folders:** release notes moved to `docs/release-notes/`, testing guides to `docs/testing/`; live links updated. Docs only | — | done |
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 

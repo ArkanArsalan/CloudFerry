@@ -21,7 +21,7 @@ Licensed under Apache-2.0. Not affiliated with Apple; iCloud is a trademark of A
 - From source with one command: `scripts/install.sh` (or `make install`). Remove with `scripts/uninstall.sh`.
 - From COPR as three packages (`cloudferry`, `cloudferry-app`, `cloudferry-nautilus`): coming soon.
 
-See [INSTALL.md](INSTALL.md).
+See [INSTALL.md](../INSTALL.md).
 
 ## Known limits
 

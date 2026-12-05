@@ -34,7 +34,7 @@ CloudFerry does not run any of these. COPR builds from the GitHub repo with the 
 3. Make sure everything is committed and pushed to https://github.com/ArkanArsalan/CloudFerry, then tag: `git tag v1.0.0 && git push origin v1.0.0`. (`make tarball` uses `git archive HEAD`, so the tag and the built commit must match.)
 4. In the project: Packages, New package, source type "SCM". Clone URL `https://github.com/ArkanArsalan/CloudFerry.git`, committish `v1.0.0`, subdirectory empty, spec file empty, "Build SRPM with" = `make srpm`, and the srpm method path `.copr/Makefile`. Submit the build. (Optional: turn on auto-rebuild via webhook, or build by hand per tag.)
 5. After it succeeds, on a clean Fedora 45 machine: `sudo dnf copr enable <fas-user>/cloudferry`, `sudo dnf install cloudferry cloudferry-app cloudferry-nautilus`, and run the checks from "Build and check". Then replace `<fas-user>` in `README.md` and `docs/INSTALL.md` with your FAS name and commit.
-6. GitHub release with the tarball: `make tarball` (writes `dist/cloudferry-1.0.0.tar.gz`), then `gh release create v1.0.0 dist/cloudferry-1.0.0.tar.gz --title "CloudFerry 1.0.0" --notes-file docs/RELEASE-NOTES-1.0.0.md`.
+6. GitHub release with the tarball: `make tarball` (writes `dist/cloudferry-1.0.0.tar.gz`), then `gh release create v1.0.0 dist/cloudferry-1.0.0.tar.gz --title "CloudFerry 1.0.0" --notes-file docs/release-notes/RELEASE-NOTES-1.0.0.md`.
 
 Real-iCloud testing is still pending at 1.0.0 (stated in the release notes); do it before announcing.
 

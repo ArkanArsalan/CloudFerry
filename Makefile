@@ -18,7 +18,7 @@ install:
 uninstall:
 	scripts/uninstall.sh $(ARGS)
 
-# Sandboxed end-to-end self-test (fake HOME, local directory as the cloud; docs/TESTING-v1.0.md).
+# Sandboxed end-to-end self-test (fake HOME, local directory as the cloud; docs/testing/TESTING-v1.0.md).
 selftest: build
 	scripts/selftest.sh
 	scripts/selftest-features.sh

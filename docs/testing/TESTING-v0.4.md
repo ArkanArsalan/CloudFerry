@@ -1,6 +1,6 @@
 # Testing CloudFerry v0.4 (Nautilus integration) on Fedora
 
-Use the throwaway pair from `docs/TESTING-v0.1.md` (for example `~/CloudFerryTest`), with the daemon running (`cloudferry run`, or the service). Never use real documents.
+Use the throwaway pair from `docs/testing/TESTING-v0.1.md` (for example `~/CloudFerryTest`), with the daemon running (`cloudferry run`, or the service). Never use real documents.
 
 ## 1. Install
 
