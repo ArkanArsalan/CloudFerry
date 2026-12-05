@@ -64,7 +64,7 @@ app:
 
 # Dev copy of the desktop app with its OWN daemon (scripts/app-dev.sh): own socket, config and data in
 # .dev-sandbox/, starts with no folders linked, never touches your real folders or iCloud. Runs next to
-# the installed app. Vite on port 9246, window titled "CloudFerry (dev)".
+# the installed app. Vite on port 9246, window titled "CloudFerry TEST".
 app-dev:
 	scripts/app-dev.sh
 
@@ -72,7 +72,7 @@ app-dev:
 # real folders.
 app-dev-live:
 	mkdir -p app/frontend/dist && touch app/frontend/dist/.keep
-	cd app/frontend && npm run dev -- --port 9246 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
+	cd app/frontend && VITE_CLOUDFERRY_LIVE=1 npm run dev -- --port 9246 --strictPort & VITE=$$!; trap 'kill $$VITE' EXIT; \
 	cd app && CLOUDFERRY_APP_DEV=1 FRONTEND_DEVSERVER_URL=http://127.0.0.1:9246 CGO_ENABLED=0 go run -tags purego .
 
 # Packaging (FR-32, docs/RELEASE.md). The package version comes from the spec file; the spec

@@ -63,6 +63,8 @@ h1, h2, h3 { text-wrap: balance; }
 .appbar-in { max-width: 720px; margin: 0 auto; padding: 8px 16px 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
 .app-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; color: var(--rail-text); padding-bottom: 8px; }
 .app-title .icon { color: var(--ferry); }
+/* dev server only: an inverted plate, since yellow and the status tones are reserved */
+.test-badge { background: var(--rail-text); color: var(--rail); border-radius: 4px; padding: 0 8px; font-size: 12px; font-weight: 800; white-space: nowrap; }
 .tabs { position: relative; display: flex; gap: 2px; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
 .appbar :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .tab { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--rail-muted); padding: 8px 12px 9px; border-radius: 0; font-weight: 600; font-size: 14px; white-space: nowrap;

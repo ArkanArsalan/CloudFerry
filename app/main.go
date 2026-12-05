@@ -49,6 +49,15 @@ func instanceID() string {
 // D-Bus would hand the launch to the installed app.
 func devMode() bool { return os.Getenv("CLOUDFERRY_APP_DEV") != "" }
 
+// appName is shown in the window title and the tray, so a test copy cannot be
+// mistaken for the installed app.
+func appName() string {
+	if devMode() {
+		return "CloudFerry TEST"
+	}
+	return "CloudFerry"
+}
+
 // runtimeDir is where the daemon socket is. A dev copy may be pointed at another
 // daemon (scripts/app-dev.sh) with CLOUDFERRY_APP_RUNTIME_DIR.
 func runtimeDir() string {
@@ -96,12 +105,8 @@ func main() {
 	})
 	em.app = app
 
-	title := "CloudFerry"
-	if devMode() {
-		title += " (dev)"
-	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  title,
+		Title:  appName(),
 		Width:  760,
 		Height: 720,
 		URL:    startURL(parseLaunch(os.Args)),

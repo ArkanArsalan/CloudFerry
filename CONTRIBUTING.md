@@ -13,7 +13,10 @@ make lint         # gofmt and go vet
 make e2e          # end-to-end tests with the built binary (needs rclone)
 make selftest     # sandboxed run: fake HOME, a local folder plays the cloud
 make app-deps && make app   # the desktop app (separate Go module in app/)
+make app-dev      # the test app, next to your installed one
 ```
+
+**Release app and test app.** `make app-dev` starts "CloudFerry TEST": its own daemon, settings and folders in `.dev-sandbox/`, with a TEST badge in the header. Your installed CloudFerry keeps running. Do not sign in to a real cloud account in the test app. `make app-dev-live` is the same window connected to your real daemon and folders (badge "TEST · REAL FOLDERS"). `make app` builds a release app, without any badge.
 
 Before you open a pull request, make sure these are clean:
 

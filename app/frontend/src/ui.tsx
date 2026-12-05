@@ -46,6 +46,12 @@ export function Bar(props: { value: number | null; label: string }) {
   );
 }
 
+// Marks the test app (vite dev server) apart from the release app; production builds drop it.
+export function TestBadge() {
+  if (!import.meta.env.DEV) return null;
+  return <span className="test-badge">{import.meta.env.VITE_CLOUDFERRY_LIVE ? "TEST · REAL FOLDERS" : "TEST"}</span>;
+}
+
 export function Spinner() {
   return <span className="spinner" aria-hidden="true" />;
 }
