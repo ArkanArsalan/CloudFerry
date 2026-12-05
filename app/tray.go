@@ -29,10 +29,10 @@ func newTray(app *application.App, svc *bridge.Service, icon []byte, show func()
 	t := &tray{paused: map[string]bool{}}
 	t.st = app.SystemTray.New()
 	t.st.SetIcon(icon)
-	t.st.SetTooltip("CloudFerry")
-	t.tip = "CloudFerry"
+	t.st.SetTooltip(appName())
+	t.tip = appName()
 	t.menu = app.NewMenu()
-	t.menu.Add("Open CloudFerry").OnClick(func(*application.Context) { show() })
+	t.menu.Add("Open " + appName()).OnClick(func(*application.Context) { show() })
 	t.menu.AddSeparator()
 	t.menu.Add("Sync now").OnClick(func(*application.Context) { logErr(svc.SyncAll()) })
 	t.label = "Pause all"
@@ -92,12 +92,12 @@ func (t *tray) observe(name string, data any) {
 			}
 		}
 	}
-	label, tip := "Pause all", "CloudFerry"
+	label, tip := "Pause all", appName()
 	if t.allPaused() {
 		label = "Resume all"
 	}
 	if !t.up {
-		tip = "CloudFerry: not running"
+		tip = appName() + ": not running"
 	}
 	changedLabel, changedTip := label != t.label, tip != t.tip
 	t.label, t.tip = label, tip
