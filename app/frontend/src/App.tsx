@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Tab } from "./api";
 import { useStore } from "./store";
-import { Empty, Skeleton, Toasts } from "./ui";
+import { Empty, Skeleton, TestBadge, Toasts } from "./ui";
 import { Icon } from "./icons";
 import Onboarding from "./Onboarding";
 import Status from "./Status";
@@ -80,7 +80,7 @@ export default function App() {
     return (
       <>
         <header className="appbar setup-rail">
-          <div className="appbar-in"><span className="app-title"><Icon name="ferry" size={22} /> CloudFerry</span></div>
+          <div className="appbar-in"><span className="app-title"><Icon name="ferry" size={22} /> CloudFerry <TestBadge /></span></div>
         </header>
         <main className="wide">
           <Onboarding key={`${epoch}-${setup.pair}`} pair={setup.pair} legacy={setup.legacy} existing={pairs.map((p) => p.name)}
@@ -96,7 +96,7 @@ export default function App() {
     <>
       <header className="appbar">
         <div className="appbar-in">
-          <span className="app-title"><Icon name="ferry" size={22} /> CloudFerry</span>
+          <span className="app-title"><Icon name="ferry" size={22} /> CloudFerry <TestBadge /></span>
           {up === true && (
             <nav className="tabs" aria-label="Sections" ref={nav}>
               {TABS.map((t) => (
