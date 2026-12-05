@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag like v1.0.0 or v1.0.0-rc2: this builds the .rpm, .deb and .tar.gz,
-# test-installs the packages on clean Fedora and Ubuntu, and attaches them to the
+# Push a tag like v1.0.0 or v1.0.0-rc2: this builds the .rpm, .deb, Arch package and
+# .tar.gz (each with its own tested rclone, D-063), test-installs the packages on clean
+# Fedora, openSUSE, Ubuntu and Arch, and attaches them to the
 # GitHub release for that tag (created if missing; a tag with "-" is a pre-release).
 # It can also be run by hand for an existing tag (Actions → Release → Run workflow).
 
@@ -20,6 +21,7 @@ permissions:
 env:
   NFPM_VERSION: v2.41.0
   GIT_CLIFF_VERSION: 2.14.2
+  CF_RCLONE_PIN: 1.75.2   # the rclone the packages carry; keep it equal to ci.yml
 
 jobs:
   build:
@@ -53,7 +55,9 @@ jobs:
           export PATH="$(go env GOPATH)/bin:$PATH"
           make build app
           ./bin/cloudferry version
-      - name: Build the .tar.gz, .rpm and .deb
+      - name: Download the bundled rclone (checksum-verified)
+        run: packaging/fetch-rclone.sh "$CF_RCLONE_PIN"
+      - name: Build the .tar.gz, .rpm, .deb and Arch package
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
@@ -62,10 +66,11 @@ jobs:
           packaging/make-release.sh "$VERSION"
           nfpm package -f packaging/nfpm/nfpm.yaml -p rpm -t dist/
           nfpm package -f packaging/nfpm/nfpm.yaml -p deb -t dist/
+          nfpm package -f packaging/nfpm/nfpm.yaml -p archlinux -t dist/
           # GitHub turns "~" (pre-release versions) into "." in file names; name the
           # files without it so SHA256SUMS matches. The version inside keeps "~".
           for f in dist/*~*; do [ -e "$f" ] && mv "$f" "${f//\~/-}"; done
-          cd dist && sha256sum cloudferry-*.tar.gz *.rpm *.deb >SHA256SUMS && cat SHA256SUMS
+          cd dist && sha256sum cloudferry-*.tar.gz *.rpm *.deb *.pkg.tar.zst >SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: packages
@@ -73,6 +78,7 @@ jobs:
             dist/*.tar.gz
             dist/*.rpm
             dist/*.deb
+            dist/*.pkg.tar.zst
             dist/SHA256SUMS
 
   test-rpm:
@@ -86,6 +92,7 @@ jobs:
       - run: |
           dnf install -y ./*.rpm
           cloudferry version
+          /usr/lib/cloudferry/rclone version | head -1
           test -x /usr/bin/cloudferry-app
           test -f /usr/share/applications/cloudferry-app.desktop
           systemctl --global is-enabled cloudferry.service
@@ -103,15 +110,68 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y ./*.deb
           cloudferry version
+          /usr/lib/cloudferry/rclone version | head -1
           test -x /usr/bin/cloudferry-app
           test -f /usr/share/applications/cloudferry-app.desktop
           systemctl --global is-enabled cloudferry.service
           sudo apt-get remove -y cloudferry
           ! systemctl --global is-enabled cloudferry.service 2>/dev/null
 
+  test-suse:
+    name: Install test (openSUSE Tumbleweed)
+    needs: build
+    runs-on: ubuntu-latest
+    container: opensuse/tumbleweed:latest
+    steps:
+      - run: zypper --non-interactive install tar gzip
+      - uses: actions/download-artifact@v4
+        with: { name: packages }
+      - run: |
+          zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm ./*.rpm
+          cloudferry version
+          /usr/lib/cloudferry/rclone version | head -1
+          test -x /usr/bin/cloudferry-app
+          systemctl --global is-enabled cloudferry.service
+
+  test-arch:
+    name: Install test (Arch)
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages }
+      - run: |
+          pacman -Syu --noconfirm
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          cloudferry version
+          /usr/lib/cloudferry/rclone version | head -1
+          test -x /usr/bin/cloudferry-app
+          test -f /usr/share/applications/cloudferry-app.desktop
+          systemctl --global is-enabled cloudferry.service
+          pacman -R --noconfirm cloudferry
+          ! systemctl --global is-enabled cloudferry.service 2>/dev/null
+
+  test-tarball:
+    name: Install test (.tar.gz, Debian as a user)
+    needs: build
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages }
+      - run: |
+          apt-get update -q && apt-get install -y -q libgtk-4-1 libwebkitgtk-6.0-4 systemd
+          useradd -m tester
+          tar -xzf cloudferry-*.tar.gz -C /home/tester && chown -R tester /home/tester
+          su tester -c 'cd ~/cloudferry-*/ && ./install.sh --no-service --no-nautilus'
+          su tester -c '~/.local/bin/cloudferry version && ~/.local/lib/cloudferry/rclone version | head -1'
+          su tester -c '~/cloudferry-*/uninstall.sh'
+          test ! -e /home/tester/.local/lib/cloudferry/rclone
+
   publish:
     name: Attach to the GitHub release
-    needs: [build, test-rpm, test-deb]
+    needs: [build, test-rpm, test-deb, test-suse, test-arch, test-tarball]
     runs-on: ubuntu-latest
     permissions:
       contents: write

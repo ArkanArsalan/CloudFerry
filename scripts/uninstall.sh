@@ -50,6 +50,9 @@ say "Removing programs, menu entry and icon..."
 run rm -f "$BIN/cloudferry" "$BIN/cloudferry-app" \
 	"$DATA/applications/cloudferry-app.desktop" \
 	"$DATA/icons/hicolor/scalable/apps/cloudferry.svg"
+# The rclone that came with a release download (only CloudFerry's own copy).
+run rm -f "$HOME/.local/lib/cloudferry/rclone"
+[ "$DRY" = 1 ] || rmdir "$HOME/.local/lib/cloudferry" 2>/dev/null || true
 if [ "$DRY" != 1 ]; then
 	if command -v update-desktop-database >/dev/null; then update-desktop-database "$DATA/applications" 2>/dev/null || true; fi
 	if command -v gtk-update-icon-cache >/dev/null; then gtk-update-icon-cache -q -t "$DATA/icons/hicolor" 2>/dev/null || true; fi

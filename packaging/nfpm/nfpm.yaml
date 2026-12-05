@@ -1,7 +1,9 @@
-# Builds the downloadable .rpm and .deb (docs/RELEASE.md). Run by .github/workflows/release.yml:
-#   VERSION=1.0.0-rc1 nfpm package -f packaging/nfpm/nfpm.yaml -p rpm -t dist/
+# Builds the downloadable .rpm, .deb and Arch package (docs/RELEASE.md). Run by .github/workflows/release.yml:
+#   VERSION=1.0.0-rc1 nfpm package -f packaging/nfpm/nfpm.yaml -p rpm -t dist/   (also -p deb, -p archlinux)
 # Paths are relative to the repository root. The binaries must already be built
-# (make build app).
+# (make build app), and packaging/fetch-rclone.sh must have run: every package
+# carries its own tested rclone in /usr/lib/cloudferry/ (D-063), so no distribution
+# rclone is needed (Debian and Ubuntu ship one that is too old for iCloud).
 name: cloudferry
 arch: amd64
 platform: linux
@@ -21,11 +23,11 @@ description: |
 
 overrides:
   rpm:
+    # Library names, not package names, so the same .rpm installs on Fedora and openSUSE.
     depends:
-      - rclone >= 1.69
       - systemd
-      - gtk4
-      - webkitgtk6.0
+      - libgtk-4.so.1()(64bit)
+      - libwebkitgtk-6.0.so.4()(64bit)
     recommends:
       - libsecret
       - nautilus-python
@@ -35,10 +37,13 @@ overrides:
       - libgtk-4-1
       - libwebkitgtk-6.0-4
     recommends:
-      # Debian and Ubuntu ship an rclone that is too old (CloudFerry needs 1.69+
-      # for iCloud): install it from https://rclone.org/install/
-      - rclone
       - python3-nautilus
+  archlinux:
+    depends:
+      - systemd
+      - gtk4
+      - webkitgtk-6.0
+    # nfpm cannot write optdepends; the README says to add python-nautilus for the Files emblems.
 
 contents:
   - src: bin/cloudferry
@@ -47,6 +52,12 @@ contents:
   - src: app/build/bin/cloudferry-app
     dst: /usr/bin/cloudferry-app
     file_info: { mode: 0755 }
+  - src: dist/rclone/rclone
+    dst: /usr/lib/cloudferry/rclone
+    file_info: { mode: 0755 }
+  - src: dist/rclone/COPYING
+    dst: /usr/share/doc/cloudferry/rclone-COPYING
+    file_info: { mode: 0644 }
   - src: packaging/systemd/cloudferry.service
     dst: /usr/lib/systemd/user/cloudferry.service
     file_info: { mode: 0644 }

@@ -170,6 +170,7 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.0.11 | **Release:** license file, COPR project + build (old T-0.6.2), `v1.0.0` tag, GitHub release with the tarball, README install section | 32 | in-progress (publishing waits for Arkan) |
 | T-1.0.26 | **Contributor workflow (D-060):** Conventional Commits (PR-title check, `make hooks`), branch → PR → squash merge, CODEOWNERS for the safety packages, git-cliff changelog and release notes (`cliff.toml`, `make changelog`, root `CHANGELOG.md`), CONTRIBUTING/CLAUDE/RELEASE updated. Docs and CI only | — | done |
 | T-1.0.27 | **Branches (D-061):** `main` = releases, `dev` = development and default branch, a branch per change; no PRs for Arkan's own work; release and hotfix steps in `docs/RELEASE.md`; "Idea" issue template | — | done (PR #1 merged; `dev` created and set as the default branch) |
+| T-1.0.28 | **v1.0.0 for every distro (D-063):** bundled rclone 1.75.2 in every download and preferred by `cloudferry`; Arch package; `.rpm` installs on openSUSE too; distro-aware `install.sh`; install tests for openSUSE, Arch and the tarball; README download table | 32 | done |
 | M-1.0 | One qa-reviewer pass over T-1.0.1…T-1.0.11, graphify, final report, Arkan installs from COPR on Fedora | | report written, QA APPROVE; waiting for Arkan's tests and publishing |
 
 ## v1.1 Cloud explorer (D-056)
