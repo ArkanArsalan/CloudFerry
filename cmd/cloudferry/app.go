@@ -226,11 +226,35 @@ func resolveRclone(p string) (string, error) {
 		}
 		return filepath.Clean(p), nil
 	}
+	if p == "rclone" {
+		if b := bundledRclone(); b != "" {
+			return b, nil
+		}
+	}
 	lp, err := exec.LookPath(p)
 	if err != nil {
-		return "", fmt.Errorf("cannot find rclone (%q): install it (for example \"sudo dnf install rclone\") or set daemon.rclone_path", p)
+		return "", fmt.Errorf("cannot find rclone (%q): reinstall CloudFerry from a release download, install rclone 1.69 or newer, or set daemon.rclone_path", p)
 	}
 	return filepath.Abs(lp)
+}
+
+// bundledRclone returns <prefix>/lib/cloudferry/rclone, the copy shipped next
+// to <prefix>/bin/cloudferry, or "" when there is no executable regular file there.
+func bundledRclone() string {
+	exe, err := executablePath()
+	if err != nil {
+		return ""
+	}
+	// Resolve symlinks so a /usr/bin symlink finds the real install prefix.
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return ""
+	}
+	b := filepath.Join(filepath.Dir(exe), "..", "lib", "cloudferry", "rclone")
+	fi, err := os.Stat(b)
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
+		return ""
+	}
+	return b
 }
 
 // newApp resolves rclone and its config file and prepares the safety check.

@@ -10,7 +10,8 @@ Usage: scripts/install.sh [options]
 
 Builds CloudFerry and installs it for your user (no root needed).
 
-  --deps          install missing packages with sudo dnf (shows the command first)
+  --deps          install missing packages with sudo (dnf, apt, pacman or zypper;
+                  shows the command first)
   --nautilus      also install the Nautilus emblems and right-click menu
   --no-nautilus   do not install them, and do not ask
   --no-service    do not set up and start the background service
@@ -18,7 +19,8 @@ Builds CloudFerry and installs it for your user (no root needed).
   --dry-run       show what would be done; change nothing
   -h, --help      show this help
 
-Installs to: ~/.local/bin (cloudferry, cloudferry-app), the app menu entry and icon
+Installs to: ~/.local/bin (cloudferry, cloudferry-app), ~/.local/lib/cloudferry
+(the rclone that comes with a release download), the app menu entry and icon
 under ~/.local/share, and the per-user systemd service.
 USAGE
 }
@@ -52,24 +54,43 @@ fi
 { [ -f go.mod ] || [ "$BUILD" = 0 ]; } || die "run this from a CloudFerry source checkout or an unpacked release download."
 
 BIN="$HOME/.local/bin"
+LIB="$HOME/.local/lib/cloudferry"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS="$DATA/applications"
 ICONS="$DATA/icons/hicolor/scalable/apps"
 
-# --- Fedora and required tools ---
-if [ -r /etc/os-release ] && ! grep -qiE '^ID(_LIKE)?=.*fedora' /etc/os-release; then
-	say "Warning: this is not Fedora. CloudFerry is only tested on Fedora (GNOME)."
+# --- distro and required tools ---
+# Package names per package manager: build tools, rclone, GTK 4 + WebKitGTK 6.0, nautilus-python.
+PM="" GO_PKG="" NODE_PKGS="" RCLONE_PKG="" GUI_PKGS="" NP_PKG=""
+if command -v dnf >/dev/null; then
+	PM="sudo dnf install" GO_PKG=golang NODE_PKGS="nodejs npm" RCLONE_PKG=rclone GUI_PKGS="gtk4 webkitgtk6.0" NP_PKG=nautilus-python
+elif command -v apt-get >/dev/null; then
+	PM="sudo apt install" GO_PKG=golang-go NODE_PKGS="nodejs npm" RCLONE_PKG="" GUI_PKGS="libgtk-4-1 libwebkitgtk-6.0-4" NP_PKG=python3-nautilus
+elif command -v pacman >/dev/null; then
+	PM="sudo pacman -S --needed" GO_PKG=go NODE_PKGS="nodejs npm" RCLONE_PKG=rclone GUI_PKGS="gtk4 webkitgtk-6.0" NP_PKG=python-nautilus
+elif command -v zypper >/dev/null; then
+	PM="sudo zypper install" GO_PKG=go NODE_PKGS="nodejs npm" RCLONE_PKG=rclone GUI_PKGS="libgtk-4-1 libwebkitgtk-6_0-4" NP_PKG=python3-nautilus
 fi
+
+# A release download carries a tested rclone in lib/cloudferry/; then no system rclone is needed.
+BUNDLED_RCLONE=0
+[ -x lib/cloudferry/rclone ] && BUNDLED_RCLONE=1
+
+has_lib() { { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null; } | grep -q "$1"; }
 
 missing=()
 if [ "$BUILD" = 1 ]; then
-	command -v go >/dev/null || missing+=(golang)
-	command -v node >/dev/null || missing+=(nodejs)
-	command -v npm >/dev/null || missing+=(npm)
+	command -v go >/dev/null || missing+=($GO_PKG)
+	command -v node >/dev/null || missing+=($NODE_PKGS)
 fi
-command -v rclone >/dev/null || missing+=(rclone)
+if [ "$BUNDLED_RCLONE" = 0 ] && ! command -v rclone >/dev/null; then
+	[ -n "$RCLONE_PKG" ] || die "rclone is missing. Install rclone 1.69 or newer from https://rclone.org/install/ (your distribution's package is too old), or use a release download, which includes it."
+	missing+=($RCLONE_PKG)
+fi
+has_lib libgtk-4.so.1 && has_lib libwebkitgtk-6.0.so.4 || missing+=($GUI_PKGS)
 if [ "${#missing[@]}" -gt 0 ]; then
-	cmd="sudo dnf install ${missing[*]}"
+	[ -n "$PM" ] || die "missing: rclone, GTK 4 or WebKitGTK 6.0. Install them with your package manager and run this again."
+	cmd="$PM ${missing[*]}"
 	if [ "$DEPS" = 1 ]; then
 		say "Missing: ${missing[*]}. Running: $cmd"
 		run $cmd
@@ -80,14 +101,11 @@ if [ "${#missing[@]}" -gt 0 ]; then
 		[ "$DRY" = 1 ] || exit 1
 	fi
 fi
-if command -v rclone >/dev/null; then
+if [ "$BUNDLED_RCLONE" = 0 ] && command -v rclone >/dev/null; then
 	rv="$(rclone version 2>/dev/null | sed -n '1s/[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')"
 	if [ -n "$rv" ] && [ "$(printf '%s\n1.69\n' "$rv" | sort -V | head -n1)" != "1.69" ]; then
-		die "rclone $rv is too old; CloudFerry needs 1.69 or newer."
+		die "rclone $rv is too old; CloudFerry needs 1.69 or newer (https://rclone.org/install/)."
 	fi
-fi
-if [ ! -e /usr/lib64/libgtk-4.so.1 ] && [ ! -e /usr/lib/libgtk-4.so.1 ]; then
-	say "Note: the app also needs GTK 4 and WebKitGTK 6.0:  sudo dnf install gtk4 webkitgtk6.0"
 fi
 
 # --- build ---
@@ -114,6 +132,11 @@ say "Installing into $BIN and $DATA ..."
 run mkdir -p "$BIN" "$APPS" "$ICONS"
 run install -m 0755 bin/cloudferry "$BIN/cloudferry"
 run install -m 0755 app/build/bin/cloudferry-app "$BIN/cloudferry-app"
+if [ "$BUNDLED_RCLONE" = 1 ]; then
+	# cloudferry looks for ../lib/cloudferry/rclone next to itself before the PATH.
+	run mkdir -p "$LIB"
+	run install -m 0755 lib/cloudferry/rclone "$LIB/rclone"
+fi
 run install -m 0644 app/build/appicon.svg "$ICONS/cloudferry.svg"
 # The menu entry gets the full path, because the desktop may not have ~/.local/bin on its PATH.
 if [ "$DRY" = 1 ]; then
@@ -143,11 +166,11 @@ if [ "$NAUTILUS" = ask ]; then
 	else
 		NAUTILUS=no
 		say "Nautilus integration skipped. For emblems and the right-click menu:"
-		say "  sudo dnf install nautilus-python && scripts/install.sh --nautilus --skip-build"
+		say "  ${PM:-install} ${NP_PKG:-nautilus-python}, then run this script again with --nautilus"
 	fi
 fi
 if [ "$NAUTILUS" = yes ]; then
-	[ "$have_np" = 1 ] || say "Warning: nautilus-python was not found (sudo dnf install nautilus-python); installing the extension anyway."
+	[ "$have_np" = 1 ] || say "Warning: nautilus-python was not found (${PM:-install} ${NP_PKG:-nautilus-python}); installing the extension anyway."
 	run "$BIN/cloudferry" integration install
 	say "Restart Files once to load it:  nautilus -q"
 fi

@@ -1,6 +1,6 @@
 # CloudFerry 1.0.0
 
-CloudFerry carries your files between iCloud Drive and your Fedora desktop, both ways. It is made of a background sync service with a `cloudferry` command, a desktop app with a tray icon, and a Nautilus extension.
+CloudFerry carries your files between iCloud Drive and your Linux desktop, both ways. It is made of a background sync service with a `cloudferry` command, a desktop app with a tray icon, and a Nautilus extension.
 
 Licensed under Apache-2.0. Not affiliated with Apple; iCloud is a trademark of Apple Inc.
 
@@ -14,18 +14,24 @@ Licensed under Apache-2.0. Not affiliated with Apple; iCloud is a trademark of A
 - **Trash.** Everything a sync removes or replaces on your computer is kept 30 days and can be restored from the app or `cloudferry trash restore`.
 - **New desktop app.** Status, activity, conflicts, trash and settings, plus a five-step setup with iCloud sign-in and 2FA inside the app. Tray icon.
 - **Everyday tools.** Command line, systemd user service, Nautilus emblems and right-click menu.
-- **Private by design.** CloudFerry keeps its own rclone configuration, encrypted, with the key in the GNOME keyring. It never touches your own rclone setup. No telemetry. It uses rclone's `iclouddrive` backend underneath (rclone 1.69 or newer).
+- **Private by design.** CloudFerry keeps its own rclone configuration, encrypted, with the key in the GNOME keyring. It never touches your own rclone setup. No telemetry. It uses rclone's `iclouddrive` backend underneath; the tested rclone 1.75.2 comes inside every download.
 
 ## Install
 
-- From source with one command: `scripts/install.sh` (or `make install`). Remove with `scripts/uninstall.sh`.
-- From COPR as three packages (`cloudferry`, `cloudferry-app`, `cloudferry-nautilus`): coming soon.
+Download one file below and install it (full steps in the [README](https://github.com/ArkanArsalan/CloudFerry#download)):
 
-See [INSTALL.md](../INSTALL.md).
+| System | File | Command |
+|---|---|---|
+| Fedora, openSUSE Tumbleweed | `.rpm` | `sudo dnf install ./cloudferry-*.rpm` (openSUSE: `sudo zypper install --allow-unsigned-rpm ./cloudferry-*.rpm`) |
+| Ubuntu 24.04+, Debian 12+, Linux Mint 22+, Pop!_OS | `.deb` | `sudo apt install ./cloudferry_*.deb` |
+| Arch, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U ./cloudferry-*.pkg.tar.zst` |
+| Any other distribution, no sudo | `.tar.gz` | `tar -xzf cloudferry-*.tar.gz && cd cloudferry-*/ && ./install.sh` |
+
+No separate rclone install is needed. Needs x86_64, GTK 4 and WebKitGTK 6.0, and systemd.
 
 ## Known limits
 
-- Fedora with GNOME only for now. iCloud only.
+- iCloud only. Tested most on Fedora with GNOME; the packages for other distributions are install-tested in clean containers. x86_64 only.
 - Every synced file is downloaded in full. Download-on-click is planned for v2.0.
 - Accounts with Advanced Data Protection are not supported by rclone.
 - Apple's sign-in expires about every 30 days; the app asks you to sign in again.

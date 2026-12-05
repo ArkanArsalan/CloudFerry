@@ -14,6 +14,7 @@ Fix it on `main` without bringing along unreleased work from `dev`: `git switch 
 - [ ] Version bumped: `Version:` in `packaging/rpm/cloudferry.spec` (the Makefile and the tarball name read it; `Release:` back to 1 for a new version) and a new `%changelog` entry.
 - [ ] If the app's API types changed: `cd app && wails3 generate bindings -f '-tags purego' -d frontend/bindings -clean=true -ts -i` and commit `app/frontend/bindings` (the tarball build does not regenerate them).
 - [ ] Everything is committed: `make tarball` uses `git archive HEAD`.
+- [ ] Bundled rclone (D-063): the release workflow downloads `CF_RCLONE_PIN` from `release.yml` with `packaging/fetch-rclone.sh` (checksum-checked). Keep it equal to `CF_RCLONE_PIN` in `ci.yml`, which the tests run against.
 - [ ] rclone: if the engine's tested rclone version moved (`repairVersions` in `internal/engine/rclonecmd/recover.go`), update the note and the `Requires: rclone >= ...` line in the spec.
 
 ## Build and check

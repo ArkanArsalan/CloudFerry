@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 # Builds the ready-to-install download for a GitHub release:
 #   dist/cloudferry-<version>-linux-x86_64.tar.gz  and  dist/SHA256SUMS
+# It works on any distribution with GTK 4 and WebKitGTK 6.0 and carries its own
+# rclone (from packaging/fetch-rclone.sh, run first).
 # Usage: packaging/make-release.sh <version>   (for example 1.0.0-rc1)
 # Run through `make release VERSION=<version>`.
 set -euo pipefail
 ver="${1:?usage: packaging/make-release.sh <version>}"
 cd "$(dirname "$0")/.."
 
+[ -x dist/rclone/rclone ] || { echo "dist/rclone/rclone is missing: run packaging/fetch-rclone.sh first" >&2; exit 1; }
+
 name="cloudferry-$ver-linux-x86_64"
 stage="dist/release/$name"
 rm -rf "dist/release"
-mkdir -p "$stage/bin" "$stage/app/build/bin" "$stage/scripts" "$stage/packaging/desktop"
+mkdir -p "$stage/bin" "$stage/lib/cloudferry" "$stage/app/build/bin" "$stage/scripts" "$stage/packaging/desktop" "$stage/licenses"
 
 install -m 0755 bin/cloudferry "$stage/bin/"
+install -m 0755 dist/rclone/rclone "$stage/lib/cloudferry/"
+install -m 0644 dist/rclone/COPYING "$stage/licenses/rclone-COPYING"
 install -m 0755 app/build/bin/cloudferry-app "$stage/app/build/bin/"
 install -m 0644 app/build/appicon.svg "$stage/app/build/"
 install -m 0644 packaging/desktop/cloudferry-app.desktop "$stage/packaging/desktop/"
