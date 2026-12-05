@@ -1,0 +1,11 @@
+# Every change needs the maintainer's review (GitHub requests it automatically).
+*                     @ArkanArsalan
+
+# Data-safety code (docs/PRD.md §4.1): sync, delete guard, trash, journal,
+# conflicts and sign-in. Changes here always get a careful review and tests.
+/internal/engine/     @ArkanArsalan
+/internal/syncer/     @ArkanArsalan
+/internal/trash/      @ArkanArsalan
+/internal/journal/    @ArkanArsalan
+/internal/watcher/    @ArkanArsalan
+/internal/provider/   @ArkanArsalan

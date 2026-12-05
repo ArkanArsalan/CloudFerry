@@ -4,7 +4,7 @@ Packaging design (FR-32): one spec, `packaging/rpm/cloudferry.spec`, three packa
 
 ## Before tagging
 
-- [ ] `docs/TASKS.md` milestone is approved by Arkan; `docs/CHANGELOG.md` is up to date.
+- [ ] `docs/TASKS.md` milestone is approved by Arkan; `docs/CHANGELOG.md` is up to date (from v1.0.0 on: `make changelog NEXT=vX.Y.Z` writes `CHANGELOG.md`, D-060).
 - [ ] `gofmt -l .` is empty; `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...`, `make nautilus-test`, `make e2e` pass.
 - [x] License: Apache-2.0 (`LICENSE`), set in the spec with the vendored licenses listed in `packaging/rpm/THIRD-PARTY-LICENSES.md`. Re-check that list if dependencies changed.
 - [ ] Version bumped: `Version:` in `packaging/rpm/cloudferry.spec` (the Makefile and the tarball name read it; `Release:` back to 1 for a new version) and a new `%changelog` entry.
@@ -38,4 +38,4 @@ CloudFerry does not run any of these. COPR builds from the GitHub repo with the 
 
 Real-iCloud testing is still pending at 1.0.0 (stated in the release notes); do it before announcing.
 
-For later versions: bump `Version:` and `%changelog` in the spec, commit, tag `vX.Y.Z`, rebuild in COPR with the new committish, and create the GitHub release the same way. The binary's version string comes from the spec (`-X main.version=%{version}-%{release}`); `make build` uses `git describe` of the tag.
+For later versions (D-060): pick the version from the commits since the last release (only `fix` → patch, any `feat` → minor, a breaking change → major); run `make changelog NEXT=vX.Y.Z` (needs `git-cliff`) to rewrite `CHANGELOG.md`; bump `Version:` and `%changelog` in the spec; commit both as `chore(release): vX.Y.Z` through a PR; tag `vX.Y.Z` on `main`. The Release workflow writes the GitHub release notes from the commits, putting `docs/release-notes/RELEASE-NOTES-X.Y.Z.md` first if you wrote one. Then rebuild in COPR with the new committish (the GitHub release is created by the workflow, no manual `gh release create`). The binary's version string comes from the spec (`-X main.version=%{version}-%{release}`); `make build` uses `git describe` of the tag.

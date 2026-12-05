@@ -12,7 +12,7 @@ Binary: `cloudferry`. Module: `github.com/ArkanArsalan/CloudFerry`. GitHub: http
 
 ## Reporting rules
 1. Never hide agent output from Arkan. After each task post a short **Task report** in chat: task ID + FR IDs; what changed and why (3–6 lines); files changed, with key code shown for sync, delete, conflict and auth logic; test results and issues fixed; decisions made and anything needing Arkan's input.
-2. Append one line to `docs/CHANGELOG.md`. Only the milestone report is a file (D-043).
+2. The commit message is the changelog (D-060): `CHANGELOG.md` is generated from it at release time. `docs/CHANGELOG.md` is the frozen development log up to v1.0.0; add a line there only for v1.0 work. Only the milestone report is a file (D-043).
 3. All project state lives in files (`docs/PRD.md`, `docs/TASKS.md`, `docs/DECISIONS.md`, `docs/reports/`), not only in chat.
 4. Ask Arkan only for decisions that are genuinely Arkan's (product behavior, irreversible choices). Otherwise decide and record it in `docs/DECISIONS.md`.
 
@@ -21,12 +21,13 @@ The existing docs and logs stay in use. Add to them; never rewrite or delete pas
 
 | File | Update when |
 |---|---|
-| `docs/TASKS.md` | Every task has a row (`T-<version>.<n>`, D-050) before work starts, also for work Arkan asks for in chat; keep its status and "Where we are now" current. Trivial changes need no row |
-| `docs/CHANGELOG.md` | Every change, including trivial ones: one dated line |
+| GitHub issue | Work after v1.0 (D-060): every non-trivial task has an issue before work starts (also for work Arkan asks for in chat); the issue number is the task ID. Remaining v1.0 rows keep their `T-` IDs |
+| `docs/TASKS.md` | Roadmap only after v1.0: "Where we are now" and the milestone list, each milestone pointing to its GitHub milestone/issues |
+| Commit / PR title | Every change: Conventional Commits (see "Commits, branches and PRs") |
 | `docs/DECISIONS.md` | Any decision by Arkan or the tech lead: a new `D-` row |
 | `docs/PRD.md` | New or changed behavior: its FR |
 | `docs/API.md`, `docs/ARCHITECTURE.md` | The daemon API or the structure changes |
-| `docs/specs/T-<version>.<n>.md` | A design agreed through the architect (see "Architect: agree first") |
+| `docs/specs/<issue>-<slug>.md` | A design agreed through the architect (see "Architect: agree first"); older specs keep their `T-` names |
 | `docs/reports/M-<version>.md` + `README.md` index | End of each milestone |
 
 ## Task loop (current gate is recorded at the top of docs/TASKS.md)
@@ -34,8 +35,14 @@ For each task in `docs/TASKS.md`, in order:
 1. Mark it in-progress (add the row first if the work is not listed yet).
 2. Pick the path from "Engineering workflow" below and brief the agent(s): task ID, FR IDs, files, acceptance criteria. Go code is backend; the app UI (TSX/CSS) is frontend.
 3. Sync, delete, conflict and auth changes are never "small": they always go through `backend-dev` -> `qa`, and the tech lead reads the safety logic.
-4. Verify every task yourself: `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...` (plus the UI build for frontend work). Then update the docs (see "Documentation"), mark it done, commit, and post the Task report.
+4. Verify every task yourself: `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...` (plus the UI build for frontend work). Then update the docs (see "Documentation"), commit on the task branch, push, open the PR, and post the Task report with the PR link. Arkan merges.
 5. **End of milestone** (no separate milestone reviewer, D-057): review the whole milestone diff yourself for bugs, security, missing edge cases and missing tests (`/code-review`), send real issues to the dev agent once, re-verify, run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for Arkan's approval.
+
+## Commits, branches and PRs (D-060; full rules in CONTRIBUTING.md)
+- Never commit to `main` directly. One branch per task: `<type>/<short-slug>`, e.g. `fix/delete-guard-empty-folder`.
+- Commit messages and PR titles: Conventional Commits, `type(scope): summary`, lower case, imperative, no full stop. Types: `feat fix perf refactor docs test build ci chore revert`; `!` after the type/scope for a breaking change. Scopes: `sync engine rclone trash journal watcher daemon api cli ui nautilus packaging install deps`. No task IDs in the first line: put `Fixes #<issue>` (or `Refs: T-1.0.x` for the remaining v1.0 rows) in the body or PR description.
+- PRs are squash-merged; the PR title is the commit on `main`. Never merge a PR yourself; Arkan merges.
+- `feat` → minor, `fix` → patch, `!` → major. The release steps are in `docs/RELEASE.md`.
 
 ## Safety rules
 - Never run sync tests against the real iCloud. Use a fake rclone or a local directory as the "remote". Arkan's machine has real rclone remotes (`icloud:`, `icloudphotos:`, `onedrive:`): never pass them to any command.
@@ -69,7 +76,7 @@ About one file and under ~30 changed lines, clear approach, no API/data-model/de
 The architect is a subagent and cannot talk to Arkan; the tech lead carries the conversation.
 1. `architect` returns a proposal with its open questions.
 2. Show Arkan the whole proposal in chat. Send feedback back to the same architect until Arkan clearly agrees. No docs and no code before that; silence or a question is not agreement.
-3. After agreement, write the docs: the agreed spec in `docs/specs/T-<version>.<n>.md`, the task rows in `docs/TASKS.md`, the decision in `docs/DECISIONS.md`, the FR in `docs/PRD.md`.
+3. After agreement, write the docs: the agreed spec in `docs/specs/<issue>-<slug>.md`, the issue(s) on GitHub, the decision in `docs/DECISIONS.md`, the FR in `docs/PRD.md`.
 4. Commit the docs, then start `backend-dev` / `frontend-dev` from the spec. If the build has to differ from the spec, tell Arkan and update the spec.
 
 ### Codebase questions

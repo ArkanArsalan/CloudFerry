@@ -9,7 +9,7 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev app-dev-live tarball rpm srpm install uninstall release
+.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev app-dev-live tarball rpm srpm install uninstall release hooks changelog
 
 # Per-user install from source, no sudo (scripts/install.sh). Options: make install ARGS="--nautilus".
 install:
@@ -22,6 +22,15 @@ uninstall:
 selftest: build
 	scripts/selftest.sh
 	scripts/selftest-features.sh
+
+# Check commit messages locally (Conventional Commits, CONTRIBUTING.md).
+hooks:
+	git config core.hooksPath scripts/hooks
+
+# Rewrite CHANGELOG.md from the commit messages (needs git-cliff: cargo install git-cliff).
+# Run before tagging a release: make changelog NEXT=v1.2.0
+changelog:
+	git cliff --config cliff.toml $(if $(NEXT),--tag $(NEXT)) -o CHANGELOG.md
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cloudferry ./cmd/cloudferry

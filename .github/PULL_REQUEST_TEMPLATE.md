@@ -1,6 +1,10 @@
+<!-- Title: Conventional Commits, e.g. "fix(sync): keep the older version on a tie". It becomes the commit on main (squash merge). See CONTRIBUTING.md. -->
+
 ## What and why
 
-<!-- A few lines. Link the issue if there is one. -->
+<!-- A few lines. -->
+
+Fixes #
 
 ## Checklist
 

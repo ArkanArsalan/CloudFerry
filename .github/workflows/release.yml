@@ -115,6 +115,24 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+      # Release notes from the Conventional Commit messages since the last release (cliff.toml).
+      # A final tag (v1.2.3) gets its own section; a pre-release tag gets everything since the last final release.
+      - name: Release notes
+        id: notes
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          case "$TAG" in *-*) echo "args=--unreleased --tag $TAG --strip all" ;; *) echo "args=--current --strip all" ;; esac >>"$GITHUB_OUTPUT"
+      - uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: ${{ steps.notes.outputs.args }}
+        env:
+          OUTPUT: release-notes.md
       - uses: actions/download-artifact@v4
         with: { name: packages, path: dist }
       - env:
@@ -124,6 +142,10 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
-            gh release create "$TAG" $pre --title "CloudFerry ${TAG#v}" --notes "See the README for install steps."
+            # Hand-written highlights (if any) come first, then the generated list.
+            hand="docs/release-notes/RELEASE-NOTES-${TAG#v}.md"
+            if [ -f "$hand" ]; then { cat "$hand"; echo; cat release-notes.md; } >notes.md; mv notes.md release-notes.md; fi
+            printf '\nInstall steps: see the README.\n' >>release-notes.md
+            gh release create "$TAG" $pre --title "CloudFerry ${TAG#v}" --notes-file release-notes.md
           fi
           gh release upload "$TAG" dist/* --clobber
