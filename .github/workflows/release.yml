@@ -19,6 +19,7 @@ permissions:
 
 env:
   NFPM_VERSION: v2.41.0
+  GIT_CLIFF_VERSION: 2.14.2
 
 jobs:
   build:
@@ -115,6 +116,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      # Release notes from the Conventional Commit messages since the last release (cliff.toml).
+      # A final tag (v1.2.3) gets its own section; a pre-release tag gets everything since the last final release.
+      - name: Release notes
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          pip install --quiet "git-cliff==${GIT_CLIFF_VERSION}"
+          case "$TAG" in
+            *-*) git-cliff --config cliff.toml --unreleased --tag "$TAG" --strip all -o release-notes.md ;;
+            *)   git-cliff --config cliff.toml --current --strip all -o release-notes.md ;;
+          esac
       - uses: actions/download-artifact@v4
         with: { name: packages, path: dist }
       - env:
@@ -124,6 +141,10 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
-            gh release create "$TAG" $pre --title "CloudFerry ${TAG#v}" --notes "See the README for install steps."
+            # Hand-written highlights (if any) come first, then the generated list.
+            hand="docs/release-notes/RELEASE-NOTES-${TAG#v}.md"
+            if [ -f "$hand" ]; then { cat "$hand"; echo; cat release-notes.md; } >notes.md; mv notes.md release-notes.md; fi
+            printf '\nInstall steps: see the README.\n' >>release-notes.md
+            gh release create "$TAG" $pre --title "CloudFerry ${TAG#v}" --notes-file release-notes.md
           fi
           gh release upload "$TAG" dist/* --clobber
