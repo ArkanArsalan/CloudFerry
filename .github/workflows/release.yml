@@ -19,6 +19,7 @@ permissions:
 
 env:
   NFPM_VERSION: v2.41.0
+  GIT_CLIFF_VERSION: 2.14.2
 
 jobs:
   build:
@@ -119,20 +120,18 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
       # Release notes from the Conventional Commit messages since the last release (cliff.toml).
       # A final tag (v1.2.3) gets its own section; a pre-release tag gets everything since the last final release.
       - name: Release notes
-        id: notes
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          case "$TAG" in *-*) echo "args=--unreleased --tag $TAG --strip all" ;; *) echo "args=--current --strip all" ;; esac >>"$GITHUB_OUTPUT"
-      - uses: orhun/git-cliff-action@v4
-        with:
-          config: cliff.toml
-          args: ${{ steps.notes.outputs.args }}
-        env:
-          OUTPUT: release-notes.md
+          pip install --quiet "git-cliff==${GIT_CLIFF_VERSION}"
+          case "$TAG" in
+            *-*) git-cliff --config cliff.toml --unreleased --tag "$TAG" --strip all -o release-notes.md ;;
+            *)   git-cliff --config cliff.toml --current --strip all -o release-notes.md ;;
+          esac
       - uses: actions/download-artifact@v4
         with: { name: packages, path: dist }
       - env:
