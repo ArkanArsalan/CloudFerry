@@ -302,18 +302,21 @@ func TestManyDirectories(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
-	time.Sleep(time.Second)
-	select {
-	case err := <-done:
-		t.Fatalf("Run failed: %v", err)
-	default:
-	}
-	if err := os.WriteFile(filepath.Join(root, "d99", "s99", "f"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	timeout := time.After(2 * time.Second)
+	// The initial walk sends no events and takes as long as the machine needs,
+	// so recreate the file until the watch on its folder reports it.
+	file := filepath.Join(root, "d99", "s99", "f")
+	retry := time.NewTicker(200 * time.Millisecond)
+	defer retry.Stop()
+	timeout := time.After(60 * time.Second)
 	for {
 		select {
+		case err := <-done:
+			t.Fatalf("Run failed: %v", err)
+		case <-retry.C:
+			os.Remove(file)
+			if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		case ev := <-w.Events():
 			if ev.Op == OpOverflow {
 				t.Fatal("overflow")
