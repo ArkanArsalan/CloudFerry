@@ -4,6 +4,8 @@
 export type {
     AddPairRequest,
     CheckInfo,
+    CloudEntry,
+    CloudListing,
     Config,
     ConfigDaemon,
     ConfigPair,
