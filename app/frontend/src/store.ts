@@ -146,6 +146,7 @@ export function useStore(): Store {
           if (p.state !== "syncing") setProgress(({ [p.name]: _, ...rest }) => rest);
           if ((p.conflicts?.length ?? 0) > 0 && p.state !== "syncing") api.listConflicts().then(setConflicts, () => {});
         } else if (ev.kind === "progress") {
+          if ((ev.data as { phase?: string })?.phase === "transfer") return; // a Cloud tab transfer, not a sync
           setProgress((cur) => ({ ...cur, [ev.pair]: ev.data as Progress }));
         } else {
           const a = actFromEvent(ev, cloudOf(ev.pair));

@@ -3,7 +3,7 @@
 ## Where we are now
 
 - **2026-12-05: v1.0.0 is released** (all distros, D-063). **v1.0.1**: fix #4 (missing keyring key, D-064, spec `docs/specs/4-missing-keyring-key.md`) is built and tested. From here every task starts with the architect (D-065).
-- **2026-12-10: v1.1.0 built, waiting for Arkan's test** (`docs/reports/M-1.1.md`; GitHub milestone `v1.1.0`): #5 start at login, #6 OneDrive, #7 sign in again (D-066–D-068).
+- **2026-12-10: v1.1.0 built, waiting for Arkan's test** (`docs/reports/M-1.1.md`; GitHub milestone `v1.1.0`): #5 start at login, #6 OneDrive, #7 sign in again, #8 Cloud tab file actions (D-066–D-070).
 - **Done:** v0.1 to v0.6 are built and passed QA (the COPR build moved into v1.0).
 - **Only one milestone is left: v1.0, the public release (D-043).**
 - **Waiting for Arkan:**

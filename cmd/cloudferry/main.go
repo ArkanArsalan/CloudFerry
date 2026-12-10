@@ -35,7 +35,7 @@ Commands:
                                    choose which folders sync (home: ~/Documents etc.)
   cloud-folder rename|switch <pair> <name>
                                    rename the cloud folder, or use another one
-  cloud ls [path] [--pair name]    list a folder of your whole cloud drive (read-only)
+  cloud ls|get|put|mkdir|mv|cp|rm  list and manage files of your whole cloud drive
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   integration install|uninstall|status

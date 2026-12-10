@@ -39,6 +39,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xc"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xs"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xd"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "xk"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "xr"))
 	for _, k := range []string{"RCLONE_CONFIG", "RCLONE_FORCE", "RCLONE_MAX_DELETE"} {
 		t.Setenv(k, "")

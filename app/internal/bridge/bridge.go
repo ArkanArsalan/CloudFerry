@@ -53,7 +53,8 @@ type Service struct {
 	Retry time.Duration
 	state atomic.Int32 // 0 unknown, 1 up, 2 down
 	// open hands a folder, file or https URL to the desktop (xdg-open).
-	open func(target string) error
+	open    func(target string) error
+	pickers Pickers // nil: no dialogs (tests)
 }
 
 // New returns a service that talks to the daemon socket.

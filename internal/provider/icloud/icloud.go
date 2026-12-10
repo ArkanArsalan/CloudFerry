@@ -26,3 +26,5 @@ func (*Provider) AuthFlow() string             { return "apple_id" }
 func (*Provider) BackendType() string          { return "iclouddrive" }
 func (*Provider) SessionMaxAge() time.Duration { return 30 * 24 * time.Hour }
 func (*Provider) AccountKey() string           { return "apple_id" }
+
+func (*Provider) Bin() string { return "iCloud trash (Recently Deleted)" }

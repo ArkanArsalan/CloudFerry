@@ -177,6 +177,7 @@ func (b *daemonBackend) SignOut(ctx context.Context, name string) (_ api.Pair, e
 	}
 	d.signingOut.Store(true) // no new check or first sync can start from here on
 	defer d.signingOut.Store(false)
+	d.jobs.cancelAll()
 	if err := d.setPaused(true); err != nil {
 		return api.Pair{}, err
 	}

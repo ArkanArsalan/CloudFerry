@@ -137,6 +137,7 @@ type pairDaemon struct {
 	dirs      dirsCache    // the cloud top-level listing of a home mode pair (D-048)
 	links     linkQueue    // first links of home folders, run in the background (linkjobs.go)
 	checks    checkQueue   // checks before a first link, run in the background (checkjobs.go)
+	jobs      cloudJobs    // transfers of the Cloud tab (cloudjobs.go)
 
 	signingOut    atomic.Bool  // a sign-out is in progress (signout.go)
 	changingCloud atomic.Bool  // a rename or switch of the iCloud folder is in progress (cloudfolder.go)
@@ -364,6 +365,11 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	var wg sync.WaitGroup
 	be := &daemonBackend{ds: ds, hub: hub, hist: hist, sink: sink, check: a.checkPair, homeCheck: a.checkHome, cfg: s.cfg, path: s.cfgPath}
 	be.startup = newStartupSwitch(s.env.Dirs.State, log)
+	be.partsDir = filepath.Join(s.env.Dirs.State, "cloudparts")
+	// Not the cache: copies with changes that are not uploaded must survive a cleaner.
+	be.openDir = filepath.Join(s.env.Dirs.Data, "open")
+	removeLeftoverParts(be.partsDir)
+	removeUploadSnapshots(be.openDir)
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool
@@ -379,6 +385,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			<-ctx.Done()
 			d.links.wait() // a running first link is stopped with the context; rclone gets SIGTERM
 			d.checks.wait()
+			d.jobs.wait()
 		}()
 		go func() {
 			defer wg.Done()
@@ -437,6 +444,8 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); purgeTrashes(ctx, a, be.list, log) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); be.pruneOpenCache(ctx) }()
 	if hist != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); pruneHistory(ctx, hist, log) }()

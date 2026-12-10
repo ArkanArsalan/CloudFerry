@@ -1,7 +1,7 @@
 // The real data layer: the Wails bridge (bindings) and its events.
 import { Events } from "@wailsio/runtime";
 import * as S from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
-import type { Api, Handlers } from "./api";
+import type { Api, CloudEdit, CloudJob, Handlers } from "./api";
 import { ROOT_KEY } from "./model";
 import type { DaemonEvent } from "./model";
 
@@ -32,6 +32,22 @@ export function realApi(): Api {
       return { entries: page.entries ?? [], next_before: page.next_before };
     },
     listCloud: async (p, path) => { const l = await S.CloudList(p, path); return { ...l, entries: l.entries ?? [] }; },
+    cloudStartJob: async (p, req) => (await S.CloudStartJob(p, req)) as CloudJob,
+    cloudJobs: async (p) => ((await S.CloudJobs(p)) ?? []) as CloudJob[],
+    cloudCancelJob: async (p, id) => { await S.CloudCancelJob(p, id); },
+    cloudOpen: async (p, path) => { await S.CloudOpen(p, path); },
+    showLocal: async (p, path) => { await S.ShowLocal(p, path); },
+    pickFolder: (title) => S.PickFolder(title),
+    pickFiles: async (title) => (await S.PickFiles(title)) ?? [],
+    cloudMkdir: async (p, path) => { await S.CloudMkdir(p, path); },
+    cloudRename: async (p, path, name) => { await S.CloudRename(p, path, name); },
+    cloudMove: async (p, paths, dest, conflict) => { await S.CloudMove(p, paths, dest, conflict); },
+    cloudDeletePreview: (p, paths) => S.CloudDeletePreview(p, paths),
+    cloudDelete: async (p, token) => { await S.CloudDelete(p, token); },
+    cloudEdits: async (p) => ((await S.CloudEdits(p)) ?? []) as CloudEdit[],
+    cloudUploadEdit: async (p, id) => (await S.CloudUploadEdit(p, id)) as CloudJob,
+    cloudDiscardEdit: async (p, id) => { await S.CloudDiscardEdit(p, id); },
+    onFilesDropped: (cb) => Events.On("files-dropped", (ev: any) => cb(ev.data)),
     listTrash: async () => (await S.GetTrash("")) ?? [],
     restoreTrash: (p, runId, path) => S.RestoreTrash(p, runId, path),
     getConfig: () => S.GetConfig(),

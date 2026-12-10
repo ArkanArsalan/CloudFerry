@@ -23,6 +23,11 @@ type Provider interface {
 	SessionMaxAge() time.Duration // how long a sign-in lasts; 0 if it has no fixed end
 	AccountKey() string           // rclone config key that identifies the account; "" if unknown
 	ExtraIgnores() []string       // names the cloud cannot store, on top of the defaults
+	// Bin names the cloud's recycle bin; "" if deleting there is for good (or
+	// unknown), and then the app does not offer delete.
+	Bin() string
+	// DeleteArgs are rclone flags that make sure a delete goes to that bin.
+	DeleteArgs() []string
 }
 
 // Values of Provider.AuthFlow.

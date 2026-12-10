@@ -27,6 +27,41 @@ export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair
 }
 
 /**
+ * CloudCancelJob stops a transfer.
+ */
+export function CloudCancelJob(pair: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(2655347872, pair, id);
+}
+
+/**
+ * CloudDelete deletes what the preview with this token showed.
+ */
+export function CloudDelete(pair: string, token: string): $CancellablePromise<api$0.CloudDeleteResult> {
+    return $Call.ByID(3175636652, pair, token);
+}
+
+/**
+ * CloudDeletePreview says what deleting paths would remove.
+ */
+export function CloudDeletePreview(pair: string, paths: string[] | null): $CancellablePromise<api$0.CloudDeletePreview> {
+    return $Call.ByID(522299368, pair, paths);
+}
+
+/**
+ * CloudDiscardEdit removes a copy and its changes.
+ */
+export function CloudDiscardEdit(pair: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(1884143359, pair, id);
+}
+
+/**
+ * CloudEdits lists the opened copies of cloud files.
+ */
+export function CloudEdits(pair: string): $CancellablePromise<api$0.CloudEdit[] | null> {
+    return $Call.ByID(2986098288, pair);
+}
+
+/**
  * CloudFolderRename renames the pair's iCloud folder in the cloud (D-054). It fails with the
  * error code rename_unsupported when the cloud cannot rename a folder in one step.
  */
@@ -42,11 +77,61 @@ export function CloudFolderSwitch(pair: string, name: string): $CancellablePromi
 }
 
 /**
+ * CloudJobs lists the pair's transfers, oldest first.
+ */
+export function CloudJobs(pair: string): $CancellablePromise<api$0.CloudJob[] | null> {
+    return $Call.ByID(2077237471, pair);
+}
+
+/**
  * CloudList lists one folder of the pair's whole iCloud Drive (path is relative to its top, "" = the
  * top), read-only (D-056).
  */
 export function CloudList(pair: string, path: string): $CancellablePromise<api$0.CloudListing> {
     return $Call.ByID(3616309175, pair, path);
+}
+
+/**
+ * CloudMkdir makes a folder in the cloud.
+ */
+export function CloudMkdir(pair: string, path: string): $CancellablePromise<api$0.CloudEntry> {
+    return $Call.ByID(3536257718, pair, path);
+}
+
+/**
+ * CloudMove moves cloud files and folders into destDir.
+ */
+export function CloudMove(pair: string, paths: string[] | null, destDir: string, conflict: string): $CancellablePromise<api$0.CloudMoveResult> {
+    return $Call.ByID(461211110, pair, paths, destDir, conflict);
+}
+
+/**
+ * CloudOpen opens a file the daemon made for an "open" transfer, or one in the
+ * pair's local folder; no other path.
+ */
+export function CloudOpen(pair: string, localPath: string): $CancellablePromise<void> {
+    return $Call.ByID(1879474323, pair, localPath);
+}
+
+/**
+ * CloudRename renames a cloud file or folder.
+ */
+export function CloudRename(pair: string, path: string, newName: string): $CancellablePromise<api$0.CloudEntry> {
+    return $Call.ByID(105215173, pair, path, newName);
+}
+
+/**
+ * CloudStartJob queues a transfer of the Cloud tab.
+ */
+export function CloudStartJob(pair: string, req: api$0.CloudJobRequest): $CancellablePromise<api$0.CloudJob> {
+    return $Call.ByID(3102855996, pair, req);
+}
+
+/**
+ * CloudUploadEdit queues the upload of a changed copy.
+ */
+export function CloudUploadEdit(pair: string, id: string): $CancellablePromise<api$0.CloudJob> {
+    return $Call.ByID(1098442430, pair, id);
 }
 
 /**
@@ -315,6 +400,20 @@ export function PauseAll(): $CancellablePromise<void> {
 }
 
 /**
+ * PickFiles asks the user for files; empty if cancelled.
+ */
+export function PickFiles(title: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(4217596850, title);
+}
+
+/**
+ * PickFolder asks the user for a folder; "" if cancelled.
+ */
+export function PickFolder(title: string): $CancellablePromise<string> {
+    return $Call.ByID(3607966783, title);
+}
+
+/**
  * ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
  */
 export function ResolveConflict(r: api$0.ResolveRequest): $CancellablePromise<void> {
@@ -347,6 +446,14 @@ export function ResumeAll(): $CancellablePromise<void> {
  */
 export function SetStartup(on: boolean): $CancellablePromise<api$0.Startup> {
     return $Call.ByID(992231087, on);
+}
+
+/**
+ * ShowLocal shows a file or folder of the pair's local folder in the file
+ * manager by opening the folder that holds it.
+ */
+export function ShowLocal(pair: string, localPath: string): $CancellablePromise<void> {
+    return $Call.ByID(1991838910, pair, localPath);
 }
 
 /**

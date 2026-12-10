@@ -82,6 +82,8 @@ type (
 		// directly in the home folder. Both are empty for a normal sync.
 		Folder string `json:"folder,omitempty"`
 		Phase  string `json:"phase,omitempty"`
+		// Job is the CloudJob id of a Cloud tab transfer (Phase "transfer").
+		Job string `json:"job,omitempty"`
 	}
 	// TransferData is the data of a "transfer" event.
 	TransferData struct {
@@ -528,6 +530,8 @@ const (
 	CodeNotFound    = "not_found"
 	CodeBadRequest  = "bad_request"
 	CodeConflict    = "conflict"
+	CodeExists      = "exists"    // a name is taken; nothing is overwritten
+	CodeProtected   = "protected" // a locked cloud entry
 	CodeUnavailable = "unavailable"
 	CodeInternal    = "internal"
 	// CodeRenameUnsupported: the cloud cannot rename a folder in one step (D-054); switching is offered.
@@ -549,6 +553,8 @@ const (
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrConflict   = errors.New("conflict")
+	ErrExists     = errors.New("already exists")
+	ErrProtected  = errors.New("protected")
 	ErrBadRequest = errors.New("bad request")
 	// ErrUnavailable: the feature cannot be used right now (for example the history store).
 	ErrUnavailable = errors.New("unavailable")
@@ -583,6 +589,10 @@ func (e *APIError) Is(target error) bool {
 		return e.Code == CodeNotFound
 	case ErrConflict:
 		return e.Code == CodeConflict
+	case ErrExists:
+		return e.Code == CodeExists
+	case ErrProtected:
+		return e.Code == CodeProtected
 	case ErrBadRequest:
 		return e.Code == CodeBadRequest
 	case ErrUnavailable:
@@ -605,6 +615,10 @@ type CloudListing struct {
 	// InsideCloudFolder: Path is the cloud folder or below it.
 	InsideCloudFolder bool         `json:"inside_cloud_folder"`
 	Entries           []CloudEntry `json:"entries"`
+	// LocalDir is the synced folder on this computer that mirrors Path; "" if none.
+	LocalDir string `json:"local_dir"`
+	// Bin names the cloud's recycle bin; "" means delete is not offered.
+	Bin string `json:"bin"`
 }
 
 // CloudEntry is one file or folder of a CloudListing.
@@ -617,6 +631,9 @@ type CloudEntry struct {
 	// parent); "on" or "off" for a folder directly inside the cloud folder;
 	// "" everywhere else.
 	Sync string `json:"sync"`
+	// Locked says why the entry cannot be renamed, moved or deleted:
+	// LockedCloudFolder, LockedSyncedFolder, LockedMarker or "".
+	Locked string `json:"locked"`
 }
 
 // CloudPathMax is the longest cloud path the API accepts.

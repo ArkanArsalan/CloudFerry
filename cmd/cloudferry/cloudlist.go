@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -49,8 +50,19 @@ func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (_ api.
 		states = b.topLevelStates(ctx, name, d)
 	}
 	parent, base := splitCloud(cf)
+	scope := cloudScope{d: d, p: p}
+	_ = scope.load() // the listing never fails on this; writes load it again and do
+	if dir, ok := scope.localPath(rel, true); ok {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			out.LocalDir = dir
+		}
+	}
+	if pr, err := b.binProvider(ctx, scope); err == nil {
+		out.Bin = pr.Bin()
+	}
 	for _, e := range ents {
-		ce := api.CloudEntry{Name: e.Name, IsDir: e.IsDir, Size: e.Size, ModTime: e.ModTime}
+		ce := api.CloudEntry{Name: e.Name, IsDir: e.IsDir, Size: e.Size, ModTime: e.ModTime,
+			Locked: scope.locked(joinCloud(rel, e.Name), e.IsDir)}
 		switch {
 		case cf != "" && rel == parent && e.IsDir && e.Name == base:
 			ce.Sync = "cloud_folder"

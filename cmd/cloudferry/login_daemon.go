@@ -132,6 +132,7 @@ func (b *daemonBackend) releaseHold(d *pairDaemon, o loginOpts, want, keep strin
 // resetPair moves the records aside for another account. The caller holds the
 // pair idle (RunIdle).
 func (b *daemonBackend) resetPair(d *pairDaemon) (was []string, err error) {
+	d.jobs.cancelAll() // queued transfers belong to the previous account
 	was, relink, err := resetRecords(d.workDir)
 	if err == nil && relink {
 		d.sw.mu.Lock()

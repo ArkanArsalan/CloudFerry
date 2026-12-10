@@ -6,9 +6,10 @@ import type {
   Api, Handlers, MockStart,
 } from "./api";
 import type {
-  CheckInfo, CloudEntry, Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, TrashItem,
+  CheckInfo, Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { ROOT_KEY } from "./model";
+import { mockCloud } from "./mockCloud";
 import type { DaemonEvent, LoginStep, Pair, Startup } from "./model";
 
 const MIN = 60_000;
@@ -590,25 +591,7 @@ export function mockApi(initial: string): Api {
       const page = all.slice(0, limit);
       return { entries: page, next_before: all.length > limit ? page[page.length - 1].id : 0 };
     },
-    async listCloud(_p, path) {
-      await sleep(350);
-      if (w.cloudFail) throw new Error(w.cloudFail);
-      const dir = (name: string, mod = 20 * DAY): CloudEntry => ({ name, is_dir: true, size: -1, mod_time: iso(mod), sync: "" });
-      const file = (name: string, size: number, mod: number): CloudEntry => ({ name, is_dir: false, size, mod_time: iso(mod), sync: "" });
-      const sync = (e: CloudEntry, s: string): CloudEntry => ({ ...e, sync: s });
-      const tree: Record<string, CloudEntry[]> = {
-        "": [sync(dir("Fedora Link", 2 * MIN), "cloud_folder"), dir("Keynote", 40 * DAY), dir("Shared photos", 9 * DAY), dir("Empty folder", 70 * DAY),
-          file("Budget 2026.numbers", 412 * 1024, 3 * DAY), file("Recipe.pdf", 1.8 * MB, 90 * DAY)],
-        "Fedora Link": [sync(dir("Documents", 3 * HOUR), "on"), sync(dir("Pictures", 5 * DAY), "off"), file("notes.txt", 2048, 6 * HOUR)],
-        "Fedora Link/Documents": [dir("Taxes 2025", 8 * DAY), file("CV.docx", 96 * 1024, 12 * DAY), file("Contract.pdf", 3.2 * MB, 30 * DAY)],
-        Keynote: [file("Launch talk.key", 48 * MB, 40 * DAY), file("Team offsite.key", 12.5 * MB, 120 * DAY)],
-        "Shared photos": [dir("Holiday", 9 * DAY), file("IMG_0001.jpg", 3.4 * MB, 9 * DAY), file("IMG_0002.jpg", 2.9 * MB, 9 * DAY)],
-      };
-      const entries = tree[path];
-      if (!entries && path !== "Empty folder") throw new Error("That folder does not exist in iCloud Drive.");
-      const inside = path === "Fedora Link" || path.startsWith("Fedora Link/");
-      return { path, cloud_folder: "Fedora Link", inside_cloud_folder: inside, entries: (entries ?? []).map((e) => ({ ...e })) };
-    },
+    ...mockCloud(() => w.cloudFail),
     async listTrash() { await sleep(250); return w.trash.map((t) => ({ ...t })); },
     async restoreTrash(_p, runId, path) {
       await sleep(400);

@@ -24,3 +24,8 @@ func (*Provider) BackendType() string          { return "" }
 func (*Provider) SessionMaxAge() time.Duration { return 0 }
 func (*Provider) AccountKey() string           { return "" }
 func (*Provider) ExtraIgnores() []string       { return nil }
+
+// Bin is "": the kind of remote is unknown, so a delete may be for good.
+func (*Provider) Bin() string { return "" }
+
+func (*Provider) DeleteArgs() []string { return nil }

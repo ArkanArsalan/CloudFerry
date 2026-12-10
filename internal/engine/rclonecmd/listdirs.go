@@ -24,13 +24,18 @@ type Entry struct {
 // one level only, read-only (rclone lsjson, never -R). A folder that does not
 // exist gives ErrNotFound. Nothing is downloaded or changed.
 func (r *Runner) ListEntries(ctx context.Context, dest string) ([]Entry, error) {
+	return r.list(ctx, dest)
+}
+
+// list runs rclone lsjson; extra "-R" makes it recursive.
+func (r *Runner) list(ctx context.Context, dest string, extra ...string) ([]Entry, error) {
 	if err := r.check(); err != nil {
 		return nil, err
 	}
 	if dest == "" || strings.HasPrefix(dest, "-") {
 		return nil, fmt.Errorf("rclonecmd: invalid destination %q", dest)
 	}
-	out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "--no-mimetype", dest)
+	out, errOut, exit, err := r.rcloneRun(ctx, append([]string{"lsjson", "--no-mimetype", dest}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +47,7 @@ func (r *Runner) ListEntries(ctx context.Context, dest string) ([]Entry, error) 
 		return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	var raw []struct {
+		Path    string
 		Name    string
 		Size    int64
 		ModTime string
@@ -53,6 +59,9 @@ func (r *Runner) ListEntries(ctx context.Context, dest string) ([]Entry, error) 
 	list := make([]Entry, 0, len(raw))
 	for _, e := range raw {
 		t, _ := time.Parse(time.RFC3339Nano, e.ModTime)
+		if len(extra) > 0 {
+			e.Name = e.Path
+		}
 		list = append(list, Entry{Name: e.Name, IsDir: e.IsDir, Size: e.Size, ModTime: t})
 	}
 	return list, nil

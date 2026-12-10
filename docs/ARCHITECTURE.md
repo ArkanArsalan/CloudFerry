@@ -263,6 +263,8 @@ Rules:
 - A new folder created locally at the top level is switched on automatically (otherwise it would silently not sync). A new folder appearing in the cloud follows the pair's `new_folders` setting (default: on).
 - The daemon owns the selection; the app's toggles call the API. The CLI can do the same (`cloudferry folders`).
 
+**Cloud tab actions (FR-45, #8).** The only way CloudFerry reads or writes outside the cloud folder, and only when the user asks. The daemon runs them with the same `rclonecmd.Runner` and isolated config: `cmd/cloudferry/cloudscope.go` decides what is locked and where a synced copy is, `cloudjobs.go` runs transfers (one per pair, in memory, `.part` files recorded in `$XDG_STATE_HOME/cloudferry/cloudparts`), opened copies live in `$XDG_CACHE_HOME/cloudferry/open`. The app only calls the API; the bridge opens only paths inside the pair's local folder or results of an `open` job.
+
 ## 7. Storage
 
 | What | Where | Format | Why this format |

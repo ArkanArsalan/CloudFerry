@@ -61,6 +61,48 @@ export interface CheckInfo {
 }
 
 /**
+ * CloudDeletePreview says what a delete would remove. Token confirms it, once.
+ */
+export interface CloudDeletePreview {
+    "files": number;
+    "folders": number;
+    "bytes": number;
+
+    /**
+     * LocalFiles are synced copies on this computer; the next sync moves them
+     * to CloudFerry's trash.
+     */
+    "local_files": number;
+    "bin": string;
+    "token": string;
+}
+
+/**
+ * CloudDeleteResult counts the selected entries that were deleted.
+ */
+export interface CloudDeleteResult {
+    "deleted": number;
+}
+
+/**
+ * CloudEdit is an opened copy of a cloud file that CloudFerry tracks.
+ */
+export interface CloudEdit {
+    "id": string;
+
+    /**
+     * cloud path
+     */
+    "path": string;
+
+    /**
+     * the copy on this computer
+     */
+    "local": string;
+    "state": string;
+}
+
+/**
  * CloudEntry is one file or folder of a CloudListing.
  */
 export interface CloudEntry {
@@ -79,6 +121,39 @@ export interface CloudEntry {
      * "" everywhere else.
      */
     "sync": string;
+
+    /**
+     * Locked says why the entry cannot be renamed, moved or deleted:
+     * LockedCloudFolder, LockedSyncedFolder, LockedMarker or "".
+     */
+    "locked": string;
+}
+
+/**
+ * CloudJob is one transfer of the Cloud tab (FR-45). Results are the paths it
+ * made: local for open and download, cloud for upload and copy.
+ */
+export interface CloudJob {
+    "id": string;
+    "kind": string;
+    "state": string;
+    "bytes_done": number;
+    "bytes_total": number;
+    "files_done": number;
+    "files_total": number;
+    "current": string;
+    "error": string;
+    "results": string[] | null;
+}
+
+/**
+ * CloudJobRequest is the body of POST /v1/pairs/{name}/cloud/jobs.
+ */
+export interface CloudJobRequest {
+    "kind": string;
+    "paths": string[] | null;
+    "dest": string;
+    "conflict": string;
 }
 
 /**
@@ -101,6 +176,23 @@ export interface CloudListing {
      */
     "inside_cloud_folder": boolean;
     "entries": CloudEntry[] | null;
+
+    /**
+     * LocalDir is the synced folder on this computer that mirrors Path; "" if none.
+     */
+    "local_dir": string;
+
+    /**
+     * Bin names the cloud's recycle bin; "" means delete is not offered.
+     */
+    "bin": string;
+}
+
+/**
+ * CloudMoveResult is the answer of POST .../cloud/move.
+ */
+export interface CloudMoveResult {
+    "moved": number;
 }
 
 /**
@@ -600,6 +692,11 @@ export interface ProgressData {
      */
     "folder"?: string;
     "phase"?: string;
+
+    /**
+     * Job is the CloudJob id of a Cloud tab transfer (Phase "transfer").
+     */
+    "job"?: string;
 }
 
 /**

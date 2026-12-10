@@ -38,6 +38,11 @@ type daemonBackend struct {
 	sink       *eventSink                                          // logs and history; may be nil
 	startup    *startupSwitch                                      // start at login (FR-42)
 	logins     browserLogins                                       // the one browser sign-in (FR-43)
+	openDir    string                                              // tracked copies of opened cloud files (cloudedits.go)
+	partsDir   string                                              // records of unfinished downloads
+	editMu     sync.Mutex                                          // guards the copies in openDir and their records
+	deletes    deleteTokens                                        // delete previews waiting for a confirmation
+	moveMu     sync.Mutex                                          // one cloud rename or move at a time
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }

@@ -22,6 +22,13 @@ var assets embed.FS
 //go:embed build/appicon.png
 var icon []byte
 
+// filesDropped is the data of the "files-dropped" event; Target is the cloud
+// folder of the element they were dropped on.
+type filesDropped struct {
+	Paths  []string `json:"paths"`
+	Target string   `json:"target"`
+}
+
 // emitter sends bridge events to the frontend and to the tray.
 type emitter struct {
 	app  *application.App
@@ -104,12 +111,22 @@ func main() {
 		Linux: linuxOptions(),
 	})
 	em.app = app
+	bridge.UsePickers(svc, pickers{app})
 
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  appName(),
 		Width:  760,
 		Height: 720,
 		URL:    startURL(parseLaunch(os.Args)),
+		// Files dragged in from the computer, uploaded by the Cloud tab.
+		EnableFileDrop: true,
+	})
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		d := filesDropped{Paths: e.Context().DroppedFiles()}
+		if t := e.Context().DropTargetDetails(); t != nil {
+			d.Target = t.Attributes["data-drop-path"]
+		}
+		app.Event.Emit("files-dropped", d)
 	})
 	// Closing the window hides it; the tray menu (or a second launch) brings it
 	// back and "Quit" really quits.

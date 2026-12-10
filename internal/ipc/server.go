@@ -250,6 +250,9 @@ func newHandler(b Backend, started time.Time) http.Handler {
 	homeFolders(mux, b)
 	registerCloudFolders(mux, b)
 	registerCloudList(mux, b)
+	registerCloudFiles(mux, b)
+	registerCloudEditor(mux, b)
+	registerCloudEdits(mux, b)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		f := api.HistoryFilter{Pair: q.Get("pair"), Kind: q.Get("kind"), Q: q.Get("q")}
@@ -794,6 +797,10 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, api.ErrNotFound):
 		writeError(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+	case errors.Is(err, api.ErrExists):
+		writeError(w, http.StatusConflict, api.CodeExists, err.Error())
+	case errors.Is(err, api.ErrProtected):
+		writeError(w, http.StatusConflict, api.CodeProtected, err.Error())
 	case errors.Is(err, api.ErrConflict):
 		writeError(w, http.StatusConflict, api.CodeConflict, err.Error())
 	case errors.Is(err, api.ErrBadRequest):

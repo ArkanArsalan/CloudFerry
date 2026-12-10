@@ -56,3 +56,8 @@ func anyCase(pattern string) string {
 	}
 	return b.String()
 }
+
+func (*Provider) Bin() string { return "OneDrive recycle bin" }
+
+// DeleteArgs overrides a config that would skip the recycle bin.
+func (*Provider) DeleteArgs() []string { return []string{"--onedrive-hard-delete=false"} }

@@ -3,15 +3,22 @@
 // is chosen ONLY when the URL has ?mock=<state> (never by guessing, so the real app
 // can never show demo data by mistake).
 import type {
-  CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
+  CheckInfo, CloudEntry, CloudListing as Listed, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
   LoginContinueRequest, LoginStartRequest, ResolveRequest, Status, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import type { AddPairRequest, DaemonEvent, LoginStep, Pair, Startup } from "./model";
 import { realApi } from "./real";
 import { mockApi } from "./mock";
+import type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind } from "./explorer";
+
+export type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind };
+
+export type { CloudEntry };
+/** `local_dir`: the folder here that mirrors this one ("" = none); `bin`: where deletes go ("" = no delete). */
+export type CloudListing = Omit<Listed, "entries"> & { entries: CloudEntry[] };
 
 export type {
-  AddPairRequest, CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
+  AddPairRequest, CheckInfo, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
   LoginStep, Pair, ResolveRequest, Startup, Status, TrashItem,
 };
 
@@ -81,8 +88,29 @@ export interface Api {
   listConflicts(): Promise<Conflict[]>;
   resolveConflict(r: ResolveRequest): Promise<void>;
   listHistory(f: HistoryFilter): Promise<HistoryPage>;
-  /** One folder of the whole iCloud Drive, read-only (cloud/list, D-056); path is relative to the drive root, "" = root. */
+  /** One folder of the whole cloud drive (cloud/list, D-056); path is relative to the drive root, "" = root. */
   listCloud(pair: string, path: string): Promise<CloudListing>;
+  /** File actions of the Cloud tab (spec #8); cloud paths are relative to the drive root. */
+  cloudStartJob(pair: string, req: CloudJobRequest): Promise<CloudJob>;
+  cloudJobs(pair: string): Promise<CloudJob[]>;
+  cloudCancelJob(pair: string, id: string): Promise<void>;
+  /** Opens a file of this computer; the bridge accepts only the open cache and the synced folder. */
+  cloudOpen(pair: string, localPath: string): Promise<void>;
+  showLocal(pair: string, localPath: string): Promise<void>;
+  /** Native choosers; "" or [] when the user closes them. */
+  pickFolder(title: string): Promise<string>;
+  pickFiles(title: string): Promise<string[]>;
+  cloudMkdir(pair: string, path: string): Promise<void>;
+  cloudRename(pair: string, path: string, newName: string): Promise<void>;
+  cloudMove(pair: string, paths: string[], destDir: string, conflict: Conflicting): Promise<void>;
+  cloudDeletePreview(pair: string, paths: string[]): Promise<CloudDeletePreview>;
+  cloudDelete(pair: string, token: string): Promise<void>;
+  /** Opened copies that are followed; upload sends a changed one back (a conflicted copy if the cloud file changed too). */
+  cloudEdits(pair: string): Promise<CloudEdit[]>;
+  cloudUploadEdit(pair: string, id: string): Promise<CloudJob>;
+  cloudDiscardEdit(pair: string, id: string): Promise<void>;
+  /** Files dragged from the computer onto a drop target of the window. */
+  onFilesDropped(cb: (d: FilesDropped) => void): () => void;
   listTrash(): Promise<TrashItem[]>;
   restoreTrash(pair: string, runId: string, path: string): Promise<string>;
   getConfig(): Promise<Config>;
