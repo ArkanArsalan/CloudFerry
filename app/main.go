@@ -118,7 +118,10 @@ func main() {
 		e.Cancel()
 	})
 
-	em.tray = newTray(app, svc, icon, show)
+	em.tray = newTray(app, svc, icon, show, func() {
+		show()
+		em.Emit(EventNavigate, Launch{View: "signin"})
+	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

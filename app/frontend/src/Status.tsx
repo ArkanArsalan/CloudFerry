@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { api, Pair, ROOT_KEY, Tab } from "./api";
-import { Bar, Dialog, Empty, Notice, Skeleton, Spinner, Toggle } from "./ui";
+import { Bar, CopyHelp, Dialog, Empty, Notice, Skeleton, Spinner, Toggle } from "./ui";
 import { Icon, folderIcon } from "./icons";
 import { QuickDialog, ReviewDialog, StageDetail, inBetween } from "./Stages";
 import DeleteGuard from "./DeleteGuard";
-import { SignInDialog } from "./SignIn";
 import { PairCard } from "./Legacy";
 import { formatBytes, guardFolders, guardStopped, percent, relativeTime } from "./model";
 import { Act, Banner as BannerData, bannerFor, setupSummary, whenText } from "./view";
@@ -14,6 +13,8 @@ import { Store } from "./store";
 import { chipFor } from "./chip";
 import type { BannerKind } from "./view";
 import { bannerHasActions } from "./bannerActions";
+import { useCloud } from "./cloudContext";
+import { authFlow } from "./cloud";
 
 const BANNER_ICON: Record<string, string> = {
   ok: "check-circle", syncing: "sync", pending: "list", paused: "pause", offline: "offline", retrying: "warning",
@@ -55,9 +56,11 @@ export function routeFor(kind: BannerKind, pct: number | null): { cls: string; x
 }
 
 function BannerView(props: {
-  b: BannerData; store: Store; pairs: Pair[]; onReview: () => void; onSignIn: () => void; onJump: () => void; onStartAll: () => void; checkedCount: number; guardShowing: boolean;
+  b: BannerData; store: Store; pairs: Pair[]; onReview: () => void; onJump: () => void; onStartAll: () => void; checkedCount: number; guardShowing: boolean;
 }) {
   const { b, store, pairs } = props;
+  const { label } = useCloud();
+  const keyring = b.kind === "keyring";
   const prog = b.progress;
   const pct = percent(prog);
   const speed = useSpeed(prog?.bytes);
@@ -69,11 +72,11 @@ function BannerView(props: {
     ? { role: "progressbar", "aria-label": b.linking ? "Setup progress" : "Sync progress", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct ?? undefined }
     : { "aria-hidden": true as const };
   return (
-    <section className={`banner ${b.tone}`}>
+    <section className={`banner ${b.tone} ${b.kind}`}>
       <div className={`route ${route.cls}`} style={{ "--x": route.x } as CSSProperties} {...routeProps}>
         <span className="term">This computer</span>
         <span className="lane"><span className="ferry-mark"><Icon name="ferry" size={18} /></span></span>
-        <span className="term end">iCloud Drive</span>
+        <span className="term end">{label}</span>
       </div>
       <div className="banner-body">
       <div className="banner-text">
@@ -82,6 +85,7 @@ function BannerView(props: {
           <h1 aria-live="polite">{b.title}</h1>
         </div>
         {b.detail && <p className="muted">{b.detail}</p>}
+        {b.help && <CopyHelp text={b.help} />}
         {working && (
           <div className="banner-progress">
             <p className="muted">
@@ -92,12 +96,12 @@ function BannerView(props: {
         )}
       </div>
       {bannerHasActions(b.kind, props.guardShowing) && <div className="banner-actions">
-        {b.action === "signin" && <button className="primary" onClick={props.onSignIn}>{b.signedOut ? "Sign in" : "Sign in again"}</button>}
+        {b.action === "signin" && <button className="primary" onClick={() => store.openSignIn(b.pair!)}>{b.signedOut ? "Sign in" : "Sign in again"}</button>}
         {b.action === "checked" && <button className="primary" onClick={props.onJump}>Review</button>}
         {b.action === "checked" && props.checkedCount > 1 && <button disabled={store.busy} onClick={props.onStartAll}>Start all checked</button>}
         {b.action === "review" && <button className="primary danger-fill" onClick={props.onReview}>Review</button>}
-        <button disabled={store.busy || allPaused || syncing || b.kind === "signin"} onClick={() => store.act(() => api.syncAll())}>
-          <Icon name="sync" size={16} /> Sync now
+        <button className={keyring ? "primary" : undefined} disabled={store.busy || allPaused || syncing || b.kind === "signin"} onClick={() => store.act(() => api.syncAll())}>
+          <Icon name="sync" size={16} /> {keyring ? "Try again" : "Sync now"}
         </button>
         {allPaused
           ? <button disabled={store.busy} onClick={() => store.act(() => api.resumeAll())}><Icon name="play" size={16} /> Resume</button>
@@ -110,6 +114,7 @@ function BannerView(props: {
 
 function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind }) {
   const { store, home, bannerKind } = props;
+  const { label: cloudName, name: shortName } = useCloud();
   const { list, listErr } = store;
   const dlg = api.dev?.start().dialog;
   const [quickFor, setQuickFor] = useState<string | null>(dlg?.kind === "quick" ? dlg.key : null);
@@ -128,7 +133,7 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
       size: sizeText(list.root_files.size_bytes), f: { ...list.root_files, name: ROOT_KEY, where: "both", quick_offered: false } }] : []),
     ...(list?.folders ?? []).map((f) => ({
       key: f.name, name: f.name,
-      sub: f.reason || f.note || (f.where === "cloud" && f.state === "off" ? "Only in iCloud so far. It will be downloaded to this computer." : ""),
+      sub: f.reason || f.note || (f.where === "cloud" && f.state === "off" ? `Only in ${shortName} so far. It will be downloaded to this computer.` : ""),
       size: sizeText(f.size_bytes), f,
     })),
   ];
@@ -167,7 +172,7 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
     const ok = await store.act(() => api.folderOff(home.name, key));
     setWorking("");
     setOffFor(null);
-    if (ok) store.setNotice(`Stopped syncing ${label(key)}. Your files stay on this computer and in iCloud.`);
+    if (ok) store.setNotice(`Stopped syncing ${label(key)}. Your files stay on this computer and in ${shortName}.`);
     await store.reloadFolders();
   };
   const doCancel = async (key: string) => {
@@ -184,9 +189,10 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
     <section className="card" aria-labelledby="folders-h">
       <div className="card-head">
         <h2 id="folders-h">Folders</h2>
-        <p className="muted">Synced with "{cloud}" in iCloud Drive. Folders that are off never leave this computer.</p>
+        <p className="muted">Synced with "{cloud}" in {cloudName}. Folders that are off never leave this computer.</p>
       </div>
       {(msg || listErr) && <Notice tone="bad">{msg || listErr}</Notice>}
+      {listErr && <div className="buttons"><button onClick={() => store.reloadFolders()}>Try again</button></div>}
       {working && <p className="working"><Spinner /> {working}</p>}
       {!list && !listErr && <Skeleton rows={4} label="Loading folders" />}
       {list && rows.length === 0 && (
@@ -248,7 +254,7 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
       )}
       {offFor && (
         <Dialog title={`Stop syncing ${label(offFor)}?`} onClose={() => setOffFor(null)}>
-          <p>Your files stay on this computer and in iCloud. They just stop syncing until you switch this folder on again.</p>
+          <p>Your files stay on this computer and in {shortName}. They just stop syncing until you switch this folder on again.</p>
           <div className="buttons">
             <button className="primary" disabled={store.busy} onClick={doOff}>Stop syncing</button>
             <button onClick={() => setOffFor(null)}>Keep syncing</button>
@@ -300,7 +306,7 @@ export function ActRow(props: { a: Act; now: number; absolute?: boolean }) {
 export default function Status(props: { store: Store; goto: (t: Tab) => void; openLegacyFolders: (pair: string) => void }) {
   const { store } = props;
   const { home, pairs, list } = store;
-  const [signIn, setSignIn] = useState(!!api.dev?.start().signInDialog);
+  const { name: cloud } = useCloud();
   const [dismissed, setDismissed] = useState(false);
   const guardRef = useRef<HTMLDivElement>(null);
 
@@ -345,7 +351,7 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
     <>
       {store.notice && <Notice tone="ok" onClose={() => store.setNotice("")}>{store.notice}</Notice>}
       {store.error && <Notice tone="bad" onClose={() => store.setError("")}>{store.error}</Notice>}
-      <BannerView b={banner} store={store} pairs={pairs} onReview={review} onSignIn={() => setSignIn(true)}
+      <BannerView b={banner} store={store} pairs={pairs} onReview={review}
         onJump={jumpToChecked} onStartAll={startAll} checkedCount={checkedItems.length} guardShowing={!!(home && guarded && !dismissed)} />
       {home && guarded && !dismissed && (
         <div ref={guardRef}><DeleteGuard pair={home} busy={store.busy} act={store.act} onDismiss={() => setDismissed(true)} /></div>
@@ -354,29 +360,25 @@ export default function Status(props: { store: Store; goto: (t: Tab) => void; op
       {store.legacy.map((p) => (
         <PairCard key={p.name} pair={p} progress={store.progress[p.name]} busy={store.busy} now={store.now} act={store.act}
           conflicts={store.conflicts.filter((c) => c.pair === p.name).length} showConflicts={() => props.goto("conflicts")}
-          openSignIn={() => setSignIn(true)} openFolders={() => props.openLegacyFolders(p.name)} />
+          openSignIn={() => store.openSignIn(p.name)} openFolders={() => props.openLegacyFolders(p.name)} />
       ))}
       <RecentActivity store={store} goto={props.goto} />
       {first && (
         <footer className="foot">
           <div className="buttons">
             <button onClick={() => store.act(() => api.openFolder(first.name))}><Icon name="folder" size={16} /> Open my home folder</button>
-            <button disabled={!first.web_url} onClick={() => store.act(() => api.openInCloud(first.name))}><Icon name="external" size={16} /> Open iCloud in browser</button>
+            <button disabled={!first.web_url} onClick={() => store.act(() => api.openInCloud(first.name))}><Icon name="external" size={16} /> Open {cloud} in browser</button>
           </div>
-          {first.auth_age_days !== null && first.auth_age_days !== undefined && first.auth_age_days >= 25 && !first.signed_out && first.state !== "auth-required" && (
+          {authFlow(first) === "apple_id" && (first.auth_age_days ?? 0) >= 25 && !first.signed_out && first.state !== "auth-required" && (
             <Notice tone="warn">
-              Your iCloud sign-in expires soon. Sign in again to keep syncing.{" "}
-              <button className="link-btn" onClick={() => setSignIn(true)}>Sign in again</button>
+              Your {cloud} sign-in expires soon. Sign in again to keep syncing.{" "}
+              {first.can_sign_in && <button className="link-btn" onClick={() => store.openSignIn(first.name)}>Sign in again</button>}
             </Notice>
           )}
-          {first.auth_age_days !== null && first.auth_age_days !== undefined && (first.auth_age_days < 25 || first.signed_out || first.state === "auth-required") && (
+          {first.auth_age_days !== null && first.auth_age_days !== undefined && (authFlow(first) !== "apple_id" || first.auth_age_days < 25 || first.signed_out || first.state === "auth-required") && (
             <p className="muted">Signed in {first.auth_age_days === 0 ? "today" : first.auth_age_days === 1 ? "yesterday" : `${first.auth_age_days} days ago`}</p>
           )}
         </footer>
-      )}
-      {signIn && (
-        <SignInDialog pair={(pairs.find((p) => p.state === "auth-required") ?? pairs[0])?.name ?? ""} onClose={() => setSignIn(false)}
-          onSignedIn={() => { setSignIn(false); store.refresh(); }} />
       )}
     </>
   );

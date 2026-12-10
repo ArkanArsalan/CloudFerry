@@ -17,7 +17,8 @@ import (
 
 // CloudList lists one level of the remote of pair name. rel is relative to the
 // root of the remote and was checked by the API (api.CheckCloudPath).
-func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (api.CloudListing, error) {
+func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (_ api.CloudListing, err error) {
+	defer b.signInResult(name, &err)
 	if err := api.CheckCloudPath(rel); err != nil {
 		return api.CloudListing{}, err
 	}
@@ -34,11 +35,12 @@ func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (api.Cl
 	p := d.pairSnap()
 	ents, err := b.onb.a.runner.ListEntries(ctx, p.Remote+":"+rel)
 	if errors.Is(err, rclonecmd.ErrNotFound) {
-		return api.CloudListing{}, fmt.Errorf("%w: the iCloud folder %q does not exist", api.ErrNotFound, rel)
+		return api.CloudListing{}, fmt.Errorf("%w: the %s folder %q does not exist", api.ErrNotFound, cloudName(p.Provider), rel)
 	}
 	if err != nil {
 		return api.CloudListing{}, err
 	}
+	b.signInWorks(d)
 	cf := p.RemotePath
 	out := api.CloudListing{Path: rel, CloudFolder: cf, Entries: make([]api.CloudEntry, 0, len(ents)),
 		InsideCloudFolder: cf == "" || rel == cf || strings.HasPrefix(rel, cf+"/")}

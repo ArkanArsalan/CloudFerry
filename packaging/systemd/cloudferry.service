@@ -1,4 +1,5 @@
-# Installed by the cloudferry package. Enable with: systemctl --user enable --now cloudferry.service
+# Installed by the cloudferry package. Start with: systemctl --user start cloudferry.service
+# The running daemon enables or disables it at login (Settings, on by default).
 [Unit]
 Description=CloudFerry two-way cloud sync
 Documentation=https://github.com/ArkanArsalan/CloudFerry

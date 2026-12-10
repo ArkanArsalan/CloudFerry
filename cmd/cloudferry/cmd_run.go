@@ -53,6 +53,8 @@ type stateWriter struct {
 	watchFail string // set when the watcher stopped with an error
 	// signOutNote is shown instead of signedOutReason after a sign-out that set the config aside (not persisted).
 	signOutNote string
+	// authFail is set when a cloud call outside a sync needs a new sign-in (not persisted).
+	authFail *authFail
 
 	rules    *notifyRules // nil: notifications are off
 	provider string
@@ -138,7 +140,8 @@ type pairDaemon struct {
 
 	signingOut    atomic.Bool  // a sign-out is in progress (signout.go)
 	changingCloud atomic.Bool  // a rename or switch of the iCloud folder is in progress (cloudfolder.go)
-	pmu           sync.RWMutex // guards pair.RemotePath, which a rename or switch changes (use pairSnap)
+	signingIn     atomic.Bool  // a sign-in is running; Unchecked is then not shown as an error
+	pmu           sync.RWMutex // guards pair.RemotePath, Provider, Remote and ProviderIgnore (use pairSnap)
 }
 
 func (d *pairDaemon) close() {
@@ -198,7 +201,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	cfg := syncer.Config{AuthHelp: authHelp(p),
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
-		Linked: st.Linked, Paused: st.Paused || st.SignedOut, OnChange: sw.onChange,
+		Linked: st.Linked, Paused: st.Paused || st.SignedOut || st.Unchecked, OnChange: sw.onChange,
 		OnPanic: func(where string, v any, stack []byte) {
 			log.Error("internal error: a panic was recovered; the other folders keep running", "pair", p.Name, "where", where, "panic", fmt.Sprint(v), "stack", string(stack))
 		},
@@ -236,6 +239,9 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	cfg.OnResult = func(r engine.Result, err error) {
 		if err != nil {
 			return
+		}
+		if r.Outcome == engine.OK || r.Outcome == engine.PartlyBlocked {
+			pd.clearAuthFail()
 		}
 		setErrs(r.ErrorPaths, false)
 		for _, t := range r.Transfers {
@@ -357,6 +363,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	var wg sync.WaitGroup
 	be := &daemonBackend{ds: ds, hub: hub, hist: hist, sink: sink, check: a.checkPair, homeCheck: a.checkHome, cfg: s.cfg, path: s.cfgPath}
+	be.startup = newStartupSwitch(s.env.Dirs.State, log)
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool
@@ -381,7 +388,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				if d.pair.HomeMode {
 					maxDirs = 1 // only the top level of ~
 				}
-				d.clashes.Scan(ctx, d.pair.IgnorePatterns(), maxDirs, scanMaxTime)
+				d.clashes.Scan(ctx, d.pairSnap().IgnorePatterns(), maxDirs, scanMaxTime)
 				return nil
 			}, log, d.pair.Name, "name-clash scan")
 		}()
@@ -415,6 +422,14 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		defer wg.Done()
 		if err := ipc.ServeListener(ctx, ln, be); err != nil {
 			log.Error("the API server stopped", "error", err.Error())
+		}
+	}()
+	// The API is up: make systemd match the saved start-at-login choice (FR-42).
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if err := be.startup.applySaved(); err != nil {
+			log.Warn("cannot set start at login", "error", err.Error())
 		}
 	}()
 	for _, d := range ds {
@@ -456,7 +471,8 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 	<-ctx.Done()
 	log.Info("stopping: waiting for running syncs to stop")
-	wg.Wait() // syncers return once rclone has stopped (the runner's timeout)
+	be.logins.stop() // rclone gets SIGTERM and the previous sign-in is put back
+	wg.Wait()        // syncers return once rclone has stopped (the runner's timeout)
 	sink.wait()
 	for _, d := range be.list() {
 		d.sw.mu.Lock()

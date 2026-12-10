@@ -14,6 +14,12 @@ const (
 	codeOffline     = "offline"
 	codeADP         = "adp"
 	codeOther       = "other"
+
+	// Browser sign-in.
+	codeBrowserTimeout = "browser_timeout"
+	codeBrowserDenied  = "browser_denied"
+	codePortBusy       = "port_busy"
+	codeCancelled      = "cancelled"
 )
 
 // loginFailure is a sign-in that did not work: Msg is plain text for the user
@@ -30,7 +36,7 @@ func (e *loginFailure) Error() string { return e.Msg }
 // fixable reports whether the user can correct it (the API answers 400).
 func (e *loginFailure) fixable() bool {
 	switch e.Code {
-	case codeBadPassword, codeBadCode, codeAccount, codeADP:
+	case codeBadPassword, codeBadCode, codeAccount, codeADP, codeBrowserDenied:
 		return true
 	}
 	return false
@@ -122,4 +128,43 @@ func classifyLogin(raw string, answering bool) *loginFailure {
 		msg = "Sign-in did not finish: " + strings.TrimRight(firstErrorLine(raw), ".") + ". Nothing was changed."
 	}
 	return &loginFailure{Code: code, Msg: msg, Raw: raw}
+}
+
+// browserMsgs are the messages of a browser sign-in; rclone's text never
+// reaches the user.
+var browserMsgs = map[string]string{
+	codeBrowserTimeout: "The sign-in was not finished in the browser in time. Nothing was changed. Try again.",
+	codeBrowserDenied:  "The sign-in was not approved in the browser. Nothing was changed.",
+	codePortBusy:       "Another program is using the sign-in port (53682), perhaps another sign-in. Close it and try again. Nothing was changed.",
+	codeCancelled:      "The sign-in was cancelled. Nothing was changed.",
+	codeOffline:        "CloudFerry could not reach Microsoft. Check your internet connection and try again.",
+	codeOther:          "The sign-in with Microsoft did not finish. Nothing was changed. Try again.",
+}
+
+func browserFailure(code, raw string) *loginFailure {
+	return &loginFailure{Code: code, Msg: browserMsgs[code], Raw: scrubTokens(raw)}
+}
+
+var tokenRe = regexp.MustCompile(`(?i)((?:access_token|refresh_token|id_token|[?&]code)"?\s*[:=]\s*"?)[^"&\s,}]+`)
+
+// scrubTokens removes OAuth tokens and codes from rclone's text.
+func scrubTokens(s string) string { return tokenRe.ReplaceAllString(s, "${1}***") }
+
+// classifyBrowser turns rclone's failure text of a browser sign-in into a code.
+func classifyBrowser(raw string) *loginFailure {
+	low := strings.ToLower(raw)
+	code := codeOther
+	switch {
+	case strings.Contains(low, "address already in use") || strings.Contains(low, "only one usage of each socket address"):
+		code = codePortBusy
+	case strings.Contains(low, "access_denied"):
+		code = codeBrowserDenied
+	default:
+		for _, s := range []string{"no such host", "timed out", "i/o timeout", "connection refused", "network is unreachable"} {
+			if strings.Contains(low, s) {
+				code = codeOffline
+			}
+		}
+	}
+	return browserFailure(code, raw)
 }

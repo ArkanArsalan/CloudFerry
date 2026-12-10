@@ -43,6 +43,12 @@ type Pair struct {
 	AuthAgeDays *int `json:"auth_age_days"`
 	// SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
 	SignedOut bool `json:"signed_out,omitempty"`
+	// ProviderLabel is the cloud's name ("iCloud Drive", "OneDrive"); AuthFlow
+	// is its in-app sign-in: "apple_id", "browser" or "" (FR-43).
+	ProviderLabel string `json:"provider_label,omitempty"`
+	AuthFlow      string `json:"auth_flow,omitempty"`
+	// CanSignIn: the app can sign this pair in itself (FR-44).
+	CanSignIn bool `json:"can_sign_in,omitempty"`
 	// CloudFolder is the iCloud folder the pair uses (config remote_path);
 	// CloudFolderNote is set while a rename needs the user (D-054).
 	CloudFolder     string `json:"cloud_folder,omitempty"`
@@ -256,7 +262,7 @@ type Status struct {
 	SetupNeeded bool `json:"setup_needed"`
 }
 
-// AddPairRequest is the body of POST /v1/pairs (provider icloud, CloudFerry's own rclone config).
+// AddPairRequest is the body of POST /v1/pairs (CloudFerry's own rclone config).
 type AddPairRequest struct {
 	Name       string `json:"name"`
 	Local      string `json:"local"`
@@ -265,6 +271,13 @@ type AddPairRequest struct {
 	// must be empty. Folders are switched on one by one (home-folders), files
 	// directly in the home folder through home-files.
 	HomeMode bool `json:"home_mode,omitempty"`
+	// Provider is "icloud" (default) or "onedrive".
+	Provider string `json:"provider,omitempty"`
+}
+
+// ProviderRequest is the body of POST /v1/pairs/{name}/provider (switch cloud).
+type ProviderRequest struct {
+	Provider string `json:"provider"`
 }
 
 // LoginStartRequest is the body of POST /v1/pairs/{name}/login/start. The
@@ -300,6 +313,10 @@ type LoginStep struct {
 	// ErrorCode is the machine code of Error: apple_busy, bad_password,
 	// bad_code, account_check, offline, adp or other.
 	ErrorCode string `json:"error_code,omitempty"`
+	// Waiting: the browser sign-in is running; BrowserURL is the local page to
+	// open. Ask again with login/continue and State "browser".
+	Waiting    bool   `json:"waiting,omitempty"`
+	BrowserURL string `json:"browser_url,omitempty"`
 }
 
 // LinkRename is one planned rename of the first link: the local copy of Path
@@ -515,6 +532,16 @@ const (
 	CodeInternal    = "internal"
 	// CodeRenameUnsupported: the cloud cannot rename a folder in one step (D-054); switching is offered.
 	CodeRenameUnsupported = "rename_unsupported"
+	// CodeAuthRequired: the pair has to sign in again (FR-44).
+	CodeAuthRequired = "auth_required"
+	// CodeKeyringLocked: unlock the keyring, then try again.
+	CodeKeyringLocked = "keyring_locked"
+	// The browser sign-in (FR-43): not finished in time (500), not approved
+	// (400), its port in use (409), cancelled (409).
+	CodeBrowserTimeout = "browser_timeout"
+	CodeBrowserDenied  = "browser_denied"
+	CodePortBusy       = "port_busy"
+	CodeCancelled      = "cancelled"
 )
 
 // Sentinel errors a Backend returns (wrapped with %w and a plain-English
@@ -527,6 +554,9 @@ var (
 	ErrUnavailable = errors.New("unavailable")
 	// ErrRenameUnsupported: see CodeRenameUnsupported.
 	ErrRenameUnsupported = errors.New("rename unsupported")
+	// ErrAuthRequired and ErrKeyringLocked: see their codes.
+	ErrAuthRequired  = errors.New("sign in required")
+	ErrKeyringLocked = errors.New("keyring locked")
 	// ErrNoDaemon is returned by Client when nobody answers on the socket.
 	ErrNoDaemon = errors.New("cloudferry is not running")
 )
@@ -559,6 +589,10 @@ func (e *APIError) Is(target error) bool {
 		return e.Code == CodeUnavailable
 	case ErrRenameUnsupported:
 		return e.Code == CodeRenameUnsupported
+	case ErrAuthRequired:
+		return e.Code == CodeAuthRequired
+	case ErrKeyringLocked:
+		return e.Code == CodeKeyringLocked
 	}
 	return false
 }

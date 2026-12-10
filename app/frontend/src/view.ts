@@ -1,7 +1,7 @@
 // Plain helpers of the new screens: banner wording, activity items, dates (V1-6).
-import {
-  DaemonEvent, Pair, Progress, deleteCountText, guardFolders, guardStopped, relativeTime,
-} from "./model";
+import { deleteCountText, guardFolders, guardStopped, relativeTime } from "./model.ts";
+import type { DaemonEvent, Pair, Progress } from "./model.ts";
+import { cloudLabel, cloudTrash, shortCloud, signInState } from "./cloud.ts";
 
 export type Tone = "ok" | "info" | "warn" | "bad";
 export type BannerKind =
@@ -19,6 +19,10 @@ export interface Banner {
   linking?: boolean;
   /** The user signed out (D-053): the button says "Sign in", not "Sign in again". */
   signedOut?: boolean;
+  /** The pair the sign-in button is for. */
+  pair?: string;
+  /** No sign-in inside the app (`can_sign_in` false): what to do instead, with a Copy button. */
+  help?: string;
 }
 
 function priority(p: Pair): number {
@@ -97,11 +101,15 @@ function pairBanner(
   const p = worstPair(pairs);
   if (!p) return { kind: "ok", tone: "ok", title: "Nothing is set up yet." };
   const prog = progress[p.name];
-  if (p.signed_out) {
-    return { kind: "signin", tone: "info", title: "Signed out of iCloud. Your files are still here.", detail: "Nothing syncs until you sign in. Your folders stay on this computer and in iCloud.", action: "signin", signedOut: true };
-  }
-  if (p.state === "auth-required") {
-    return { kind: "signin", tone: "bad", title: "Your iCloud sign-in expired.", detail: "Sign in again to continue. Nothing was lost.", action: "signin" };
+  const cloud = shortCloud(cloudLabel(p));
+  const why = signInState(p);
+  if (why) {
+    const how = p.can_sign_in ? { action: "signin" as const, pair: p.name } : { help: p.auth_help, pair: p.name };
+    if (why === "signed-out") {
+      return { kind: "signin", tone: "info", title: `Signed out of ${cloud}. Your files are still here.`, detail: `Nothing syncs until you sign in. Your folders stay on this computer and in ${cloud}.`, signedOut: true, ...how };
+    }
+    const title = why === "key-missing" ? `Your saved ${cloud} sign-in could not be opened.` : `Your ${cloud} sign-in expired.`;
+    return { kind: "signin", tone: "bad", title, detail: p.can_sign_in ? "Sign in again to continue. Nothing was lost." : "Nothing was lost.", ...how };
   }
   if (guardStopped(p)) {
     const names = p.would_delete ?? [];
@@ -119,7 +127,7 @@ function pairBanner(
     return { kind: "error", tone: "bad", title: "Something went wrong.", detail: p.reason || "Nothing was lost." };
   }
   if (p.state === "backoff" && p.outcome === "KeyUnavailable") {
-    return { kind: "keyring", tone: "warn", title: "Unlock your keyring so CloudFerry can reach iCloud.", detail: "Nothing is lost. CloudFerry tries again by itself." };
+    return { kind: "keyring", tone: "warn", title: `Unlock your keyring so CloudFerry can reach ${cloud}.`, detail: "Nothing is lost. Unlock it, then try again. CloudFerry also tries by itself." };
   }
   if (p.state === "backoff") {
     return { kind: "retrying", tone: "warn", title: `Something went wrong. Trying again in ${inMinutes(p.next_retry, now)}.`, detail: p.reason || undefined };
@@ -156,23 +164,27 @@ export interface Act {
   text: string;
 }
 
-const TRANSFER: Record<string, { kind: ActKind; text: string }> = {
-  upload: { kind: "upload", text: "Uploaded to iCloud" },
-  download: { kind: "download", text: "Downloaded to this computer" },
-  "delete-local": { kind: "trash", text: "Moved to the CloudFerry trash" },
-  "delete-remote": { kind: "cloud-trash", text: "Moved to Recently Deleted in iCloud" },
-  "replaced-local": { kind: "conflict", text: "Replaced by the newer version from this computer (the older cloud version is in the trash)" },
-  "replaced-cloud": { kind: "conflict", text: "Replaced by the newer cloud version (the older version on this computer is in the trash)" },
-};
+/** The words of a transfer; `cloud` is the short name of the pair's cloud. */
+function transfer(op: string, cloud: string): { kind: ActKind; text: string } | undefined {
+  const t: Record<string, { kind: ActKind; text: string }> = {
+    upload: { kind: "upload", text: `Uploaded to ${cloud}` },
+    download: { kind: "download", text: "Downloaded to this computer" },
+    "delete-local": { kind: "trash", text: "Moved to the CloudFerry trash" },
+    "delete-remote": { kind: "cloud-trash", text: `Moved to ${cloudTrash(cloud)}` },
+    "replaced-local": { kind: "conflict", text: "Replaced by the newer version from this computer (the older cloud version is in the trash)" },
+    "replaced-cloud": { kind: "conflict", text: "Replaced by the newer cloud version (the older version on this computer is in the trash)" },
+  };
+  return t[op];
+}
 
-export function actFromHistory(e: { id: number; time: string; kind: string; op: string; path: string; message: string }): Act | null {
+export function actFromHistory(e: { id: number; time: string; kind: string; op: string; path: string; message: string }, cloud = "iCloud"): Act | null {
   const base = { key: `h${e.id}`, time: e.time, path: e.path };
   if (e.kind === "transfer") {
-    const t = TRANSFER[e.op];
+    const t = transfer(e.op, cloud);
     return t ? { ...base, ...t } : { ...base, kind: "upload", text: e.op };
   }
   if (e.kind === "conflict" && e.op.startsWith("replaced-")) {
-    const t = TRANSFER[e.op];
+    const t = transfer(e.op, cloud);
     return t ? { ...base, ...t } : { ...base, kind: "conflict", text: e.message };
   }
   if (e.kind === "conflict") {
@@ -182,11 +194,11 @@ export function actFromHistory(e: { id: number; time: string; kind: string; op: 
   return null; // "sync" summaries are not shown
 }
 
-export function actFromEvent(ev: DaemonEvent): Act | null {
+export function actFromEvent(ev: DaemonEvent, cloud = "iCloud"): Act | null {
   const base = { key: `e${ev.seq}`, time: ev.time };
   const d = ev.data ?? {};
   if (ev.kind === "transfer") {
-    const t = TRANSFER[d.op];
+    const t = transfer(d.op, cloud);
     return t ? { ...base, ...t, path: d.path ?? "" } : null;
   }
   if (ev.kind === "conflict") return { ...base, kind: "conflict", path: d.path ?? "", text: `Both versions kept (${d.copy})` };

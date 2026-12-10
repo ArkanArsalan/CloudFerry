@@ -363,3 +363,19 @@ func TestHomeChecksReachTheDaemon(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestOpenAuthURLOnlyOpensTheLocalSignInPage(t *testing.T) {
+	var opened []string
+	s := New("/nonexistent", nil)
+	s.open = func(u string) error { opened = append(opened, u); return nil }
+	const good = "http://127.0.0.1:53682/auth?state=Ab_c-123"
+	for _, bad := range []string{"", "https://evil.example/", "http://127.0.0.1:53682/auth?state=a&next=x",
+		"http://127.0.0.1:9/auth?state=a", "http://127.0.0.1:53682/auth?state=a\nfile:///x"} {
+		if err := s.OpenAuthURL(bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if err := s.OpenAuthURL(good); err != nil || len(opened) != 1 || opened[0] != good {
+		t.Errorf("opened %v, err %v", opened, err)
+	}
+}

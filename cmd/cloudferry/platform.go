@@ -18,10 +18,19 @@ func platformEnv() (config.Env, func(string) ([]string, error), error) {
 	if err != nil {
 		return config.Env{}, nil, err
 	}
+	ignores, suffixed := map[string][]string{}, map[string]bool{}
+	for _, name := range provider.Names() {
+		pr, _ := provider.Get(name)
+		ignores[name] = pr.ExtraIgnores()
+		// iCloud and the generic provider keep the remote name they always had.
+		suffixed[name] = pr.AuthFlow() == provider.AuthBrowser
+	}
 	return config.Env{
-		Dirs:         config.Dirs{Home: d.Home, Config: d.Config, State: d.State, Data: d.Data, Runtime: d.Runtime},
-		Providers:    provider.Names(),
-		CheckSyncDir: p.CheckSyncDir,
+		ProviderIgnores: ignores,
+		SuffixedRemotes: suffixed,
+		Dirs:            config.Dirs{Home: d.Home, Config: d.Config, State: d.State, Data: d.Data, Runtime: d.Runtime},
+		Providers:       provider.Names(),
+		CheckSyncDir:    p.CheckSyncDir,
 	}, p.InnerMounts, nil
 }
 

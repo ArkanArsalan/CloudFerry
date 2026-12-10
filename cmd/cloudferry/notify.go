@@ -9,14 +9,15 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 // Notification timing (FR-21, FR-22).
 const (
-	notifyInterval = 10 * time.Minute // at most one notification per pair per kind
-	offlineAfter   = 30 * time.Minute // backoff/offline this long is "persistent"
-	authWarnAfter  = 25 * 24 * time.Hour
+	notifyInterval = 10 * time.Minute   // at most one notification per pair per kind
+	offlineAfter   = 30 * time.Minute   // backoff/offline this long is "persistent"
+	authWarnLead   = 5 * 24 * time.Hour // warn this long before a session ends
 	authWarnEvery  = 24 * time.Hour
 )
 
@@ -169,16 +170,26 @@ func (r *notifyRules) onNameClash(pair, dir, name, msg string) {
 	r.send(pair, "nameclash|"+dir+"|"+name, 24*time.Hour, "CloudFerry: two files look the same in "+pair, msg, platform.UrgencyNormal)
 }
 
-// checkAuthAge warns once a day when an iCloud sign-in is older than 25
-// days (FR-22b). authOK is zero if unknown: then there is no warning.
+// authExpiring reports whether a sign-in of this provider is about to end.
+func authExpiring(providerName string, authOK, now time.Time) (provider.Provider, bool) {
+	p, ok := provider.Get(providerName)
+	if !ok || p.SessionMaxAge() == 0 || authOK.IsZero() {
+		return nil, false
+	}
+	return p, now.Sub(authOK) > p.SessionMaxAge()-authWarnLead
+}
+
+// checkAuthAge warns once a day when a sign-in with a fixed lifetime is about
+// to end (FR-22b). authOK is zero if unknown: then there is no warning.
 func (r *notifyRules) checkAuthAge(pair, providerName string, authOK time.Time, st syncer.Status) {
-	if r == nil || providerName != "icloud" || authOK.IsZero() || st.State == syncer.StateAuthRequired {
+	if r == nil || st.State == syncer.StateAuthRequired {
 		return
 	}
-	if r.now().Sub(authOK) > authWarnAfter {
-		body := fmt.Sprintf("Your iCloud sign-in for %s may expire in a few days. Run `cloudferry login %s` to renew it.", pair, pair)
+	if p, expiring := authExpiring(providerName, authOK, r.now()); expiring {
+		name := strings.TrimSuffix(p.Label(), " Drive")
+		body := fmt.Sprintf("Your %s sign-in for %s may expire in a few days. Run `cloudferry login %s` to renew it.", name, pair, pair)
 		if r.ownConfig {
-			body = fmt.Sprintf("Your iCloud sign-in for %s may expire in a few days. Open CloudFerry to sign in again.", pair)
+			body = fmt.Sprintf("Your %s sign-in for %s may expire in a few days. Open CloudFerry to sign in again.", name, pair)
 		}
 		r.send(pair, "authwarn", authWarnEvery, "CloudFerry: sign-in expires soon", body, platform.UrgencyNormal)
 	}

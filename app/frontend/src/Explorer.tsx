@@ -6,15 +6,19 @@ import { Icon } from "./icons";
 import { formatBytes, relativeTime } from "./model";
 import { crumbs, hasTime, joinPath, sizeText, syncBadge } from "./explorer";
 import { Store } from "./store";
+import { SignInPrompt } from "./SignIn";
+import { cloudLabel, shortCloud, signInState } from "./cloud";
 
-/** Read-only look into the whole iCloud Drive of a pair, one folder at a time (FR-27, D-056). */
+/** Read-only look into the whole cloud drive of a pair, one folder at a time (FR-27, D-056). */
 export default function Explorer(props: { store: Store }) {
   const { store } = props;
   const pairs = store.pairs;
   const [chosen, setChosen] = useState("");
   const pair = pairs.find((p) => p.name === chosen) ?? pairs[0];
   const pairName = pair?.name ?? "";
-  const signedOut = !!pair?.signed_out;
+  const needsSignIn = !!pair && signInState(pair) !== null;
+  const label = cloudLabel(pair);
+  const cloud = shortCloud(label);
 
   const [path, setPath] = useState("");
   const [listing, setListing] = useState<CloudListing | null>(null);
@@ -22,6 +26,7 @@ export default function Explorer(props: { store: Store }) {
   const [loading, setLoading] = useState(false);
   const seq = useRef(0); // answers of older requests are ignored
 
+  const { refresh } = store; // a failed listing may have flagged the pair: show "Sign in again"
   const load = useCallback((name: string, p: string) => {
     const mine = ++seq.current;
     if (!name) { setLoading(false); return; }
@@ -29,14 +34,14 @@ export default function Explorer(props: { store: Store }) {
     setErr("");
     api.listCloud(name, p).then(
       (l) => { if (mine === seq.current) { setListing(l); setLoading(false); } },
-      (e) => { if (mine === seq.current) { setListing(null); setErr(errText(e)); setLoading(false); } },
+      (e) => { if (mine === seq.current) { setListing(null); setErr(errText(e)); setLoading(false); refresh(); } },
     );
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
-    if (signedOut) { seq.current++; setLoading(false); setListing(null); setErr(""); return; }
+    if (needsSignIn) { seq.current++; setLoading(false); setListing(null); setErr(""); return; }
     load(pairName, path);
-  }, [load, pairName, path, signedOut]);
+  }, [load, pairName, path, needsSignIn, label]);
 
   const open = (p: string) => { setListing(null); setPath(p); };
   const entries = listing?.entries ?? [];
@@ -46,7 +51,7 @@ export default function Explorer(props: { store: Store }) {
   return (
     <section aria-labelledby="cloud-h">
       <h1 id="cloud-h" className="page-title">Cloud</h1>
-      <p className="muted lead-note">Browse your iCloud Drive. Nothing here is changed or downloaded.</p>
+      <p className="muted lead-note">Browse your {label}. Nothing here is changed or downloaded.</p>
       {pairs.length > 1 && (
         <label className="xp-pair muted">Account
           <select value={pairName} onChange={(e) => { setChosen(e.target.value); setPath(""); setListing(null); }}>
@@ -57,7 +62,7 @@ export default function Explorer(props: { store: Store }) {
       <div className="xp-bar">
         <nav aria-label="Folder path">
           <ol className="xp-crumbs">
-            {crumbs(path).map((c, i, all) => (
+            {crumbs(path, label).map((c, i, all) => (
               <li key={c.path}>
                 {i > 0 && <Icon name="chevron" size={14} />}
                 {i === all.length - 1
@@ -67,7 +72,7 @@ export default function Explorer(props: { store: Store }) {
             ))}
           </ol>
         </nav>
-        <button onClick={() => load(pairName, path)} disabled={loading || signedOut || !pairName}>
+        <button onClick={() => load(pairName, path)} disabled={loading || needsSignIn || !pairName}>
           <Icon name="restore" size={16} /> Refresh
         </button>
       </div>
@@ -77,11 +82,19 @@ export default function Explorer(props: { store: Store }) {
         </p>
       )}
       {!pair ? (
-        <div className="card"><Empty icon="cloud" title="No iCloud account yet">Set up CloudFerry first, then you can browse your iCloud Drive here.</Empty></div>
-      ) : signedOut ? (
-        <div className="card"><Empty icon="lock" title="You are signed out of iCloud">Sign in again on the Status tab to browse your iCloud Drive.</Empty></div>
+        <div className="card"><Empty icon="cloud" title="No cloud account yet">Set up CloudFerry first, then you can browse your cloud here.</Empty></div>
+      ) : needsSignIn ? (
+        <div className="card">
+          <Empty icon="lock" title={pair.signed_out ? `You are signed out of ${cloud}` : `${cloud} needs you to sign in again`}>
+            Nothing was lost. Sign in to browse your {label}.
+          </Empty>
+          <div className="center"><SignInPrompt pair={pair} onSignIn={() => store.openSignIn(pair.name)} /></div>
+        </div>
       ) : err ? (
-        <Notice tone="bad">{err}</Notice>
+        <>
+          <Notice tone="bad">{err}</Notice>
+          <div className="buttons"><button onClick={() => load(pairName, path)}>Try again</button></div>
+        </>
       ) : loading || !listing ? (
         <div className="card flush"><Skeleton rows={5} label="Loading the folder" /></div>
       ) : entries.length === 0 ? (

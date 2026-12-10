@@ -1,8 +1,10 @@
 import { ReactNode, useState } from "react";
-import { api } from "./api";
-import { Dialog, Notice, Skeleton } from "./ui";
+import { api, Pair } from "./api";
+import { CopyHelp, Dialog, Notice, Skeleton } from "./ui";
 import { Icon } from "./icons";
-import { SignInDialog } from "./SignIn";
+import { StartupCard } from "./Startup";
+import { SwitchCloudDialog } from "./SwitchCloud";
+import { cloudLabel, otherProvider, shortCloud, signInState } from "./cloud";
 import { retentionDays } from "./view";
 import { Store } from "./store";
 import { CloudFolderDialog } from "./CloudFolderDialog";
@@ -11,22 +13,34 @@ function Row(props: { label: string; children: ReactNode }) {
   return <div className="setting"><span>{props.label}</span><span className="value">{props.children}</span></div>;
 }
 
+function signInText(p: Pair): string {
+  const why = signInState(p);
+  if (why === "signed-out") return "Signed out";
+  if (why) return "Sign-in needed";
+  const age = p.auth_age_days;
+  if (age === null || age === undefined) return "Signed in";
+  return age === 0 ? "Signed in today" : age === 1 ? "Signed in yesterday" : `Signed in ${age} days ago`;
+}
+
 /**
  * Settings. The daemon has no endpoint to change settings (docs/API.md: "Not in v1"), so values that
  * live in the config file are shown, not edited; "Sign in again" and the links do work.
- * Left out on purpose: Apple ID (the daemon does not give it out), Disconnect, rename of the cloud folder.
+ * Left out on purpose: the account name (the daemon does not give it out) and Disconnect.
  */
 export default function Settings(props: { store: Store }) {
   const { store } = props;
   const { config } = store;
-  const [signIn, setSignIn] = useState(false);
+  const [switching, setSwitching] = useState(!!api.dev?.start().switchDialog);
   const [confirmOut, setConfirmOut] = useState(false);
   const [cloudDialog, setCloudDialog] = useState<"" | "rename" | "switch">("");
   const p = store.pairs.find((x) => x.home_mode) ?? store.pairs[0];
   const cp = config?.pairs?.find((x) => x.name === p?.name) ?? config?.pairs?.[0];
   const cloud = p?.remote.includes(":") ? p.remote.slice(p.remote.indexOf(":") + 1) : p?.remote ?? "";
   const days = retentionDays(cp?.trash_retention);
-  const age = p?.auth_age_days;
+  const label = cloudLabel(p);
+  const name = shortCloud(label);
+  const why = signInState(p);
+  const other = otherProvider(p);
 
   return (
     <section aria-labelledby="settings-h">
@@ -34,24 +48,34 @@ export default function Settings(props: { store: Store }) {
       {store.error && <Notice tone="bad" onClose={() => store.setError("")}>{store.error}</Notice>}
 
       <div className="card">
-        <h2>Account</h2>
-        <Row label="iCloud">{p?.signed_out ? "Signed out" : age === null || age === undefined ? "Signed in" : age === 0 ? "Signed in today" : age === 1 ? "Signed in yesterday" : `Signed in ${age} days ago`}</Row>
+        <h2>Cloud</h2>
+        <Row label="Cloud storage">{p ? label : "…"}</Row>
+        <Row label="Sign-in">{p ? signInText(p) : "…"}</Row>
+        {p && why && !p.can_sign_in && <CopyHelp text={p.auth_help} />}
         <div className="buttons">
-          <button disabled={!p} onClick={() => setSignIn(true)}><Icon name="user" size={16} /> {p?.signed_out ? "Sign in" : "Sign in again"}</button>
-          {!p?.signed_out && <button disabled={!p || store.busy} onClick={() => setConfirmOut(true)}>Sign out</button>}
+          {p?.can_sign_in && (
+            <button className={why ? "primary" : undefined} onClick={() => store.openSignIn(p.name)}>
+              <Icon name="user" size={16} /> {why === "signed-out" ? "Sign in" : "Sign in again"}
+            </button>
+          )}
+          {p && !p.signed_out && <button disabled={store.busy} onClick={() => setConfirmOut(true)}>Sign out</button>}
+          {p?.home_mode && p.can_sign_in && <button disabled={store.busy} onClick={() => setSwitching(true)}>Switch to {other.label}…</button>}
         </div>
+        <p className="muted">CloudFerry syncs with one cloud at a time.</p>
       </div>
 
       <div className="card">
-        <h2>iCloud folder</h2>
-        <Row label="Folder in iCloud Drive">{p?.cloud_folder || cloud || "…"}</Row>
+        <h2>{name} folder</h2>
+        <Row label={`Folder in ${label}`}>{p?.cloud_folder || cloud || "…"}</Row>
         {p?.cloud_folder_note && <Notice tone="bad">{p.cloud_folder_note}</Notice>}
         <div className="buttons">
           <button disabled={!p || !!p.cloud_folder_note} onClick={() => setCloudDialog("rename")}>Rename…</button>
           <button disabled={!p || !!p.cloud_folder_note} onClick={() => setCloudDialog("switch")}>Use another folder…</button>
         </div>
-        <p className="muted">CloudFerry only uses this folder. Renaming keeps your files and what CloudFerry knows about them. Using another folder checks your folders against it first; the old folder stays in iCloud untouched.</p>
+        <p className="muted">CloudFerry only uses this folder. Renaming keeps your files and what CloudFerry knows about them. Using another folder checks your folders against it first; the old folder stays in {name} untouched.</p>
       </div>
+
+      <StartupCard toast={store.toast} />
 
       <div className="card">
         <h2>Safety and notifications</h2>
@@ -87,8 +111,8 @@ export default function Settings(props: { store: Store }) {
       </div>
 
       {confirmOut && p && (
-        <Dialog title="Sign out of iCloud?" onClose={() => setConfirmOut(false)}>
-          <p>Sign out of iCloud? Syncing stops. Your files and folders stay on this computer and in iCloud.</p>
+        <Dialog title={`Sign out of ${name}?`} onClose={() => setConfirmOut(false)}>
+          <p>Syncing stops. Your files and folders stay on this computer and in {name}.</p>
           <div className="buttons">
             <button className="primary" disabled={store.busy} onClick={() => { setConfirmOut(false); store.act(() => api.signOut(p.name)); }}>Sign out</button>
             <button onClick={() => setConfirmOut(false)}>Cancel</button>
@@ -96,12 +120,16 @@ export default function Settings(props: { store: Store }) {
         </Dialog>
       )}
       {cloudDialog && p && (
-        <CloudFolderDialog pair={p.name} current={p.cloud_folder || cloud} mode={cloudDialog} onClose={() => setCloudDialog("")}
+        <CloudFolderDialog store={store} pair={p} current={p.cloud_folder || cloud} mode={cloudDialog} onClose={() => setCloudDialog("")}
           onDone={() => { setCloudDialog(""); store.refresh(); }} />
       )}
 
-      {signIn && p && (
-        <SignInDialog pair={p.name} onClose={() => setSignIn(false)} onSignedIn={() => { setSignIn(false); store.refresh(); }} />
+      {switching && p && (
+        <SwitchCloudDialog pair={p} to={other} onClose={() => setSwitching(false)} onSwitched={async () => {
+          setSwitching(false);
+          await store.refresh();
+          store.openSignIn(p.name, { note: `CloudFerry checks every folder that was on against ${other.label} before anything syncs.` });
+        }} />
       )}
     </section>
   );

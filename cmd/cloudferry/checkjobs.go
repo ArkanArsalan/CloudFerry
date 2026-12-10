@@ -456,7 +456,7 @@ func (b *daemonBackend) runCheckJob(d *pairDaemon, j *checkJob) {
 		if j.key != "" {
 			local, remote = filepath.Join(b.onb.a.env.Dirs.Home, j.key), dest(d.pairSnap())+"/"+j.key
 		}
-		res := apiPreview(d.pair, local, pv)
+		res := apiPreview(d.pairSnap(), local, pv)
 		if remote != "" {
 			res.Remote = remote
 		}
@@ -468,11 +468,18 @@ func (b *daemonBackend) runCheckJob(d *pairDaemon, j *checkJob) {
 		err = context.Canceled
 	}
 	var note string
+	signIn := authFailureOf(err)
 	switch {
 	case q.wasCanceled(j):
 		note = stoppedByUser
 	case b.onb.ctx.Err() != nil:
 		note = stoppedByShutdown
+	case signIn != nil: // FR-44: the sign-in notification covers it
+		note = b.stopForSignIn(d, signIn)
+		b.sink.reportCheckFailure(name, j.key, err)
+		if b.hub != nil {
+			b.hub.Publish(name, "error", api.ErrorData{Message: note})
+		}
 	default:
 		note = fmt.Sprintf("the check failed: %v. Nothing was uploaded, downloaded, renamed or deleted", err)
 		b.sink.reportCheckFailure(name, j.key, err)
@@ -559,7 +566,7 @@ func (b *daemonBackend) quickOffered(ctx context.Context, d *pairDaemon, m *unit
 		return false
 	}
 	mc := *m
-	mc.Lister = cachedLister{c: &d.dirs, attempt: func() time.Time { return d.s.Status().LastAttempt }, inner: m.Lister}
+	mc.Lister = cachedLister{c: &d.dirs, attempt: func() time.Time { return d.s.Status().LastAttempt }, inner: m.Lister, listed: func() { b.signInWorks(d) }}
 	names, err := mc.Lister.ListDirs(ctx, pr.Dest)
 	if err != nil {
 		return false

@@ -22,6 +22,7 @@ const unitMarker = "# Managed by CloudFerry"
 type Service struct {
 	UnitDir   string                               // directory holding the unit file
 	Systemctl func(args ...string) ([]byte, error) // nil: run "systemctl --user <args>"
+	Cgroup    func() ([]byte, error)               // nil: read /proc/self/cgroup
 }
 
 // UserUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config/systemd/user).
@@ -184,6 +185,53 @@ func (s *Service) Uninstall() error {
 		return fmt.Errorf("systemctl --user daemon-reload failed: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// Managed reports whether a cgroup of this process ends in the unit's name:
+// true only when systemd started it as cloudferry.service.
+func (s *Service) Managed() bool {
+	read := s.Cgroup
+	if read == nil {
+		read = func() ([]byte, error) { return os.ReadFile("/proc/self/cgroup") }
+	}
+	b, err := read()
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		// "hierarchy:controllers:path" (one line on cgroup v2, many on v1).
+		if f := strings.SplitN(l, ":", 3); len(f) == 3 && filepath.Base(f[2]) == ServiceName {
+			return true
+		}
+	}
+	return false
+}
+
+// SetEnabled enables or disables the unit. Never "--now": the running
+// daemon stays as it is.
+func (s *Service) SetEnabled(on bool) error {
+	verb := "disable"
+	if on {
+		verb = "enable"
+	}
+	if out, err := s.systemctl(verb, ServiceName); err != nil {
+		return fmt.Errorf("systemctl --user %s %s failed: %v: %s", verb, ServiceName, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// IsEnabled reports whether the unit starts at login.
+func (s *Service) IsEnabled() (bool, error) {
+	// is-enabled exits non-zero for "disabled"; the word it prints is the answer.
+	out, err := s.systemctl("is-enabled", ServiceName)
+	switch word, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n"); word {
+	case "enabled", "enabled-runtime":
+		return true, nil
+	case "disabled", "static", "indirect", "linked", "linked-runtime", "masked", "masked-runtime", "generated", "transient", "alias":
+		return false, nil
+	default:
+		return false, fmt.Errorf("systemctl --user is-enabled %s failed: %v: %s", ServiceName, err, word)
+	}
 }
 
 // Status summarises the unit in a few lines.

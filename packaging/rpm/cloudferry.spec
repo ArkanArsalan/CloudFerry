@@ -13,7 +13,7 @@
 Name:           cloudferry
 Version:        1.0.0
 Release:        1%{?dist}
-Summary:        Two-way cloud file sync (iCloud Drive first)
+Summary:        Two-way cloud file sync for iCloud Drive and OneDrive
 # CloudFerry is Apache-2.0. The binaries also contain vendored Go modules and the frontend
 # (see packaging/rpm/THIRD-PARTY-LICENSES.md): MIT, BSD-2-Clause, BSD-3-Clause, ISC.
 License:        Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC
@@ -33,7 +33,8 @@ Recommends:     %{name}-nautilus = %{version}-%{release}
 %description
 CloudFerry carries your files between your cloud and your desktop, both ways.
 This package has the cloudferry command and the sync daemon, plus the systemd
-user service. Enable it with: systemctl --user enable --now cloudferry.service
+user service. Start it with: systemctl --user start cloudferry.service
+(or open the app). It then starts at login unless you switch that off in Settings.
 
 %package app
 Summary:        CloudFerry desktop app (window and tray icon)
@@ -43,7 +44,7 @@ Requires:       gtk4
 Requires:       webkitgtk6.0
 
 %description app
-The CloudFerry window and tray icon: connect iCloud, choose folders, see sync
+The CloudFerry window and tray icon: connect iCloud or OneDrive, choose folders, see sync
 status, restore trashed files. It talks to the running daemon. On GNOME the tray
 icon needs the AppIndicator extension.
 

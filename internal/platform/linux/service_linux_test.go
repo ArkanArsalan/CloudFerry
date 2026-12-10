@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -150,5 +151,56 @@ func TestUninstall(t *testing.T) {
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("systemctl called: %v", f.calls)
+	}
+}
+
+func TestManaged(t *testing.T) {
+	const app = "/user.slice/user-1000.slice/user@1000.service/app.slice/"
+	for _, tc := range []struct {
+		name, cgroup string
+		want         bool
+	}{
+		{"v2 service", "0::" + app + "cloudferry.service\n", true},
+		{"v1 service", "5:memory:/user.slice\n1:name=systemd:" + app + "cloudferry.service\n", true},
+		{"terminal", "0::" + app + "app-gnome-terminal.scope\n", false},
+		{"similar name", "0::" + app + "cloudferry-app.service\n", false},
+		{"not the last element", "0::" + app + "cloudferry.service/child\n", false},
+		{"empty", "", false},
+	} {
+		s := &Service{Cgroup: func() ([]byte, error) { return []byte(tc.cgroup), nil }}
+		if got := s.Managed(); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}
+
+func TestSetEnabledAndIsEnabled(t *testing.T) {
+	s, f, _ := newTestService(t)
+	if err := s.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"enable", "cloudferry.service"}, {"disable", "cloudferry.service"}}
+	if !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("systemctl calls %v, want %v (never --now)", f.calls, want)
+	}
+	for out, on := range map[string]bool{"enabled\n": true, "enabled-runtime\n": true, "disabled\n": false, "static\n": false} {
+		f.out = out
+		if got, err := s.IsEnabled(); got != on || err != nil {
+			t.Errorf("%q: %v %v", out, got, err)
+		}
+	}
+	f.out, f.err = "disabled\n", errors.New("exit status 1")
+	if got, err := s.IsEnabled(); got || err != nil {
+		t.Errorf("disabled exits 1: %v %v", got, err)
+	}
+	f.out = "Failed to connect to bus\n"
+	if _, err := s.IsEnabled(); err == nil {
+		t.Error("want an error")
+	}
+	if err := s.SetEnabled(true); err == nil {
+		t.Error("want an error")
 	}
 }

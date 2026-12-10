@@ -39,7 +39,7 @@ func (r *Runner) ListEntries(ctx context.Context, dest string) ([]Entry, error) 
 	case 3: // directory not found
 		return nil, ErrNotFound
 	default:
-		return nil, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	var raw []struct {
 		Name    string
@@ -77,7 +77,7 @@ func (r *Runner) ListDirs(ctx context.Context, dest string) ([]string, error) {
 	case 3: // directory not found
 		return nil, nil
 	default:
-		return nil, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	var names []string
 	for _, line := range strings.Split(out, "\n") {
@@ -101,7 +101,7 @@ func (r *Runner) DirSize(ctx context.Context, dest string) (int64, error) {
 		return 0, err
 	}
 	if exit != 0 {
-		return 0, fmt.Errorf("rclonecmd: counting the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return 0, signInOr(exit, errOut, fmt.Errorf("rclonecmd: counting the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	var v struct{ Bytes int64 }
 	if err := json.Unmarshal([]byte(out), &v); err != nil {

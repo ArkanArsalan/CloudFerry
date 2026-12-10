@@ -1,6 +1,7 @@
 package rclonecmd
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
@@ -97,6 +98,40 @@ var patterns = []pattern{
 	{sig: sigAuth, text: "authentication failed", skipInfo: true},
 	{sig: sigAuth, text: "failed to authenticate", skipInfo: true},
 	{sig: sigAuth, text: "two-factor", skipInfo: true},
+	// UNVERIFIED (auth, FR-44). A bare 403 is deliberately not auth.
+	{sig: sigAuth, text: "maybe token expired", skipInfo: true},
+	{sig: sigAuth, text: "empty token found", skipInfo: true},
+	{sig: sigAuth, text: "invalid_grant", skipInfo: true},
+	{sig: sigAuth, text: "couldn't fetch token", skipInfo: true},
+	{sig: sigAuth, text: "invalidauthenticationtoken", skipInfo: true},
+	{sig: sigAuth, text: "aadsts", skipInfo: true},
+	{sig: sigAuth, text: "didn't find section in config file", skipInfo: true},
+	{sig: sigAuth, text: "status code 421", skipInfo: true},
+	{sig: sigAuth, text: "421 misdirected", skipInfo: true},
+}
+
+// Parts of a lower-cased log line that carry file and folder names.
+var (
+	// A local path error: "open /a/b: permission denied". Greedy, as a name may hold ": ".
+	pathErrRe = regexp.MustCompile(`\b(open|openat|lstat|stat|statfs|readlink|readdirent|readdir|fdopendir|mkdir|remove|unlinkat|rename|chtimes|chmod|read|write|createfile) (/|[a-z]:\\).*: `)
+	// A quoted name: `failed to open directory "x"`. Not `oauth2: "invalid_grant"`.
+	quotedNameRe = regexp.MustCompile(`\b(directory|file|folder|system for) "(\\.|[^"\\])*"`)
+	// The object in front of a plain-text line: "ERROR : x: Failed to copy: ...".
+	objPrefixRe = regexp.MustCompile(`\b(error|notice|critical)\s*: .+?: (failed to (copy|open|move|delete|set|calculate|read)|error reading )`)
+	urlRe       = regexp.MustCompile(`https?://[^\s"]+`)
+)
+
+// errorText is the part of a lower-cased log line the auth and offline
+// patterns may match: a file or folder name must never look like a sign-in
+// or network problem. Bisync's "- Path1 ... - name" reports are not errors.
+func errorText(low string) string {
+	if strings.HasPrefix(strings.TrimSpace(low), "- ") {
+		return ""
+	}
+	low = objPrefixRe.ReplaceAllString(low, "$1 : $2")
+	low = pathErrRe.ReplaceAllString(low, "$1: ")
+	low = quotedNameRe.ReplaceAllString(low, "$1")
+	return urlRe.ReplaceAllString(low, "")
 }
 
 // KeyUnavailableMessage is the reason shown for a config whose key cannot be read.
@@ -104,6 +139,40 @@ const KeyUnavailableMessage = "CloudFerry's rclone config is encrypted and its k
 
 // KeyMissingMessage is the reason shown when the key of the config was removed from a working keyring.
 const KeyMissingMessage = "CloudFerry's saved sign-in can no longer be opened because its key was removed from your keyring. Sign in again to continue. Nothing was changed or deleted"
+
+// AuthRequiredMessage is the reason shown when the cloud rejects the sign-in.
+const AuthRequiredMessage = "authentication with the cloud failed: sign in again"
+
+// ClassifyFailure says what the stderr of a failed non-bisync rclone call
+// means: KeyMissing, KeyUnavailable, AuthRequired, or Fatal for anything else.
+func ClassifyFailure(exit int, stderr string) (engine.Outcome, string) {
+	if exit == 0 {
+		return engine.OK, ""
+	}
+	st := newLogState(nil)
+	for _, line := range strings.Split(stderr, "\n") {
+		st.add(line)
+	}
+	switch {
+	case st.first[sigKeyMissing] > 0:
+		return engine.KeyMissing, KeyMissingMessage
+	case st.first[sigKey] > 0:
+		return engine.KeyUnavailable, KeyUnavailableMessage
+	case st.first[sigAuth] > 0:
+		return engine.AuthRequired, AuthRequiredMessage
+	}
+	return engine.Fatal, ""
+}
+
+// signInOr returns err, as an *engine.AuthError if stderr shows a sign-in or
+// key problem.
+func signInOr(exit int, stderr string, err error) error {
+	out, _ := ClassifyFailure(exit, stderr)
+	if ae := engine.AuthFailure(out, err.Error()); ae != nil {
+		return ae
+	}
+	return err
+}
 
 // classify decides the outcome from the exit code, whether this runner
 // interrupted the process, and the log signals (D-024 item 4). Priority is
@@ -140,10 +209,10 @@ func classifyLog(exit int, st *logState) (engine.Outcome, string) {
 		return engine.NeedsRelink, "bisync state no longer matches (filters changed, out of sync or path too long): re-link needed"
 	case seen(sigNoListings) && !(seen(sigCritical) && st.first[sigCritical] < st.first[sigNoListings]):
 		return engine.NotLinked, "no previous listings: the pair is not linked"
+	case seen(sigAuth): // before Offline: a failed token refresh also looks like a network error
+		return engine.AuthRequired, AuthRequiredMessage
 	case seen(sigOffline):
 		return engine.Offline, "the cloud is not reachable"
-	case seen(sigAuth):
-		return engine.AuthRequired, "authentication with the cloud failed: sign in again"
 	case seen(sigRepair) || seen(sigNoListings):
 		return engine.NeedsRepair, "bisync needs repair after an error (must run --resync to recover)"
 	case seen(sigListingErr):

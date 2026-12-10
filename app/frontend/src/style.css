@@ -338,6 +338,19 @@ dialog.dialog::backdrop { background: rgba(0,0,0,.5); }
 .setting .value { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .setting + p { margin-top: 8px; }
 
+.buttons + p.muted { margin-top: 8px; }
+.center .buttons { justify-content: center; margin-top: 0; }
+/* the sign-in titles are long: give them the row, the buttons move below */
+.banner.signin .banner-text { flex-basis: 440px; }
+.switch-row { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+.switch-row > span:first-child { flex: 1; min-width: 0; display: grid; font-size: 14px; }
+.switch-row strong { font-weight: 600; }
+.copy-help { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-top: 6px; padding: 8px 10px; background: var(--soft); border-radius: 4px; font-size: 14px; }
+.copy-help p { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.choices .choice b { font-weight: 700; font-size: 15px; }
+.browser-signin > p + p { margin-top: 8px; }
+.browser-signin:focus { outline: none; } /* focus target only (tabindex -1) */
+
 .foot { display: grid; gap: 6px; justify-items: start; }
 .foot .buttons { margin-top: 0; }
 

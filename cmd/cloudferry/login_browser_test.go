@@ -1,0 +1,272 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider"
+)
+
+const testAuthURL = "http://127.0.0.1:53682/auth?state=Ab_c-123"
+
+// fakeOneDriveRclone plays rclone's non-interactive OneDrive questions. The
+// file "mode" next to it chooses what happens while the browser is open.
+const fakeOneDriveRclone = `#!/bin/sh
+d="${0%/*}"
+echo "$@" >> "$d/calls.log"
+cfg="$2"
+mode=$(cat "$d/mode" 2>/dev/null)
+ask() { printf '{"State":"S-%s","Option":{"Name":"%s","Default":%s},"Error":""}\n' "$1" "$1" "$2"; }
+case "$*" in
+*"config create"*)
+  awk '/^\[/{skip=($0=="[cf-x.onedrive]")} !skip' "$cfg" 2>/dev/null > "$cfg.new"
+  printf '[cf-x.onedrive]\ntype = onedrive\n' >> "$cfg.new"; mv "$cfg.new" "$cfg"
+  ask config_is_local true ;;
+*"--state S-config_is_local --result true"*)
+  echo "NOTICE: link: http://evil.example/auth?state=x" >&2
+  echo "NOTICE: Please go to the following link: ` + testAuthURL + `" >&2
+  case "$mode" in
+  hang) exec sleep 30 ;;
+  busy) echo "failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use" >&2; exit 2 ;;
+  denied) echo "No code returned by remote server: access_denied: no" >&2; exit 2 ;;
+  esac
+  printf 'token = {"access_token":"SECRET-TOKEN"}\n' >> "$cfg"
+  ask config_type '"onedrive"' ;;
+*"--state S-config_type --result onedrive"*) ask config_driveid '"DRIVE1"' ;;
+*"--state S-config_driveid --result DRIVE1"*)
+  printf 'drive_id = DRIVE1\n' >> "$cfg"; ask config_drive_ok true ;;
+*"--state S-config_drive_ok --result true"*) echo '{"State":"","Option":null,"Error":""}' ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`
+
+const otherSection = "[other]\ntype = local\n"
+
+func browserFixture(t *testing.T, mode, conf string) (browserRequest, string) {
+	t.Helper()
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "rclone")
+	for path, content := range map[string]string{fake: fakeOneDriveRclone, filepath.Join(dir, "mode"): mode} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := filepath.Join(dir, "rclone.conf")
+	if err := os.WriteFile(cfg, []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pr, _ := provider.Get("onedrive")
+	return browserRequest{Pair: "x", Provider: pr, Opts: loginOpts{Rclone: fake, Config: cfg, Remote: "cf-x.onedrive"}}, dir
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func testCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+	var lf *loginFailure
+	if !errors.As(err, &lf) || lf.Code != code {
+		t.Fatalf("err = %v, want code %s", err, code)
+	}
+	if strings.Contains(lf.Msg, "rclone") {
+		t.Errorf("message shows rclone text: %s", lf.Msg)
+	}
+}
+
+func TestBrowserLoginSuccess(t *testing.T) {
+	req, dir := browserFixture(t, "", otherSection)
+	var finished browserResult
+	req.Finish = func(r browserResult) error { finished = r; return nil }
+	var logins browserLogins
+	job, err := logins.Start(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, done, err := job.Wait(testCtx(t))
+	if !done || err != nil || res.Account != "DRIVE1" || res.PrevAccount != "" || finished != res {
+		t.Fatalf("res %+v done %v err %v", res, done, err)
+	}
+	if job.URL() != testAuthURL {
+		t.Fatalf("URL = %q", job.URL())
+	}
+	calls := readFile(t, filepath.Join(dir, "calls.log"))
+	if strings.Contains(calls, "SECRET-TOKEN") {
+		t.Fatalf("token in argv:\n%s", calls)
+	}
+	for _, want := range []string{"config create cf-x.onedrive onedrive --non-interactive",
+		"--result true --non-interactive config_auth_no_browser=true"} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("no %q in:\n%s", want, calls)
+		}
+	}
+	conf := readFile(t, req.Opts.Config)
+	if !strings.Contains(conf, otherSection) || !strings.Contains(conf, "drive_id = DRIVE1") {
+		t.Fatalf("config:\n%s", conf)
+	}
+	if logins.Job("x") != job || logins.Job("y") != nil {
+		t.Fatal("Job lookup wrong")
+	}
+}
+
+const oldSection = "[cf-x.onedrive]\ntype = onedrive\ntoken = OLD\ndrive_id = OLDDRIVE\n"
+
+func TestBrowserLoginFailuresKeepThePreviousSignIn(t *testing.T) {
+	for _, c := range []struct{ mode, code string }{{"busy", codePortBusy}, {"denied", codeBrowserDenied}} {
+		t.Run(c.mode, func(t *testing.T) {
+			req, _ := browserFixture(t, c.mode, otherSection+"\n"+oldSection)
+			var logins browserLogins
+			job, err := logins.Start(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = job.Wait(testCtx(t))
+			wantCode(t, err, c.code)
+			if conf := readFile(t, req.Opts.Config); !strings.Contains(conf, oldSection) || !strings.Contains(conf, otherSection) {
+				t.Fatalf("config:\n%s", conf)
+			}
+		})
+	}
+}
+
+func TestBrowserLoginRefusedAccount(t *testing.T) {
+	req, _ := browserFixture(t, "", oldSection)
+	req.Check = func(r browserResult) error {
+		if r.PrevAccount != "OLDDRIVE" || r.Account != "DRIVE1" {
+			t.Errorf("result %+v", r)
+		}
+		return &loginFailure{Code: codeAccount, Msg: "no"}
+	}
+	var logins browserLogins
+	job, _ := logins.Start(context.Background(), req)
+	_, _, err := job.Wait(testCtx(t))
+	wantCode(t, err, codeAccount)
+	if conf := readFile(t, req.Opts.Config); !strings.Contains(conf, "token = OLD") || strings.Contains(conf, "SECRET") {
+		t.Fatalf("config:\n%s", conf)
+	}
+}
+
+func TestBrowserLoginCancelAndOnlyOne(t *testing.T) {
+	req, _ := browserFixture(t, "hang", otherSection)
+	var logins browserLogins
+	job, err := logins.Start(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.WaitURL(testCtx(t))
+	if job.URL() != testAuthURL {
+		t.Fatalf("URL = %q", job.URL())
+	}
+	if again, err := logins.Start(context.Background(), req); err != nil || again != job {
+		t.Fatalf("same pair: %v %v", again, err)
+	}
+	other := req
+	other.Pair = "y"
+	if _, err := logins.Start(context.Background(), other); err == nil {
+		t.Fatal("a second sign-in was accepted")
+	}
+	short, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if _, done, _ := job.Wait(short); done {
+		t.Fatal("finished while the browser is open")
+	}
+	start := time.Now()
+	job.Cancel()
+	if time.Since(start) > 4*time.Second {
+		t.Error("cancel was slow: rclone was not signalled")
+	}
+	_, _, err = job.Wait(testCtx(t))
+	wantCode(t, err, codeCancelled)
+	if conf := readFile(t, req.Opts.Config); conf != otherSection && conf != otherSection+"\n" {
+		t.Fatalf("a partial section stayed:\n%q", conf)
+	}
+}
+
+func TestBrowserLoginTimeout(t *testing.T) {
+	req, _ := browserFixture(t, "hang", otherSection)
+	logins := browserLogins{timeout: 500 * time.Millisecond}
+	job, _ := logins.Start(context.Background(), req)
+	_, _, err := job.Wait(testCtx(t))
+	wantCode(t, err, codeBrowserTimeout)
+}
+
+func TestScrubTokens(t *testing.T) {
+	got := scrubTokens(`{"access_token":"AAA","refresh_token": "BBB"} http://x/?code=CCC&state=1`)
+	for _, secret := range []string{"AAA", "BBB", "CCC"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%s left in %s", secret, got)
+		}
+	}
+}
+
+func TestCLILoginOneDrive(t *testing.T) {
+	_, dir := browserFixture(t, "", "")
+	e := newTestEnv(t)
+	body := "[daemon]\nrclone_path = \"" + filepath.Join(dir, "rclone") + "\"\n\n[[pair]]\nname = \"x\"\nlocal = \"" +
+		e.local + "\"\nprovider = \"onedrive\"\n"
+	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := cmdLogin([]string{"--config", e.cfg, "x"}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), testAuthURL) || strings.Contains(out.String()+errb.String(), "SECRET") {
+		t.Fatalf("output:\n%s%s", out.String(), errb.String())
+	}
+}
+
+// Existing iCloud users keep the same remote and the same filter bytes; the
+// other cloud gets its own remote.
+func TestRemoteNamesAndFilters(t *testing.T) {
+	env, _, err := platformEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	env.Dirs = config.Dirs{Home: home, Config: home + "/c", State: home + "/s", Data: home + "/d", Runtime: home + "/r"}
+	env.CheckSyncDir = func(string) error { return nil }
+	parse := func(prov string) config.Pair {
+		c, err := config.Parse([]byte("[[pair]]\nname = \"x\"\nlocal = \""+home+"/sync\"\nprovider = \""+prov+"\"\n"), env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Pairs[0]
+	}
+	ic, od := parse("icloud"), parse("onedrive")
+	if ic.Remote != "cf-x" || od.Remote != "cf-x.onedrive" {
+		t.Fatalf("remotes %q %q", ic.Remote, od.Remote)
+	}
+	golden := "+ .cloudferry-marker\n"
+	for _, p := range []string{".~lock.*", "~$*", "*.swp", "*.swx", "*~", ".goutputstream-*",
+		"*.part", "*.partial", "*.crdownload", "*.tmp", ".DS_Store", ".Trash-*", ".cloudferry-*"} {
+		golden += "- " + p + "\n- " + p + "/**\n"
+	}
+	got, err := rclonecmd.FiltersContent(ic.IgnorePatterns())
+	if err != nil || string(got) != golden {
+		t.Fatalf("iCloud filters changed (%v):\n%s", err, got)
+	}
+	got, err = rclonecmd.FiltersContent(od.IgnorePatterns())
+	if err != nil || !strings.Contains(string(got), "- [Dd][Ee][Ss][Kk][Tt][Oo][Pp].[Ii][Nn][Ii]\n") || strings.Count(string(got), "- ~$*\n") != 1 {
+		t.Fatalf("OneDrive filters (%v):\n%s", err, got)
+	}
+}

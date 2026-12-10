@@ -152,6 +152,8 @@ type Syncer struct {
 	crashed string
 	// paused: no new sync starts; events are still journaled.
 	paused bool
+	// unlinked: SetUnlinked was called after the start.
+	unlinked bool
 	// active: a sync is running. hold: a RunIdle callback is running and no
 	// sync may start. idleWake is closed (and replaced) when either changes.
 	active, hold bool
@@ -219,6 +221,21 @@ func (s *Syncer) SetLinked() {
 	case s.linkCh <- struct{}{}:
 	default:
 	}
+}
+
+// SetUnlinked makes a linked syncer stop syncing until SetLinked: its sync
+// records were moved aside. Like SetDest it may only be called from inside a
+// RunIdle callback.
+func (s *Syncer) SetUnlinked() error {
+	s.mu.Lock()
+	if !s.hold {
+		s.mu.Unlock()
+		return errors.New("syncer: SetUnlinked must run inside RunIdle")
+	}
+	s.unlinked, s.confirm = true, false
+	s.mu.Unlock()
+	s.update(func(st *Status) { st.State, st.Reason = StateUnlinked, "not linked yet: run `cloudferry link`" })
+	return nil
 }
 
 // RunIdle waits (bounded by ctx) until no sync is running, then runs f while
@@ -551,7 +568,11 @@ func (s *Syncer) Run(ctx context.Context) error {
 		case <-s.change:
 			s.onChange()
 		case <-s.linkCh:
-			if !s.cfg.Linked {
+			s.mu.Lock()
+			again := s.unlinked
+			s.unlinked = false
+			s.mu.Unlock()
+			if !s.cfg.Linked || again {
 				s.cfg.Linked = true // only the Run goroutine reads it
 				s.update(func(st *Status) { st.State, st.Reason = StateIdle, "" })
 				if !s.running {
@@ -733,6 +754,12 @@ func onlyFor(j Journal, mark uint64) []string {
 // startSyncMode is startSync; targeted asks for a run limited to the units
 // that contain changed paths. A user-started run is never targeted.
 func (s *Syncer) startSyncMode(ctx context.Context, userStarted, targeted bool) {
+	s.mu.Lock()
+	unlinked := s.unlinked
+	s.mu.Unlock()
+	if unlinked {
+		return
+	}
 	s.mu.Lock()
 	if s.paused || s.hold {
 		s.mu.Unlock()

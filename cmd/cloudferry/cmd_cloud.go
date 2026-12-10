@@ -15,8 +15,8 @@ const cloudSynopsis = "cloudferry cloud ls [--config file] [--pair name] [path]"
 // cmdCloud looks into the pair's whole iCloud Drive. It only reads (D-056).
 func cmdCloud(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintf(stdout, "Usage: %s\n\nls: list one folder of your iCloud Drive (path is relative to its top; no path = the top).\n"+
-			"    Read-only: nothing is downloaded, changed or deleted. The pair's iCloud folder is marked.\n", cloudSynopsis)
+		fmt.Fprintf(stdout, "Usage: %s\n\nls: list one folder of your cloud drive (path is relative to its top; no path = the top).\n"+
+			"    Read-only: nothing is downloaded, changed or deleted. The pair's cloud folder is marked.\n", cloudSynopsis)
 		return 0
 	}
 	if args[0] != "ls" {

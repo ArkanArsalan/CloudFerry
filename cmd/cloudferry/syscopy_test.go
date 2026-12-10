@@ -22,6 +22,7 @@ func touch(t *testing.T, name string) string {
 }
 
 func TestServiceInstallSkippedWithSystemUnit(t *testing.T) {
+	newTestEnv(t) // install resets the start-at-login choice in the state folder
 	f := &fakeSvc{}
 	oldSvc, oldPaths := newService, systemUnitPaths
 	newService = func() (serviceOps, error) { return f, nil }

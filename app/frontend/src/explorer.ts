@@ -1,4 +1,4 @@
-// Pure helpers of the Cloud tab (Explorer.tsx): paths of the iCloud Drive are relative to its root, "" = the root.
+// Pure helpers of the Cloud tab (Explorer.tsx): paths of the cloud are relative to its root, "" = the root.
 
 export interface Crumb { label: string; path: string }
 
@@ -14,8 +14,8 @@ export function joinPath(dir: string, name: string): string {
 }
 
 /** The clickable trail: the root first, then one crumb per folder. */
-export function crumbs(path: string): Crumb[] {
-  const out: Crumb[] = [{ label: ROOT_LABEL, path: "" }];
+export function crumbs(path: string, rootLabel = ROOT_LABEL): Crumb[] {
+  const out: Crumb[] = [{ label: rootLabel, path: "" }];
   let acc = "";
   for (const part of splitPath(path)) {
     acc = joinPath(acc, part);

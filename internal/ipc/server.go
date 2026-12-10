@@ -54,6 +54,10 @@ type Onboarding interface {
 	LoginContinue(ctx context.Context, name string, req api.LoginContinueRequest) (api.LoginStep, error)
 	// SignOut removes the saved sign-in and pauses the pair (D-053).
 	SignOut(ctx context.Context, name string) (api.Pair, error)
+	// LoginCancel stops the browser sign-in of the pair (FR-43).
+	LoginCancel(ctx context.Context, name string) (api.Pair, error)
+	// SwitchProvider signs the pair out and changes its cloud (FR-43).
+	SwitchProvider(ctx context.Context, name, provider string) (api.Pair, error)
 	LinkPreview(ctx context.Context, name string) (api.LinkPreview, error)
 	// LinkApply is the only API path to a first link (invariant I1): it needs the token of a preview.
 	LinkApply(ctx context.Context, name, token string) (api.Pair, error)
@@ -361,6 +365,7 @@ func newHandler(b Backend, started time.Time) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+	registerStartup(mux, b)
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { serveEvents(w, r, b) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, api.CodeNotFound, "there is no such API path: "+r.URL.Path)
@@ -427,6 +432,28 @@ func onboarding(mux *http.ServeMux, b Backend) {
 	})
 	post("/v1/pairs/{name}/signout", func(w http.ResponseWriter, r *http.Request) {
 		p, err := ob.SignOut(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	post("/v1/pairs/{name}/login/cancel", func(w http.ResponseWriter, r *http.Request) {
+		p, err := ob.LoginCancel(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	post("/v1/pairs/{name}/provider", func(w http.ResponseWriter, r *http.Request) {
+		var req api.ProviderRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		p, err := ob.SwitchProvider(r.Context(), r.PathValue("name"), req.Provider)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -759,6 +786,11 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 
 // writeErr maps a Backend error to an API answer.
 func writeErr(w http.ResponseWriter, err error) {
+	var ae *api.APIError // a code without a sentinel of its own
+	if errors.As(err, &ae) {
+		writeError(w, ae.HTTPStatus, ae.Code, ae.Message)
+		return
+	}
 	switch {
 	case errors.Is(err, api.ErrNotFound):
 		writeError(w, http.StatusNotFound, api.CodeNotFound, err.Error())
@@ -768,6 +800,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, api.CodeBadRequest, err.Error())
 	case errors.Is(err, api.ErrRenameUnsupported):
 		writeError(w, http.StatusConflict, api.CodeRenameUnsupported, err.Error())
+	case errors.Is(err, api.ErrAuthRequired):
+		writeError(w, http.StatusUnauthorized, api.CodeAuthRequired, err.Error())
+	case errors.Is(err, api.ErrKeyringLocked):
+		writeError(w, http.StatusServiceUnavailable, api.CodeKeyringLocked, err.Error())
 	case errors.Is(err, api.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, api.CodeUnavailable, err.Error())
 	default:

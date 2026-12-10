@@ -36,7 +36,7 @@ func (m *cloudMove) note() string {
 	if m.Note != "" {
 		return m.Note
 	}
-	return fmt.Sprintf("Renaming the iCloud folder %q to %q is not finished. CloudFerry finishes or undoes it when it starts again; nothing syncs until then.", m.Old, m.New)
+	return fmt.Sprintf("Renaming the cloud folder %q to %q is not finished. CloudFerry finishes or undoes it when it starts again; nothing syncs until then.", m.Old, m.New)
 }
 
 func (d *pairDaemon) moveNote() string {
@@ -56,8 +56,9 @@ func (d *pairDaemon) pairSnap() config.Pair {
 // cloudChangeErr is the error for a check or link that must wait because the
 // iCloud folder is being renamed or switched, or a rename is unresolved ("" ok).
 func (d *pairDaemon) cloudChangeErr() error {
+	cl := cloudName(d.pairSnap().Provider)
 	if d.changingCloud.Load() {
-		return conflictErr("the iCloud folder of pair %q is being changed; try again when that is done", d.pair.Name)
+		return conflictErr("the "+cl+" folder of pair %q is being changed; try again when that is done", d.pair.Name)
 	}
 	if note := d.moveNote(); note != "" {
 		return conflictErr("%s", note)
@@ -153,6 +154,11 @@ func (a *app) editRemotePath(name, newPath string) (string, error) {
 
 // setRemotePathText sets (or adds) remote_path in the idx-th [[pair]] block.
 func setRemotePathText(text string, idx int, newPath string) string {
+	return setPairText(text, idx, "remote_path", newPath)
+}
+
+// setPairText sets (or adds) the string key in the idx-th [[pair]] block.
+func setPairText(text string, idx int, key, value string) string {
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
@@ -178,10 +184,10 @@ func setRemotePathText(text string, idx int, newPath string) string {
 	if start < 0 {
 		return text
 	}
-	line := "remote_path = " + tomlString(newPath) + "\n"
+	line := key + " = " + tomlString(value) + "\n"
 	for i := start + 1; i < end; i++ {
 		t := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(t, "remote_path") && strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(t, "remote_path")), "=") {
+		if strings.HasPrefix(t, key) && strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(t, key)), "=") {
 			lines[i] = line
 			return strings.Join(lines, "")
 		}
@@ -274,6 +280,7 @@ func (a *app) finishCloudMove(name, workDir, oldPath, newPath string) (moveRecor
 // or neither: keep the pair paused with a message. The pair state is updated
 // and written; the returned pair has the right remote_path.
 func (a *app) resolveCloudMove(p config.Pair, st pairState, log *slog.Logger) (config.Pair, pairState) {
+	cl := cloudName(p.Provider)
 	mv := st.CloudMove
 	if mv == nil {
 		return p, st
@@ -292,21 +299,21 @@ func (a *app) resolveCloudMove(p config.Pair, st pairState, log *slog.Logger) (c
 	oldThere, e1 := a.cloudHas(ctx, p.Remote, mv.Old, false)
 	newThere, e2 := a.cloudHas(ctx, p.Remote, mv.New, false)
 	if e1 != nil || e2 != nil {
-		return needsYou(fmt.Sprintf("CloudFerry could not look in iCloud to finish renaming %q to %q (%v). Nothing syncs until it can; it tries again at the next start.", mv.Old, mv.New, errors.Join(e1, e2)))
+		return needsYou(fmt.Sprintf("CloudFerry could not look in "+cl+" to finish renaming %q to %q (%v). Nothing syncs until it can; it tries again at the next start.", mv.Old, mv.New, errors.Join(e1, e2)))
 	}
 	switch {
 	case newThere && !oldThere:
 		if _, err := a.finishCloudMove(p.Name, pp.WorkDir, mv.Old, mv.New); err != nil {
-			return needsYou(fmt.Sprintf("The iCloud folder was renamed to %q but CloudFerry could not finish (%v). Nothing syncs until it does; it tries again at the next start.", mv.New, err))
+			return needsYou(fmt.Sprintf("The "+cl+" folder was renamed to %q but CloudFerry could not finish (%v). Nothing syncs until it does; it tries again at the next start.", mv.New, err))
 		}
 		p.RemotePath = mv.New
-		log.Info("finished the rename of the iCloud folder", "pair", p.Name, "old", mv.Old, "new", mv.New)
+		log.Info("finished the rename of the "+cl+" folder", "pair", p.Name, "old", mv.Old, "new", mv.New)
 	case oldThere && !newThere && p.RemotePath == mv.Old:
-		log.Info("rolled back an unfinished rename of the iCloud folder: nothing had moved", "pair", p.Name, "old", mv.Old, "new", mv.New)
+		log.Info("rolled back an unfinished rename of the "+cl+" folder: nothing had moved", "pair", p.Name, "old", mv.Old, "new", mv.New)
 	case oldThere && newThere:
-		return needsYou(fmt.Sprintf("Both %q and %q exist in iCloud, so CloudFerry cannot tell how far the rename got. Look at both folders in iCloud, then restart CloudFerry. Nothing syncs and nothing is deleted.", mv.Old, mv.New))
+		return needsYou(fmt.Sprintf("Both %q and %q exist in "+cl+", so CloudFerry cannot tell how far the rename got. Look at both folders in "+cl+", then restart CloudFerry. Nothing syncs and nothing is deleted.", mv.Old, mv.New))
 	default:
-		return needsYou(fmt.Sprintf("Neither %q nor %q was found in iCloud (or the config does not name the old one). Look in iCloud, then restart CloudFerry. Nothing syncs and nothing is deleted.", mv.Old, mv.New))
+		return needsYou(fmt.Sprintf("Neither %q nor %q was found in "+cl+" (or the config does not name the old one). Look in "+cl+", then restart CloudFerry. Nothing syncs and nothing is deleted.", mv.Old, mv.New))
 	}
 	st.CloudMove = nil
 	_ = writeState(pp.State, st)
@@ -321,8 +328,9 @@ func (b *daemonBackend) cloudTarget(name, newName string) (d *pairDaemon, np str
 	if err != nil {
 		return nil, "", nil, err
 	}
+	cl := cloudName(d.pairSnap().Provider)
 	if !d.changingCloud.CompareAndSwap(false, true) {
-		return nil, "", nil, conflictErr("the iCloud folder of pair %q is already being changed", name)
+		return nil, "", nil, conflictErr("the "+cl+" folder of pair %q is already being changed", name)
 	}
 	var once sync.Once
 	done = func() { once.Do(func() { d.changingCloud.Store(false) }) }
@@ -334,14 +342,15 @@ func (b *daemonBackend) cloudTarget(name, newName string) (d *pairDaemon, np str
 }
 
 func (b *daemonBackend) cloudTargetChecks(d *pairDaemon, name, newName string) (string, error) {
+	cl := cloudName(d.pairSnap().Provider)
 	if b.onb == nil {
-		return "", fmt.Errorf("%w: this daemon cannot change the iCloud folder", api.ErrUnavailable)
+		return "", fmt.Errorf("%w: this daemon cannot change the "+cl+" folder", api.ErrUnavailable)
 	}
 	if d.isSignedOut() || d.signingOut.Load() { // D-053: no cloud change while signed out
 		return "", signedOutErr(name)
 	}
 	if !d.pair.HomeMode {
-		return "", conflictErr("the iCloud folder can only be changed for a pair that syncs your home folder")
+		return "", conflictErr("the %s folder can only be changed for a pair that syncs your home folder", cl)
 	}
 	if note := d.moveNote(); note != "" {
 		return "", conflictErr("%s", note)
@@ -443,7 +452,7 @@ func (b *daemonBackend) queueRechecks(d *pairDaemon, res moveRecordsResult) {
 
 // useNewPath points the running pair at newPath.
 func (b *daemonBackend) useNewPath(d *pairDaemon, newPath string) error {
-	if err := d.s.SetDest(d.pair.Remote + ":" + newPath); err != nil {
+	if err := d.s.SetDest(d.pairSnap().Remote + ":" + newPath); err != nil {
 		return err
 	}
 	d.pmu.Lock()
@@ -465,33 +474,35 @@ func (b *daemonBackend) useNewPath(d *pairDaemon, newPath string) error {
 }
 
 // CloudFolderRename renames the pair's iCloud folder in the cloud (D-054).
-func (b *daemonBackend) CloudFolderRename(ctx context.Context, name, newName string) (api.Pair, error) {
+func (b *daemonBackend) CloudFolderRename(ctx context.Context, name, newName string) (_ api.Pair, err error) {
+	defer b.signInResult(name, &err)
 	d, newPath, done, err := b.cloudTarget(name, newName)
 	if err != nil {
 		return api.Pair{}, err
 	}
 	defer done()
+	cl := cloudName(d.pairSnap().Provider)
 	a := b.onb.a
-	remote, old := d.pair.Remote, d.pair.RemotePath
+	remote, old := d.pairSnap().Remote, d.pairSnap().RemotePath
 	if _, err := a.editRemotePath(name, newPath); err != nil { // the config change is valid, before anything moves
 		return api.Pair{}, err
 	}
 	can, err := a.runner.CanDirMove(ctx, remote+":")
 	if err != nil {
-		return api.Pair{}, fmt.Errorf("cannot ask iCloud whether it can rename a folder: %w", err)
+		return api.Pair{}, fmt.Errorf("cannot ask "+cl+" whether it can rename a folder: %w", err)
 	}
 	if !can {
-		return api.Pair{}, fmt.Errorf("%w: iCloud cannot rename a folder in one step here, so it cannot be renamed safely. Use \"Use another folder\" (switch) instead: it keeps the old folder and checks your files against the new one", api.ErrRenameUnsupported)
+		return api.Pair{}, fmt.Errorf("%w: "+cl+" cannot rename a folder in one step here, so it cannot be renamed safely. Use \"Use another folder\" (switch) instead: it keeps the old folder and checks your files against the new one", api.ErrRenameUnsupported)
 	}
 	if there, err := a.cloudHas(ctx, remote, old, false); err != nil {
-		return api.Pair{}, fmt.Errorf("cannot look in iCloud: %w", err)
+		return api.Pair{}, fmt.Errorf("cannot look in "+cl+": %w", err)
 	} else if !there {
-		return api.Pair{}, conflictErr("the folder %q is not in iCloud yet, so there is nothing to rename. Use \"Use another folder\" instead", old)
+		return api.Pair{}, conflictErr("the folder %q is not in "+cl+" yet, so there is nothing to rename. Use \"Use another folder\" instead", old)
 	}
 	if there, err := a.cloudHas(ctx, remote, newPath, true); err != nil {
-		return api.Pair{}, fmt.Errorf("cannot look in iCloud: %w", err)
+		return api.Pair{}, fmt.Errorf("cannot look in "+cl+": %w", err)
 	} else if there {
-		return api.Pair{}, conflictErr("something named %q (or the same name in other capitals) already exists in iCloud. Choose another name, or use \"Use another folder\" to merge with it", newPath)
+		return api.Pair{}, conflictErr("something named %q (or the same name in other capitals) already exists in "+cl+". Choose another name, or use \"Use another folder\" to merge with it", newPath)
 	}
 	var res moveRecordsResult
 	err = b.pauseIdle(ctx, d, func() (bool, error) {
@@ -511,8 +522,9 @@ func (b *daemonBackend) CloudFolderRename(ctx context.Context, name, newName str
 // doRename runs while no sync can run. clean reports that nothing changed
 // when err != nil (the pair may go back to its paused state).
 func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPath string) (clean bool, res moveRecordsResult, err error) {
+	cl := cloudName(d.pairSnap().Provider)
 	a := b.onb.a
-	remote := d.pair.Remote
+	remote := d.pairSnap().Remote
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute) // a started move is finished, even if the caller leaves
 	defer cancel()
 	if err := d.setMove(&cloudMove{Old: old, New: newPath, Step: "moving"}); err != nil { // the intent first
@@ -523,16 +535,20 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 	newThere, e2 := a.cloudHas(mctx, remote, newPath, false)
 	switch {
 	case e1 != nil || e2 != nil:
-		return false, res, fmt.Errorf("iCloud was asked to rename the folder but CloudFerry could not check the result (%v). Nothing syncs until you restart CloudFerry, which looks again; nothing was deleted", errors.Join(e1, e2))
+		_ = b.signInError(d, errors.Join(e1, e2)) // flag only: the message below matters more
+		return false, res, fmt.Errorf(cl+" was asked to rename the folder but CloudFerry could not check the result (%v). Nothing syncs until you restart CloudFerry, which looks again; nothing was deleted", errors.Join(e1, e2))
 	case oldThere && !newThere:
-		reason := "iCloud did not do it"
+		reason := cl + " did not do it"
 		if mvErr != nil {
 			reason = mvErr.Error()
 		}
 		_ = d.setMove(nil)
-		return true, res, fmt.Errorf("the folder could not be renamed in iCloud: %s. Nothing was changed", reason)
+		if authFailureOf(mvErr) != nil {
+			return true, res, mvErr
+		}
+		return true, res, fmt.Errorf("the folder could not be renamed in "+cl+": %s. Nothing was changed", reason)
 	case oldThere || !newThere:
-		return false, res, fmt.Errorf("after the rename both or neither of %q and %q exist in iCloud. Nothing syncs and nothing was deleted; look at both folders in iCloud, then restart CloudFerry", old, newPath)
+		return false, res, fmt.Errorf("after the rename both or neither of %q and %q exist in "+cl+". Nothing syncs and nothing was deleted; look at both folders in "+cl+", then restart CloudFerry", old, newPath)
 	}
 	// verified: the new folder is there and the old one is gone
 	if err := d.setMove(&cloudMove{Old: old, New: newPath, Step: "moved"}); err != nil {
@@ -540,7 +556,7 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 	}
 	res, err = a.finishCloudMove(d.pair.Name, d.workDir, old, newPath)
 	if err != nil {
-		return false, res, fmt.Errorf("the folder was renamed in iCloud but CloudFerry could not finish (%v). Nothing syncs until you restart CloudFerry, which finishes it", err)
+		return false, res, fmt.Errorf("the folder was renamed in "+cl+" but CloudFerry could not finish (%v). Nothing syncs until you restart CloudFerry, which finishes it", err)
 	}
 	if err := b.useNewPath(d, newPath); err != nil {
 		return false, res, err
@@ -553,31 +569,33 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 
 // CloudFolderSwitch makes the pair use another iCloud folder (D-054). The
 // folder is created when it is missing; the old one is never touched.
-func (b *daemonBackend) CloudFolderSwitch(ctx context.Context, name, newName string) (api.Pair, error) {
+func (b *daemonBackend) CloudFolderSwitch(ctx context.Context, name, newName string) (_ api.Pair, err error) {
+	defer b.signInResult(name, &err)
 	d, newPath, done, err := b.cloudTarget(name, newName)
 	if err != nil {
 		return api.Pair{}, err
 	}
 	defer done()
+	cl := cloudName(d.pairSnap().Provider)
 	a := b.onb.a
-	remote := d.pair.Remote
+	remote := d.pairSnap().Remote
 	if _, err := a.editRemotePath(name, newPath); err != nil {
 		return api.Pair{}, err
 	}
 	exact, err := a.cloudHas(ctx, remote, newPath, false)
 	if err != nil {
-		return api.Pair{}, fmt.Errorf("cannot look in iCloud: %w", err)
+		return api.Pair{}, fmt.Errorf("cannot look in "+cl+": %w", err)
 	}
 	if !exact {
 		if fold, err := a.cloudHas(ctx, remote, newPath, true); err == nil && fold {
-			return api.Pair{}, conflictErr("a folder that differs from %q only in capitals exists in iCloud; type its name exactly", newPath)
+			return api.Pair{}, conflictErr("a folder that differs from %q only in capitals exists in "+cl+"; type its name exactly", newPath)
 		}
 	}
 	var res moveRecordsResult
 	err = b.pauseIdle(ctx, d, func() (bool, error) {
 		if !exact {
 			if err := a.runner.MakeDir(ctx, remote+":"+newPath); err != nil {
-				return true, fmt.Errorf("cannot create the folder in iCloud: %w. Nothing was changed", err)
+				return true, fmt.Errorf("cannot create the folder in "+cl+": %w. Nothing was changed", err)
 			}
 		}
 		folders, rootOn, err := units.ResetForNewCloudFolder(d.workDir) // records first: a crash then leaves the old folder with everything off

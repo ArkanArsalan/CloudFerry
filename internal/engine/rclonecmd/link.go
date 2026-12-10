@@ -140,11 +140,11 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 		if _, errOut, exit, err = r.rcloneRun(ctx, "mkdir", req.Dest); err != nil {
 			return engine.Preview{}, err
 		} else if exit != 0 {
-			return engine.Preview{}, fmt.Errorf("rclonecmd: creating the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+			return engine.Preview{}, signInOr(exit, errOut, fmt.Errorf("rclonecmd: creating the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 		}
 		p.CreatedRemote = true
 	default:
-		return engine.Preview{}, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return engine.Preview{}, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	// Marker: local file if missing; copy to the cloud keeping its mtime,
 	// never overwriting an existing cloud marker.
@@ -159,7 +159,7 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 	if _, errOut, exit, err = r.rcloneRun(ctx, "copyto", "--ignore-existing", lm, strings.TrimRight(req.Dest, "/")+"/"+MarkerName); err != nil {
 		return engine.Preview{}, err
 	} else if exit != 0 {
-		return engine.Preview{}, fmt.Errorf("rclonecmd: copying the marker failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return engine.Preview{}, signInOr(exit, errOut, fmt.Errorf("rclonecmd: copying the marker failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
@@ -410,7 +410,7 @@ func (r *Runner) modTimes(ctx context.Context, req engine.LinkRequest, files []s
 			return nil, err
 		}
 		if exit != 0 {
-			return nil, fmt.Errorf("rclonecmd: reading the times in %s failed (exit %d): %s", dir, exit, strings.TrimSpace(plainLog(errOut)))
+			return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: reading the times in %s failed (exit %d): %s", dir, exit, strings.TrimSpace(plainLog(errOut))))
 		}
 		var items []struct {
 			Path    string
@@ -483,13 +483,13 @@ func (r *Runner) checkCompare(ctx context.Context, req engine.LinkRequest) (comp
 		if err != nil {
 			return compareResult{}, false, err
 		}
-		errOut = plainLog(errOut)
+		plain := plainLog(errOut)
 		if exit != 0 && exit != 1 { // 1 = differences found
-			return compareResult{}, false, fmt.Errorf("rclonecmd: check failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+			return compareResult{}, false, signInOr(exit, errOut, fmt.Errorf("rclonecmd: check failed (exit %d): %s", exit, strings.TrimSpace(plain)))
 		}
-		noHash, bad := checkErrors(errOut)
+		noHash, bad := checkErrors(plain)
 		if bad != "" {
-			return compareResult{}, false, fmt.Errorf("rclonecmd: check reported an error: %s", bad)
+			return compareResult{}, false, signInOr(max(exit, 1), errOut, fmt.Errorf("rclonecmd: check reported an error: %s", bad))
 		}
 		c, err := parseCombined(out)
 		t.mu.Lock()
@@ -568,7 +568,7 @@ func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (comp
 			return nil, err
 		}
 		if exit != 0 {
-			return nil, fmt.Errorf("rclonecmd: listing %s failed (exit %d): %s", dir, exit, strings.TrimSpace(plainLog(errOut)))
+			return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing %s failed (exit %d): %s", dir, exit, strings.TrimSpace(plainLog(errOut))))
 		}
 		var items []struct {
 			Path    string
@@ -817,7 +817,7 @@ func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files
 			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", cloud, saved); err != nil {
 				return err
 			} else if exit != 0 {
-				return fmt.Errorf("rclonecmd: saving the cloud version of %s in the trash failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut)))
+				return signInOr(exit, errOut, fmt.Errorf("rclonecmd: saving the cloud version of %s in the trash failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
 			}
 			if fi, err := os.Lstat(saved); err != nil || !fi.Mode().IsRegular() {
 				return fmt.Errorf("rclonecmd: the cloud version of %s was not saved in the trash; nothing was overwritten", f.Path)
@@ -825,7 +825,7 @@ func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files
 			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", local, cloud); err != nil {
 				return err
 			} else if exit != 0 {
-				return fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut)))
+				return signInOr(exit, errOut, fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
 			}
 		default:
 			return fmt.Errorf("rclonecmd: no newer side for %s", f.Path)

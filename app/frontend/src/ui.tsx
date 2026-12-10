@@ -1,11 +1,11 @@
 // Small shared building blocks: dialog, toggle, progress bar, skeleton, empty state, file list.
-import { ReactNode, useEffect, useId, useRef } from "react";
+import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A modal dialog on the native <dialog> element: focus stays inside, Escape closes it. */
-export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; keepOnBackdrop?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
@@ -16,7 +16,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
   return (
     <dialog ref={ref} className={props.wide ? "dialog wide" : "dialog"} aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); props.onClose(); }}
-      onClick={(e) => { if (e.target === ref.current) props.onClose(); }}>
+      onClick={(e) => { if (e.target === ref.current && !props.keepOnBackdrop) props.onClose(); }}>
       <div className="dialog-body">
         <h2 id={id}>{props.title}</h2>
         {props.children}
@@ -84,6 +84,20 @@ export function Notice(props: { tone: "ok" | "bad" | "warn" | "info"; children: 
       <Icon name={icon} size={18} />
       <span>{props.children}</span>
       {props.onClose && <button className="icon-btn" onClick={props.onClose} aria-label="Dismiss"><Icon name="x" size={16} /></button>}
+    </div>
+  );
+}
+
+/** The daemon's instructions for a sign-in the app cannot do (`auth_help`), with a Copy button. */
+export function CopyHelp(props: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  if (!props.text) return null;
+  const copy = () => navigator.clipboard.writeText(props.text).then(() => setCopied(true), () => setCopied(false));
+  return (
+    <div className="copy-help">
+      <p>{props.text}</p>
+      <button type="button" onClick={copy}><Icon name="file" size={16} /> {copied ? "Copied" : "Copy"}</button>
+      <span className="sr-only" role="status">{copied ? "Copied to the clipboard" : ""}</span>
     </div>
   );
 }

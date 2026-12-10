@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import HomeFolders from "./HomeFolders";
+import { useCloud } from "./cloudContext";
+import { signInState } from "./cloud";
+import { SignInPrompt } from "./SignIn";
+import type { Store } from "./store";
+import type { Pair } from "./api";
 import type { FolderInfo, FolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const WHERE: Record<string, string> = {
-  local: "this computer only", cloud: "iCloud only", both: "this computer and iCloud", none: "not found now",
+  local: "this computer only", cloud: "{cloud} only", both: "this computer and {cloud}", none: "not found now",
 };
 const STATE: Record<string, string> = { on: "On", off: "Off", new: "New", missing: "Missing" };
 
@@ -34,8 +39,11 @@ function Names(props: { title: string; names: string[] | null | undefined; count
  * folders…"; folder mode shows one row per top-level folder with a switch.
  * Every change is confirmed first, and nothing is switched on by itself.
  */
-export default function Folders(props: { pair: string; onClose: () => void }) {
-  const { pair } = props;
+export default function Folders(props: { pair: string; info?: Pair; store: Store; onClose: () => void }) {
+  const { name: cloud } = useCloud();
+  const { pair, info } = props;
+  const { refresh, openSignIn } = props.store;
+  const [signedIn, setSignedIn] = useState(0); // remounts the home folders after a sign-in
   const [list, setList] = useState<FolderList | null>(null);
   const [retention, setRetention] = useState("");
   const [busy, setBusy] = useState("");   // what is running, "" when idle
@@ -53,8 +61,9 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
       setList(await Service.Folders(pair));
     } catch (e) {
       setMsg(errText(e));
+      refresh(); // a sign-in error flags the pair: offer to sign in
     }
-  }, [pair]);
+  }, [pair, refresh]);
 
   useEffect(() => {
     load();
@@ -68,6 +77,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
       await f();
     } catch (e) {
       setMsg(errText(e));
+      await refresh();
     } finally {
       setBusy("");
     }
@@ -109,7 +119,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
       const r = await Service.FolderOff(pair, name, removeLocal);
       setOffFor(null);
       setRemoveLocal(false);
-      const parts = [`${name} is off. Nothing was deleted in iCloud.`];
+      const parts = [`${name} is off. Nothing was deleted in ${cloud}.`];
       parts.push(r.removed_local ? "The copy on this computer was moved to CloudFerry's trash." : "The files on this computer were kept.");
       if (r.unblocked) parts.push("The folder is unblocked and syncs normally again.");
       if (r.warning) parts.push(r.warning);
@@ -140,12 +150,16 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
     </div>
   );
 
-  if (!list) return <section className="card">{header}{msg ? <p className="error" role="alert">{msg}</p> : <p className="muted">Loading…</p>}</section>;
+  const reload = () => { setMsg(""); load(); setSignedIn((n) => n + 1); };
+  const signIn = info && signInState(info) && <SignInPrompt pair={info} onSignIn={() => openSignIn(pair, { after: reload })} />;
+
+  if (!list) return <section className="card">{header}{msg ? <p className="error" role="alert">{msg}</p> : <p className="muted">Loading…</p>}{signIn}</section>;
 
   return (
     <section className="card folders" aria-busy={!!busy}>
       {header}
       {msg && <p className="error" role="alert">{msg}</p>}
+      {signIn}
       {note && <p className="ok" role="status">{note}</p>}
       {busy && <p className="working"><span className="spinner" aria-hidden="true" /> {busy}</p>}
 
@@ -197,7 +211,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
         <>
           <p className="muted">
             Only the folders switched on are synced. Files directly in the pair folder always sync; they cannot be switched off.
-            Switching a folder off never deletes anything in iCloud.
+            Switching a folder off never deletes anything in {cloud}.
           </p>
           {(list.folders ?? []).filter((f) => !f.home).length === 0 && <p className="muted">There are no folders here.</p>}
           <ul className="folder-list">
@@ -207,7 +221,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
                   <input type="checkbox" disabled={!!busy} checked={f.state === "on" || f.state === "missing"} onChange={() => toggle(f)} />
                   {" "}<strong>{f.name}</strong>
                 </label>
-                <span className="muted"> {WHERE[f.where] ?? f.where}</span>
+                <span className="muted"> {(WHERE[f.where] ?? f.where).replace("{cloud}", cloud)}</span>
                 <span className={`pill folder-${f.state}`}>{STATE[f.state] ?? f.state}</span>
                 {f.reason && <div className="muted">{f.reason}</div>}
                 {f.state === "new" && !busy && onFor?.name !== f.name && (
@@ -239,12 +253,12 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
 
                 {offFor === f.name && (
                   <div className="confirm" role="alertdialog">
-                    <p>Switch <strong>{f.name}</strong> off? It stops syncing. Nothing is ever deleted in iCloud.</p>
+                    <p>Switch <strong>{f.name}</strong> off? It stops syncing. Nothing is ever deleted in {cloud}.</p>
                     <label><input type="radio" name="off" disabled={!!busy} checked={!removeLocal} onChange={() => setRemoveLocal(false)} />
                       {" "}Keep the files on this computer</label><br />
                     <label><input type="radio" name="off" disabled={!!busy} checked={removeLocal} onChange={() => setRemoveLocal(true)} />
                       {" "}Remove from this computer (moved to CloudFerry's trash; {retentionText(retention)})</label>
-                    {removeLocal && <p className="warn">Changes on this computer that have not synced yet are moved to the trash too, not to iCloud.</p>}
+                    {removeLocal && <p className="warn">Changes on this computer that have not synced yet are moved to the trash too, not to {cloud}.</p>}
                     <div className="buttons">
                       <button disabled={!!busy} onClick={off}>Switch off</button>
                       <button disabled={!!busy} onClick={() => setOffFor(null)}>Cancel</button>
@@ -264,7 +278,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
               {offNames.length > 0 && (
                 <p>
                   These folders are off or new now: <strong>{offNames.join(", ")}</strong>. They will be synced too. First they are
-                  compared with iCloud; a file that exists on both sides with different content keeps both versions (your copy is
+                  compared with {cloud}; a file that exists on both sides with different content keeps both versions (your copy is
                   renamed), and a file on only one side is copied to the other. Nothing is deleted.
                 </p>
               )}
@@ -276,7 +290,7 @@ export default function Folders(props: { pair: string; onClose: () => void }) {
           )}
         </>
       )}
-      <HomeFolders pair={pair} mode={list.mode} busy={!!busy} onChanged={load}
+      <HomeFolders key={signedIn} pair={pair} onError={refresh} mode={list.mode} busy={!!busy} onChanged={load}
         onEnableFolders={list.mode !== "units" && !choosing ? startChoosing : undefined} />
     </section>
   );

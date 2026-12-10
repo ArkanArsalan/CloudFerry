@@ -1,5 +1,7 @@
 package rclone
 
+import "time"
+
 // Provider is the generic provider for any remote configured in rclone.
 type Provider struct{}
 
@@ -15,3 +17,10 @@ func (*Provider) WebURL(string) string { return "" }
 func (*Provider) AuthHelp() string {
 	return "The cloud login has expired or was revoked. Run \"rclone config reconnect <remote>:\" to log in again."
 }
+
+func (*Provider) Label() string                { return "Cloud" }
+func (*Provider) AuthFlow() string             { return "" }
+func (*Provider) BackendType() string          { return "" }
+func (*Provider) SessionMaxAge() time.Duration { return 0 }
+func (*Provider) AccountKey() string           { return "" }
+func (*Provider) ExtraIgnores() []string       { return nil }

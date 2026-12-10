@@ -41,6 +41,39 @@ func (e *InnerMountError) Error() string {
 }
 func (e *InnerMountError) Unwrap() error { return ErrInnerMount }
 
+// ErrAuth and ErrKeyLocked classify an AuthError: only a new sign-in helps, or
+// the keyring must be unlocked. Test with errors.Is.
+var (
+	ErrAuth      = errors.New("engine: sign in needed")
+	ErrKeyLocked = errors.New("engine: keyring locked")
+)
+
+// AuthError is a call that failed because of the sign-in or the config key.
+// Outcome is AuthRequired, KeyMissing or KeyUnavailable.
+type AuthError struct {
+	Outcome Outcome
+	Msg     string
+}
+
+func (e *AuthError) Error() string { return e.Msg }
+
+// Is makes errors.Is work with ErrAuth and ErrKeyLocked.
+func (e *AuthError) Is(target error) bool {
+	if e.Outcome == KeyUnavailable {
+		return target == ErrKeyLocked
+	}
+	return target == ErrAuth
+}
+
+// AuthFailure returns the AuthError for o, or nil if o is not a sign-in or key outcome.
+func AuthFailure(o Outcome, msg string) *AuthError {
+	switch o {
+	case AuthRequired, KeyMissing, KeyUnavailable:
+		return &AuthError{Outcome: o, Msg: msg}
+	}
+	return nil
+}
+
 // ErrCannotRun marks a permanent failure: the request is invalid or the
 // engine cannot be started at all (missing binary, no permission). Retrying
 // cannot help; the syncer blocks the pair. Test with errors.Is.

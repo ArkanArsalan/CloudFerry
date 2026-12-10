@@ -7,15 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 )
 
@@ -103,6 +101,9 @@ func (o loginOpts) rcloneStep(ctx context.Context, args ...string) (loginStep, e
 		}
 		raw := scrubSecrets(clip(stderr.String(), 4000), o.Scrub...)
 		raw = fmt.Sprintf("rclone failed (%v): %s", err, raw)
+		if out, _ := rclonecmd.ClassifyFailure(1, stderr.String()); out == engine.KeyUnavailable {
+			return loginStep{}, &engine.AuthError{Outcome: out, Msg: raw}
+		}
 		return loginStep{}, classifyLogin(raw, o.answering)
 	}
 	out := bytes.TrimSpace(stdout.Bytes())
@@ -378,126 +379,4 @@ func readSecret(prompt string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(line, "\r\n"), nil
-}
-
-func cmdLogin(args []string, stdout, stderr io.Writer) int {
-	fs, cfgFlag := cmdFlags("login")
-	rest, code, done := parseArgs(fs, "login", loginSynopsis, args, 1, 1, stdout, stderr)
-	if done {
-		return code
-	}
-	s, code := loadSetup("login", *cfgFlag, stderr)
-	if s == nil {
-		return code
-	}
-	p, err := s.pair(rest[0])
-	if err != nil {
-		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
-		return 1
-	}
-	if !p.OwnRemote {
-		fmt.Fprintf(stderr, "cloudferry login: %s\n", advancedLoginRefusal(p))
-		return 1
-	}
-	if p.Provider != "icloud" {
-		fmt.Fprintf(stderr, "cloudferry login: pair %s uses the %q provider; login only knows iCloud\n", p.Name, p.Provider)
-		return 1
-	}
-	rpath, err := resolveRclone(s.cfg.Daemon.RclonePath)
-	if err != nil {
-		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
-		return 1
-	}
-	if err := os.MkdirAll(filepath.Dir(s.cfg.Daemon.RcloneConfig), 0o700); err != nil {
-		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
-		return 1
-	}
-	ctx, cancel := signalContext()
-	defer cancel()
-
-	in := bufio.NewReader(stdin)
-	fmt.Fprintf(stdout, "Signing in to iCloud for pair %s. Use your regular Apple ID password (app-specific passwords do not work).\n", p.Name)
-	fmt.Fprint(stdout, "Apple ID: ")
-	id, err := in.ReadString('\n')
-	if id = strings.TrimSpace(id); err != nil && id == "" {
-		fmt.Fprintln(stderr, "\ncloudferry login: no Apple ID given")
-		return 1
-	}
-	pw, err := readSecret("Password: ")
-	if err != nil || pw == "" {
-		if err == nil {
-			err = errors.New("empty password")
-		}
-		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
-		return 1
-	}
-	ask := func(q loginQuestion) (string, error) {
-		if q.Error != "" {
-			fmt.Fprintf(stdout, "\n%s\n", q.Error)
-		}
-		fmt.Fprintf(stdout, "\n%s\n", strings.TrimSpace(q.Help))
-		var a string
-		var err error
-		if q.Secret {
-			a, err = readSecret("> ")
-		} else {
-			fmt.Fprint(stdout, "> ")
-			a, err = in.ReadString('\n')
-			a = strings.TrimSpace(a)
-			if err != nil && a == "" {
-				return "", errors.New("no answer given")
-			}
-		}
-		if a == "" {
-			a = q.Default
-		}
-		return a, err
-	}
-	if st, _ := readState(s.paths(p.Name).State); st.SignedOut {
-		return loginSignedOut(s, p.Name, id, pw, ask, stdout, stderr) // the daemon resumes the pair (D-053)
-	}
-	crypt, err := newCrypt(rpath, s.cfg.Daemon.RcloneConfig)
-	if err != nil {
-		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
-		return 1
-	}
-	o := loginOpts{Rclone: rpath, Config: s.cfg.Daemon.RcloneConfig, Remote: p.Remote, Crypt: crypt,
-		AppleID: id, Password: pw, Scrub: []string{pw}, Ask: ask}
-	pw = ""
-	err = runLogin(ctx, o)
-	if chErr := os.Chmod(o.Config, 0o600); chErr != nil && !errors.Is(chErr, os.ErrNotExist) && err == nil {
-		err = chErr
-	}
-	if err != nil {
-		var lf *loginFailure
-		if errors.As(err, &lf) {
-			fmt.Fprintf(stderr, "cloudferry login: %s\n", lf.Msg)
-		} else {
-			fmt.Fprintf(stderr, "cloudferry login: sign-in did not finish: %v\nNothing was synced or deleted.\n", err)
-		}
-		return 1
-	}
-
-	pp := s.paths(p.Name)
-	st, err := readState(pp.State)
-	if err == nil {
-		st.AuthOKAt = time.Now()
-		err = writeState(pp.State, st)
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "warning: signed in, but the state file could not be updated: %v\n", err)
-	}
-	fmt.Fprintf(stdout, "\nSigned in. The sign-in is stored in %s (mode 0600, not encrypted yet).\n", o.Config)
-	switch {
-	case !st.Linked:
-		fmt.Fprintf(stdout, "Next step: run \"cloudferry link %s\".\n", p.Name)
-	default:
-		cl := &api.Client{SocketPath: api.SocketPath(s.env.Dirs.Runtime)}
-		if err := cl.Sync(p.Name); err == nil {
-			fmt.Fprintf(stdout, "Asked the running CloudFerry to sync %s now.\n", p.Name)
-		} else {
-			fmt.Fprintf(stdout, "CloudFerry is not answering (%v). Restart it (\"cloudferry run\") or run \"cloudferry sync %s\"; a pair that was waiting for a sign-in is retried then.\n", err, p.Name)
-		}
-	}
-	return 0
 }

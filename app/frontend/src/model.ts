@@ -1,7 +1,23 @@
 // Plain helpers: wording and the shapes of the event data (docs/API.md).
-import type { Conflict, Pair } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
+import type {
+  AddPairRequest as BaseAddPairRequest, Conflict, LoginStep as BaseLoginStep, Pair as BasePair,
+} from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
-export type { Conflict, Pair };
+export type { Conflict };
+
+/** The bindings plus the fields of specs #5-#7, so the app typechecks before and after they are generated. */
+export type Pair = BasePair & {
+  /** "iCloud Drive" or "OneDrive". */
+  provider_label?: string;
+  /** "apple_id", "browser" or "" (no in-app sign-in). */
+  auth_flow?: string;
+  can_sign_in?: boolean;
+};
+export type AddPairRequest = BaseAddPairRequest & { provider?: string };
+/** `waiting` and `browser_url`: the browser sign-in is running (spec #6). */
+export type LoginStep = BaseLoginStep & { waiting?: boolean; browser_url?: string };
+/** GET/PUT /v1/startup (spec #5). */
+export interface Startup { start_at_login: boolean; enabled: boolean; managed: boolean; note: string }
 
 export interface DaemonEvent {
   seq: number;

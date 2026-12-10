@@ -36,6 +36,8 @@ type daemonBackend struct {
 	sizes      *sizeCache                                          // home folder sizes (D-048)
 	cloudSizes *sizeCache                                          // cloud folder sizes (quick check, D-049 d)
 	sink       *eventSink                                          // logs and history; may be nil
+	startup    *startupSwitch                                      // start at login (FR-42)
+	logins     browserLogins                                       // the one browser sign-in (FR-43)
 }
 
 func (b *daemonBackend) Events() *ipc.Hub { return b.hub }
@@ -71,10 +73,18 @@ func pairOf(d *pairDaemon) api.Pair {
 	st := d.s.Status()
 	d.sw.mu.Lock()
 	linked, watchFail, authOK, signedOut := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK(), d.sw.st.SignedOut
-	moveNote, signOutNote := d.sw.st.CloudMove.note(), d.sw.signOutNote
+	moveNote, signOutNote, fail := d.sw.st.CloudMove.note(), d.sw.signOutNote, d.sw.authFail
+	unchecked := d.sw.st.Unchecked
 	d.sw.mu.Unlock()
+	p := d.pairSnap()
+	if fail != nil {
+		st.State, st.Outcome, st.Reason = syncer.StateAuthRequired, fail.outcome.String(), fail.reason
+	}
+	if unchecked && !d.signingIn.Load() { // a sign-in did not finish
+		st.State, st.Outcome, st.Reason = syncer.StateAuthRequired, "", unfinishedSignInReason
+	}
 	if signedOut { // D-053: the sign-in expired state, with its own reason
-		st.State, st.Reason = syncer.StateAuthRequired, signedOutReason
+		st.State, st.Outcome, st.Reason = syncer.StateAuthRequired, "", signedOutText(p.Provider)
 		if signOutNote != "" {
 			st.Reason = signOutNote
 		}
@@ -85,18 +95,19 @@ func pairOf(d *pairDaemon) api.Pair {
 	if msg := d.links.summary(); msg != "" { // a first link is queued or runs (linkjobs.go)
 		st.State, st.Reason = syncer.StateSyncing, msg
 	}
-	var webURL string
-	if pr, ok := provider.Get(d.pair.Provider); ok {
-		webURL = pr.WebURL(d.pairSnap().RemotePath)
+	var webURL, label, flow string
+	if pr, ok := provider.Get(p.Provider); ok {
+		webURL, label, flow = pr.WebURL(p.RemotePath), pr.Label(), pr.AuthFlow()
 	}
 	return api.Pair{
-		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(d.pairSnap()), Provider: d.pair.Provider,
+		Name: d.pair.Name, Local: d.pair.Local, Remote: dest(p), Provider: p.Provider, ProviderLabel: label, AuthFlow: flow,
 		Linked: linked, HomeMode: d.pair.HomeMode, Paused: st.Paused, State: string(st.State), Reason: st.Reason, Outcome: st.Outcome,
 		LastSync: timePtr(st.LastSync), LastAttempt: timePtr(st.LastAttempt), NextRetry: timePtr(st.NextRetry),
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
-		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(d.pair), AuthAgeDays: authAgeDays(authOK, time.Now()),
+		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(p), AuthAgeDays: authAgeDays(authOK, time.Now()),
 		SignedOut:   signedOut,
-		CloudFolder: d.pairSnap().RemotePath, CloudFolderNote: moveNote,
+		CanSignIn:   canSignIn(p),
+		CloudFolder: p.RemotePath, CloudFolderNote: moveNote,
 	}
 }
 

@@ -4,6 +4,7 @@ import { Dialog } from "./ui";
 import { Icon } from "./icons";
 import { deleteCountText, guardFolders } from "./model";
 import { groupByParent } from "./guardGroups";
+import { cloudLabel, cloudTrash, shortCloud } from "./cloud";
 
 /**
  * Shown when the delete guard stopped a sync. Nothing is deleted until the user confirms twice
@@ -14,6 +15,7 @@ export default function DeleteGuard(props: {
 }) {
   const { pair: p, busy, act, onDismiss } = props;
   const [asking, setAsking] = useState(false);
+  const trash = cloudTrash(shortCloud(cloudLabel(p)));
   const names = p.would_delete ?? [];
   const count = deleteCountText(names.length);
   const folders = guardFolders(names);
@@ -37,7 +39,7 @@ export default function DeleteGuard(props: {
         </div>
       )}
       <p className="muted">
-        If you allow it, deleted files go to CloudFerry's trash on this computer and to Recently Deleted in iCloud. You can bring them back from there.
+        If you allow it, deleted files go to CloudFerry's trash on this computer and to {trash}. You can bring them back from there.
       </p>
       <div className="buttons">
         <button disabled={busy} onClick={() => act(() => api.openFolder(p.name))}>Open the folder to check</button>

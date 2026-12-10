@@ -27,6 +27,11 @@ type pairState struct {
 	SignedOut   bool   `json:"signed_out,omitempty"`
 	SignedOutID string `json:"signed_out_id,omitempty"`
 	LoginID     string `json:"login_id,omitempty"`
+	// AccountID is the hash of the account the sync records belong to (FR-44).
+	// Unchecked: a sign-in may have changed the account and did not finish;
+	// nothing syncs until one does.
+	AccountID string `json:"account_id,omitempty"`
+	Unchecked bool   `json:"account_unchecked,omitempty"`
 	// AuthOKAt is when the cloud sign-in was last confirmed: the last
 	// successful sync, link or login (FR-22). Zero in files from before v0.3.
 	AuthOKAt  time.Time      `json:"auth_ok_at,omitempty"`

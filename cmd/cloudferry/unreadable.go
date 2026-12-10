@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 )
 
@@ -55,6 +56,9 @@ func (o loginOpts) openConfigForEdit(ctx context.Context) (setAside bool, err er
 		return false, nil
 	}
 	rerr = fmt.Errorf("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): %w", rerr)
+	if rclonecmd.CheckKey(ctx, o.Crypt.Store, rclonecmd.KeyNameFor(o.Config)) == rclonecmd.KeyLocked {
+		return false, &engine.AuthError{Outcome: engine.KeyUnavailable, Msg: rerr.Error()}
+	}
 	if !allMissing(ctx, o.Crypt.Store, []string{rclonecmd.KeyNameFor(o.Config), rclonecmd.KeyName}) {
 		return false, rerr
 	}

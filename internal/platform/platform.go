@@ -48,6 +48,12 @@ type ServiceManager interface {
 	Install(binary string) error
 	Uninstall() error
 	Status() (string, error)
+	// SetEnabled turns starting at login on or off. It never starts or stops
+	// the running service (FR-42).
+	SetEnabled(bool) error
+	IsEnabled() (bool, error)
+	// Managed reports whether this process runs as the background service.
+	Managed() bool
 }
 
 // FileManagerExt is the content to install: the extension script and its icons by file name.

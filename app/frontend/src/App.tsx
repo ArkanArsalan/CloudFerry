@@ -13,6 +13,9 @@ import Folders from "./Folders";
 import DevSwitcher from "./DevSwitcher";
 import Explorer from "./Explorer";
 import { travel, useTabWake } from "./tabWake";
+import { SignInDialog } from "./SignIn";
+import { CloudContext } from "./cloudContext";
+import { cloudLabel, signInState } from "./cloud";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "status", label: "Status", icon: "home" },
@@ -40,6 +43,8 @@ export default function App() {
   useTabWake(nav, up === true ? tab : "");
   const [setup, setSetup] = useState<{ pair: string; legacy: boolean } | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
+  // The tray's "Sign in again…" opens the window with ?view=signin (or a navigate event).
+  const [wantSignIn, setWantSignIn] = useState(query.get("view") === "signin" || !!mockStart.signInDialog);
 
   // A mock state switch starts over: first screen of that state.
   useEffect(() => {
@@ -48,12 +53,22 @@ export default function App() {
     setSetup(null);
     setSetupDismissed(false);
     setFoldersOf(null);
+    setWantSignIn(!!api.dev!.start().signInDialog);
   }, [epoch]);
 
   useEffect(() => {
     if (store.nav.n === 0) return;
     if (store.nav.view === "conflicts") { setTab("conflicts"); setFocusPath(store.nav.path); }
+    if (store.nav.view === "signin") setWantSignIn(true);
   }, [store.nav]);
+
+  const { openSignIn } = store;
+  useEffect(() => {
+    if (!wantSignIn || up !== true || !loaded) return;
+    const p = pairs.find((x) => signInState(x) && x.can_sign_in);
+    if (p) openSignIn(p.name);
+    setWantSignIn(false);
+  }, [wantSignIn, up, loaded, pairs, openSignIn]);
 
   // First run: nothing is set up yet, or a folder is not linked yet. Mock states can ask for a step.
   useEffect(() => {
@@ -83,17 +98,19 @@ export default function App() {
           <div className="appbar-in"><span className="app-title"><Icon name="ferry" size={22} /> CloudFerry <TestBadge /></span></div>
         </header>
         <main className="wide">
-          <Onboarding key={`${epoch}-${setup.pair}`} pair={setup.pair} legacy={setup.legacy} existing={pairs.map((p) => p.name)}
-            onClose={closeSetup} onCancel={cancelSetup} mock={api.mode === "mock" && mockStart.step ? mockStart : undefined} />
+          <Onboarding key={`${epoch}-${setup.pair}`} pair={setup.pair} info={pairs.find((p) => p.name === setup.pair)} legacy={setup.legacy} existing={pairs.map((p) => p.name)}
+            onClose={closeSetup} onCancel={cancelSetup} refresh={store.refresh} mock={api.mode === "mock" && mockStart.step ? mockStart : undefined} />
         </main>
         <DevSwitcher />
       </>
     );
   }
 
+  const cloud = cloudLabel(store.home ?? pairs[0]);
+  const signInPair = store.signIn ? pairs.find((p) => p.name === store.signIn!.pair) : undefined;
   const ready = up !== null && loaded && !(api.mode === "mock" && mockStart.loading && up !== false);
   return (
-    <>
+    <CloudContext.Provider value={cloud}>
       <header className="appbar">
         <div className="appbar-in">
           <span className="app-title"><Icon name="ferry" size={22} /> CloudFerry <TestBadge /></span>
@@ -122,7 +139,7 @@ export default function App() {
         )}
         {up !== false && !ready && <><Skeleton rows={1} label="Loading" /><div className="card"><Skeleton rows={4} label="Loading folders" /></div></>}
         {up === true && ready && tab === "status" && (foldersOf
-          ? <Folders key={foldersOf} pair={foldersOf} onClose={() => setFoldersOf(null)} />
+          ? <Folders key={foldersOf} pair={foldersOf} info={pairs.find((p) => p.name === foldersOf)} store={store} onClose={() => setFoldersOf(null)} />
           : <Status store={store} goto={go} openLegacyFolders={setFoldersOf} />)}
         {up === true && ready && tab === "cloud" && <Explorer store={store} />}
         {up === true && ready && tab === "activity" && <Activity key={epoch} store={store} />}
@@ -130,8 +147,12 @@ export default function App() {
         {up === true && ready && tab === "trash" && <Trash key={epoch} store={store} />}
         {up === true && ready && tab === "settings" && <Settings store={store} />}
       </main>
+      {store.signIn && signInPair && (
+        <SignInDialog pair={signInPair} note={store.signIn.note} preset={mockStart.browser} onClose={store.closeSignIn}
+          onSignedIn={() => { const after = store.signIn?.after; store.closeSignIn(); store.refresh(); after?.(); }} />
+      )}
       <Toasts items={store.toasts} onDismiss={store.dismissToast} />
       <DevSwitcher />
-    </>
+    </CloudContext.Provider>
   );
 }

@@ -79,7 +79,7 @@ func cmdFlags(name string) (*flag.FlagSet, *string) {
 }
 
 const missingConfigHelp = `
-Open the CloudFerry app (cloudferry-app) to connect iCloud and choose the
+Open the CloudFerry app (cloudferry-app) to connect iCloud or OneDrive and choose the
 folder (default "Fedora Link"), or run "cloudferry login".
 
 To set it up by hand, create the config file with something like this:
@@ -175,11 +175,25 @@ func (pp pairPaths) prepare(p config.Pair, linked bool) error {
 			// nothing to protect; written below
 		case err != nil:
 			return err
-		case !bytes.Equal(old, want):
+		case !bytes.Equal(old, want) && !(p.HomeMode && otherProviderFilters(p, old)):
 			return filtersChangedError(p.Name, old, want)
 		}
 	}
 	return rclonecmd.WriteFilters(pp.Filters, p.IgnorePatterns())
+}
+
+// otherProviderFilters reports filters that differ only by the cloud: a switch
+// of provider that a crash interrupted before they were written.
+func otherProviderFilters(p config.Pair, old []byte) bool {
+	for _, name := range provider.Names() {
+		pr, _ := provider.Get(name)
+		q := p
+		q.ProviderIgnore = pr.ExtraIgnores()
+		if b, err := rclonecmd.FiltersContent(q.IgnorePatterns()); err == nil && bytes.Equal(b, old) {
+			return true
+		}
+	}
+	return false
 }
 
 // filtersChangedError names the patterns added to and removed from the
@@ -542,11 +556,11 @@ func (g homeGuard) check(workDir string) error {
 	for _, pr := range cfg.Pairs { // D-053: a signed-out pair never runs (fail closed)
 		if pp := g.a.paths(pr.Name); pp.WorkDir == workDir {
 			st, err := readState(pp.State)
-			if err != nil || st.SignedOut {
-				return fmt.Errorf("%w: pair %q is signed out of iCloud (or its state cannot be read); sign in first", engine.ErrCannotRun, pr.Name)
+			if err != nil || st.SignedOut || st.Unchecked {
+				return fmt.Errorf("%w: pair %q is signed out of %s (or its state cannot be read); sign in first", engine.ErrCannotRun, pr.Name, cloudName(pr.Provider))
 			}
 			if st.CloudMove != nil { // D-054: never sync while a rename is unresolved
-				return fmt.Errorf("%w: pair %q has an unfinished iCloud folder rename; restart CloudFerry to finish it", engine.ErrCannotRun, pr.Name)
+				return fmt.Errorf("%w: pair %q has an unfinished %s folder rename; restart CloudFerry to finish it", engine.ErrCannotRun, pr.Name, cloudName(pr.Provider))
 			}
 		}
 	}

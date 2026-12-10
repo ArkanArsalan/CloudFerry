@@ -271,6 +271,9 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 	}
 	out.Root.On, out.Root.Outcome = st.Root.On && st.Root.Linked, st.Root.LastOutcome
 	cloud, cerr := m.cloudDirs(ctx, pr.Dest, func(n string) bool { return ignored(n) || strings.HasPrefix(n, ".") })
+	if errors.Is(cerr, engine.ErrAuth) || errors.Is(cerr, engine.ErrKeyLocked) {
+		return out, cerr // the user has to act: do not show an empty cloud
+	}
 	if cerr != nil {
 		cloud = nil
 	}

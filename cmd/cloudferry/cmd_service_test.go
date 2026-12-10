@@ -13,6 +13,12 @@ type fakeSvc struct{ calls int }
 func (f *fakeSvc) Install(string) error    { f.calls++; return nil }
 func (f *fakeSvc) Uninstall() error        { f.calls++; return nil }
 func (f *fakeSvc) Status() (string, error) { f.calls++; return "", nil }
+func (f *fakeSvc) SetEnabled(bool) error   { f.calls++; return nil }
+func (f *fakeSvc) IsEnabled() (bool, error) {
+	f.calls++
+	return false, nil
+}
+func (f *fakeSvc) Managed() bool { return false }
 
 func TestServiceArgs(t *testing.T) {
 	f := &fakeSvc{}

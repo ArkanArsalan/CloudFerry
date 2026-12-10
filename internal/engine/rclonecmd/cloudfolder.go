@@ -25,7 +25,7 @@ func (r *Runner) ListNames(ctx context.Context, dest string) ([]string, error) {
 	case 3: // directory not found
 		return nil, nil
 	default:
-		return nil, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	var names []string
 	for _, line := range strings.Split(out, "\n") {
@@ -50,7 +50,7 @@ func (r *Runner) CanDirMove(ctx context.Context, remote string) (bool, error) {
 		return false, err
 	}
 	if exit != 0 {
-		return false, fmt.Errorf("rclonecmd: asking the cloud for its features failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return false, signInOr(exit, errOut, fmt.Errorf("rclonecmd: asking the cloud for its features failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	var v struct{ Features map[string]any }
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
@@ -79,7 +79,7 @@ func (r *Runner) MoveDir(ctx context.Context, src, dst string) error {
 		return err
 	}
 	if exit != 0 {
-		return fmt.Errorf("rclonecmd: moving the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return signInOr(exit, errOut, fmt.Errorf("rclonecmd: moving the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	return nil
 }
@@ -97,7 +97,7 @@ func (r *Runner) MakeDir(ctx context.Context, dest string) error {
 		return err
 	}
 	if exit != 0 {
-		return fmt.Errorf("rclonecmd: creating the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut))
+		return signInOr(exit, errOut, fmt.Errorf("rclonecmd: creating the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	return nil
 }

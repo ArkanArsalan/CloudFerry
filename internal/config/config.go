@@ -36,6 +36,12 @@ type Env struct {
 	// an error that says why (mount point, FUSE or network filesystem). It is
 	// supplied by the platform layer; config must not import it.
 	CheckSyncDir func(path string) error
+	// ProviderIgnores are the names a provider cannot store (optional).
+	ProviderIgnores map[string][]string
+	// SuffixedRemotes are the providers whose own-config remote is
+	// "cf-<pair>.<provider>", so the sync listings of two clouds never mix.
+	// The others use "cf-<pair>" (optional).
+	SuffixedRemotes map[string]bool
 }
 
 // validate reports a programming error: an Env that is not fully set up.
@@ -120,6 +126,7 @@ type Pair struct {
 	TrashForever   bool
 	TrashRetention time.Duration
 	ExtraIgnore    []string // patterns from the config file
+	ProviderIgnore []string // patterns the provider needs
 	// HomeMode (D-048): the local side is the user's home folder itself, and
 	// Local is that folder. Only switched-on top-level folders and the visible
 	// files directly in it sync; nothing else in it is ever read.
@@ -144,12 +151,12 @@ func (p Pair) TrashExpired(age time.Duration) bool {
 	return !p.TrashForever && p.TrashRetention >= minTrashRetention && age > p.TrashRetention
 }
 
-// IgnorePatterns returns the built-in ignore patterns followed by the pair's
-// extra patterns, without duplicates.
+// IgnorePatterns returns the built-in ignore patterns followed by the
+// provider's and the pair's extra patterns, without duplicates.
 func (p Pair) IgnorePatterns() []string {
 	seen := make(map[string]bool)
 	var out []string
-	for _, l := range [][]string{DefaultIgnore(), p.ExtraIgnore} {
+	for _, l := range [][]string{DefaultIgnore(), p.ProviderIgnore, p.ExtraIgnore} {
 		for _, pat := range l {
 			if !seen[pat] {
 				seen[pat] = true
@@ -463,6 +470,7 @@ func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
 		Remote:         rp.Remote,
 		AllowDriveRoot: rp.AllowDriveRoot,
 		ExtraIgnore:    rp.Ignore,
+		ProviderIgnore: env.ProviderIgnores[rp.Provider],
 		HomeMode:       rp.HomeMode,
 	}
 
@@ -517,6 +525,9 @@ func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
 	case rp.Remote == "":
 		// Own-config mode: the remote is CloudFerry's own.
 		p.Remote, p.OwnRemote = ownRemotePrefix+rp.Name, true
+		if env.SuffixedRemotes[rp.Provider] {
+			p.Remote += "." + rp.Provider
+		}
 	case d.OwnConfig:
 		fail("remote", "pairs with and without a remote cannot be mixed yet (a pair without one uses CloudFerry's own rclone config, the others use rclone's config); give every pair a remote, or none")
 	case checkNoControl(rp.Remote) != nil:

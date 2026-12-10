@@ -54,6 +54,7 @@ func cmdService(args []string, stdout, stderr io.Writer) int {
 
 func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 	if p := firstExisting(systemUnitPaths); p != "" {
+		resetStartup(stderr)
 		fmt.Fprintf(stdout, "Not needed: the CloudFerry package already provides the user service (%s).\n", p)
 		fmt.Fprintln(stdout, "Start it with: systemctl --user enable --now cloudferry.service")
 		fmt.Fprintln(stdout, "(A per-user copy from an earlier \"service install\" would shadow it: remove that with \"cloudferry service uninstall\".)")
@@ -65,7 +66,7 @@ func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 		return code
 	}
 	if len(s.cfg.Pairs) == 0 {
-		fmt.Fprintln(stdout, "No folders set up yet: open the CloudFerry app (cloudferry-app) to connect iCloud.")
+		fmt.Fprintln(stdout, "No folders set up yet: open the CloudFerry app (cloudferry-app) to connect iCloud or OneDrive.")
 	}
 	linked := false
 	for _, p := range s.cfg.Pairs {
@@ -81,6 +82,7 @@ func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry service install: cannot find this program's path: %v\n", err)
 		return 1
 	}
+	resetStartup(stderr) // before Install: the daemon it starts reads the choice
 	if err := svc.Install(exe); err != nil {
 		fmt.Fprintf(stderr, "cloudferry service install: %v\n", err)
 		return 1

@@ -43,9 +43,10 @@ func (s *testStore) Set(_ context.Context, n, v string) error {
 }
 func (s *testStore) Delete(context.Context, string) error { return nil }
 
-// TestMain keeps every test away from the real Secret Service.
+// TestMain keeps every test away from the real Secret Service and systemctl.
 func TestMain(m *testing.M) {
 	newSecrets = func() platform.Secrets { return &testStore{err: platform.ErrSecretsUnavailable} }
+	newService = func() (serviceOps, error) { return nil, platform.ErrUnsupported }
 	os.Exit(m.Run())
 }
 

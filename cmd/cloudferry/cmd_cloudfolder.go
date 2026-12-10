@@ -16,10 +16,10 @@ const cloudFolderSynopsis = `cloudferry cloud-folder rename [--config file] <pai
 func cmdCloudFolder(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprintf(stdout, "Usage: %s\n\n"+
-			"rename: the folder is renamed in iCloud (only when iCloud can do it in one step);\n"+
+			"rename: the folder is renamed in the cloud (only when the cloud can do it in one step);\n"+
 			"        your files stay inside it and nothing is compared again.\n"+
 			"switch: use another folder (created if missing, merged after a check if it exists).\n"+
-			"        The old folder stays in iCloud untouched. Every switched-on folder is checked again.\n", cloudFolderSynopsis)
+			"        The old folder stays in the cloud untouched. Every switched-on folder is checked again.\n", cloudFolderSynopsis)
 		return 0
 	}
 	cmd := args[0]
@@ -59,9 +59,9 @@ func cmdCloudFolder(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if cmd == "rename" {
-		fmt.Fprintf(stdout, "pair %s: the iCloud folder is now %q; your files and sync records moved with it\n", p.Name, res.CloudFolder)
+		fmt.Fprintf(stdout, "pair %s: the %s folder is now %q; your files and sync records moved with it\n", p.Name, cloudName(p.Provider), res.CloudFolder)
 	} else {
-		fmt.Fprintf(stdout, "pair %s now uses the iCloud folder %q. Every folder that was on is checked again; nothing is deleted and the old iCloud folder is untouched\n", p.Name, res.CloudFolder)
+		fmt.Fprintf(stdout, "pair %s now uses the %[2]s folder %[3]q. Every folder that was on is checked again; nothing is deleted and the old %[2]s folder is untouched\n", p.Name, cloudName(p.Provider), res.CloudFolder)
 	}
 	return 0
 }

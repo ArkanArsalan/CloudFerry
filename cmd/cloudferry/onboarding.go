@@ -16,7 +16,6 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
-	"github.com/ArkanArsalan/CloudFerry/internal/history"
 )
 
 // onboarder is what the daemon needs to set up a first folder while it runs
@@ -100,6 +99,13 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 			return api.Pair{}, badRequest("%s must not contain control characters", f.name)
 		}
 	}
+	cloud := req.Provider
+	if cloud == "" {
+		cloud = "icloud"
+	}
+	if cloud != "icloud" && cloud != "onedrive" {
+		return api.Pair{}, badRequest("unknown provider %q (icloud or onedrive)", cloud)
+	}
 	if o.ctx.Err() != nil {
 		return api.Pair{}, fmt.Errorf("%w: the daemon is stopping", api.ErrUnavailable)
 	}
@@ -145,11 +151,11 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 		text += "\n"
 	}
 	if req.HomeMode { // D-048: the home folder is the local side; there is no local line
-		text += fmt.Sprintf("\n[[pair]]\nname = %s\nhome_mode = true\nprovider = \"icloud\"\nremote_path = %s\n",
-			tomlString(req.Name), tomlString(req.RemotePath))
+		text += fmt.Sprintf("\n[[pair]]\nname = %s\nhome_mode = true\nprovider = %s\nremote_path = %s\n",
+			tomlString(req.Name), tomlString(cloud), tomlString(req.RemotePath))
 	} else {
-		text += fmt.Sprintf("\n[[pair]]\nname = %s\nlocal = %s\nprovider = \"icloud\"\nremote_path = %s\n",
-			tomlString(req.Name), tomlString(req.Local), tomlString(req.RemotePath))
+		text += fmt.Sprintf("\n[[pair]]\nname = %s\nlocal = %s\nprovider = %s\nremote_path = %s\n",
+			tomlString(req.Name), tomlString(req.Local), tomlString(cloud), tomlString(req.RemotePath))
 	}
 	newCfg, err := config.Parse([]byte(text), a.env)
 	if err != nil {
@@ -226,11 +232,12 @@ func (b *daemonBackend) loginTarget(name string) (*pairDaemon, loginOpts, error)
 	if l := d.activeLabel(); l != "" { // D-049 f: a running check or first sync needs the sign-in as it is
 		return nil, loginOpts{}, conflictErr("wait until %s is done or cancel it", l)
 	}
-	if !d.pair.OwnRemote {
-		return nil, loginOpts{}, conflictErr("%s", advancedLoginRefusal(d.pair))
+	p := d.pairSnap()
+	if !p.OwnRemote {
+		return nil, loginOpts{}, conflictErr("%s", advancedLoginRefusal(p))
 	}
-	if d.pair.Provider != "icloud" {
-		return nil, loginOpts{}, badRequest("pair %s uses the %q provider; sign-in only knows iCloud", name, d.pair.Provider)
+	if !canSignIn(p) {
+		return nil, loginOpts{}, badRequest("pair %s uses the %q provider, which has no sign-in in CloudFerry", name, p.Provider)
 	}
 	a := b.onb.a
 	cfgFile := a.setup.cfg.Daemon.RcloneConfig
@@ -241,92 +248,7 @@ func (b *daemonBackend) loginTarget(name string) (*pairDaemon, loginOpts, error)
 	if err != nil {
 		return nil, loginOpts{}, err
 	}
-	return d, loginOpts{Rclone: a.runner.RclonePath, Config: cfgFile, Remote: d.pair.Remote, Crypt: crypt}, nil
-}
-
-// loginAnswer turns a login result into the API answer; on done it records the
-// sign-in time and asks a linked pair to sync.
-func (b *daemonBackend) loginAnswer(d *pairDaemon, o loginOpts, res loginResult, err error, secret string) (api.LoginStep, error) {
-	if chErr := os.Chmod(o.Config, 0o600); chErr != nil && !errors.Is(chErr, os.ErrNotExist) && err == nil {
-		err = chErr
-	}
-	if err != nil {
-		var lf *loginFailure
-		if !errors.As(err, &lf) {
-			raw := scrubSecrets(err.Error(), secret)
-			lf = &loginFailure{Code: codeOther, Raw: raw,
-				Msg: "Sign-in did not finish: " + strings.TrimRight(firstErrorLine(raw), ".") + ". Nothing was changed."}
-		}
-		raw := scrubSecrets(lf.Raw, secret)
-		b.onb.log.Warn("sign-in failed", "pair", d.pair.Name, "code", lf.Code, "rclone", raw)
-		if b.onb.sink != nil {
-			b.onb.sink.store(history.Entry{Time: time.Now(), Pair: d.pair.Name, Kind: history.KindError, Op: "login", Message: clip(raw, 2000)})
-		}
-		if lf.fixable() {
-			return api.LoginStep{}, badRequest("%s", lf.Msg)
-		}
-		return api.LoginStep{}, errors.New(lf.Msg)
-	}
-	if !res.Done {
-		q := res.Question
-		return api.LoginStep{State: res.State, Error: q.Error, ErrorCode: q.ErrorCode,
-			Question: &api.LoginQuestion{Name: q.Name, Help: strings.TrimSpace(q.Help), Secret: q.Secret, Default: q.Default}}, nil
-	}
-	if d.isSignedOut() { // D-053: same Apple ID resumes, another one needs new checks
-		if err := b.finishSignIn(d); err != nil {
-			return api.LoginStep{}, err
-		}
-	}
-	d.sw.mu.Lock()
-	d.sw.st.AuthOKAt = time.Now()
-	linked := d.sw.st.Linked
-	_ = d.sw.write(d.s.Status()) // logs its own failure
-	d.sw.mu.Unlock()
-	if linked {
-		_ = b.SyncNow(d.pair.Name) // paused: stays paused
-	}
-	return api.LoginStep{Done: true}, nil
-}
-
-// LoginStart signs in with the Apple ID and password. The password goes only
-// to `rclone obscure -` on stdin and, obscured, into CloudFerry's own rclone
-// config; it is not logged and not kept.
-func (b *daemonBackend) LoginStart(ctx context.Context, name string, req api.LoginStartRequest) (api.LoginStep, error) {
-	d, o, err := b.loginTarget(name)
-	if err != nil {
-		return api.LoginStep{}, err
-	}
-	id, pw := strings.TrimSpace(req.AppleID), req.Password
-	req.Password = ""
-	if id == "" || pw == "" {
-		return api.LoginStep{}, badRequest("the Apple ID and the password are required")
-	}
-	if hasControl(id) || hasControl(pw) {
-		return api.LoginStep{}, badRequest("the Apple ID and the password must not contain control characters")
-	}
-	if err := b.noteLoginID(d, id); err != nil {
-		return api.LoginStep{}, err
-	}
-	o.AppleID, o.Password, o.Scrub = id, pw, []string{pw}
-	b.onb.loginMu.Lock()
-	defer b.onb.loginMu.Unlock()
-	res, err := o.begin(ctx)
-	return b.loginAnswer(d, o, res, err, pw)
-}
-
-// LoginContinue answers rclone's question (the 2FA code).
-func (b *daemonBackend) LoginContinue(ctx context.Context, name string, req api.LoginContinueRequest) (api.LoginStep, error) {
-	d, o, err := b.loginTarget(name)
-	if err != nil {
-		return api.LoginStep{}, err
-	}
-	if req.State == "" {
-		return api.LoginStep{}, badRequest("state is required")
-	}
-	b.onb.loginMu.Lock()
-	defer b.onb.loginMu.Unlock()
-	res, err := o.next(ctx, req.State, req.Answer)
-	return b.loginAnswer(d, o, res, err, "")
+	return d, loginOpts{Rclone: a.runner.RclonePath, Config: cfgFile, Remote: p.Remote, Crypt: crypt}, nil
 }
 
 // linkTarget checks the pair and builds the engine's link request.
@@ -360,7 +282,8 @@ func (d *pairDaemon) isLinked() bool {
 
 // LinkPreview shows what a first link would do. It runs while no sync can
 // start for the pair and changes nothing except the marker file on both sides.
-func (b *daemonBackend) LinkPreview(ctx context.Context, name string) (api.LinkPreview, error) {
+func (b *daemonBackend) LinkPreview(ctx context.Context, name string) (_ api.LinkPreview, err error) {
+	defer b.signInResult(name, &err)
 	d, lreq, err := b.linkTarget(name)
 	if err != nil {
 		return api.LinkPreview{}, err
@@ -377,9 +300,9 @@ func (b *daemonBackend) LinkPreview(ctx context.Context, name string) (api.LinkP
 		if errors.Is(perr, engine.ErrAlreadyLinked) {
 			return api.LinkPreview{}, conflictErr("this pair already has sync state, so it was linked before; CloudFerry cannot link a pair a second time")
 		}
-		return api.LinkPreview{}, fmt.Errorf("could not preview the link: %v. Nothing was uploaded, downloaded, renamed or deleted", perr)
+		return api.LinkPreview{}, fmt.Errorf("could not preview the link: %w. Nothing was uploaded, downloaded, renamed or deleted", perr)
 	}
-	return apiPreview(d.pair, lreq.Local, pv), nil
+	return apiPreview(d.pairSnap(), lreq.Local, pv), nil
 }
 
 func capList(l []string) []string {
@@ -416,7 +339,8 @@ func apiPreview(p config.Pair, local string, pv engine.Preview) api.LinkPreview 
 // the user saw. Everything runs while no sync can start for the pair. On
 // success the state file says linked and the running syncer switches to
 // linked in place, which starts its first sync.
-func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (api.Pair, error) {
+func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (_ api.Pair, err error) {
+	defer b.signInResult(name, &err)
 	d, lreq, err := b.linkTarget(name)
 	if err != nil {
 		return api.Pair{}, err
@@ -442,6 +366,16 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (api.
 			return api.Pair{}, fmt.Errorf("the link worked but its state could not be saved: %v. Restart CloudFerry and check the folder before linking again", err)
 		}
 		return api.Pair{}, fmt.Errorf("%w: waited too long for a running sync: %v", api.ErrUnavailable, err)
+	}
+	signIn := authFailureOf(aerr)
+	if aerr == nil {
+		signIn = engine.AuthFailure(res.Outcome, res.Message)
+	}
+	if signIn != nil {
+		if len(res.LocalRenamed) == 0 {
+			return api.Pair{}, signIn
+		}
+		_ = b.signInError(d, signIn) // flag the pair; the message below names the renamed files
 	}
 	switch {
 	case errors.Is(aerr, engine.ErrPreviewStale):

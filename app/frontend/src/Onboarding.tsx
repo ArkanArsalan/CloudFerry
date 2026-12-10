@@ -1,37 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
-import { api, HomeFolderList, LinkPreview, MockStart, ROOT_KEY, SetupStep } from "./api";
+import { api, HomeFolderList, LinkPreview, MockStart, Pair, ROOT_KEY, SetupStep } from "./api";
+import { authFlow, cloudLabel, PROVIDERS, shortCloud, signInState } from "./cloud";
+import { CloudContext } from "./cloudContext";
 import { Notice, Skeleton, Spinner, Toggle, errText } from "./ui";
 import { Icon, folderIcon } from "./icons";
 import { PreviewBody } from "./Preview";
-import { SignIn, SignInPhase } from "./SignIn";
+import { SignIn, SignInPhase, SignInPrompt } from "./SignIn";
 import { counting, sizeText } from "./FolderRows";
 import { formatBytes } from "./model";
 
 type Step = SetupStep | "legacy";
 
-const STEPS: [SetupStep, string][] = [
-  ["welcome", "Welcome"], ["cloud", "Cloud folder"], ["signin", "Sign in"], ["twofa", "Code"], ["choose", "Choose folders"],
-];
+/** The browser sign-in has no code step. */
+function stepsFor(flow: "apple_id" | "browser"): [SetupStep, string][] {
+  const code: [SetupStep, string][] = flow === "apple_id" ? [["twofa", "Code"]] : [];
+  return [["welcome", "Welcome"], ["provider", "Your cloud"], ["cloud", "Folder"], ["signin", "Sign in"], ...code, ["choose", "Choose folders"]];
+}
 
 const DEFAULT_CLOUD = "Fedora Link";
 const ROOT_LABEL = "Files directly in your home folder";
 
 /** A free pair name: "icloud", then "icloud-2", ... (never shown to the user). */
-function freeName(existing: string[]): string {
-  let n = "icloud";
-  for (let i = 2; existing.includes(n); i++) n = `icloud-${i}`;
+function freeName(existing: string[], base: string): string {
+  let n = base;
+  for (let i = 2; existing.includes(n); i++) n = `${base}-${i}`;
   return n;
 }
 
 /**
- * First run: Welcome, Cloud folder, Sign in, Code, Choose folders (D-049).
+ * First run: Welcome, Your cloud, Folder, Sign in (and Code for iCloud), Choose folders (D-049, D-067).
  * The daemon needs the cloud folder name before sign-in (the sign-in belongs to it), so the name
  * comes first. "Start" only queues a background check for every chosen folder and opens the main
  * window; nothing is synced until the user presses Start on a checked folder there.
  */
 export default function Onboarding(props: {
-  pair: string; legacy: boolean; existing: string[]; onClose: () => void; onCancel: () => void; mock?: MockStart;
+  pair: string; info?: Pair; legacy: boolean; existing: string[]; onClose: () => void; onCancel: () => void; mock?: MockStart;
+  refresh: () => Promise<void>;
 }) {
   const { existing, onClose, onCancel, mock } = props;
   const initial: Step = mock?.step ?? (props.pair ? "signin" : "welcome");
@@ -39,6 +44,14 @@ export default function Onboarding(props: {
   const [step, setStep] = useState<Step>(initial);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [authPair, setAuthPair] = useState<Pair>(); // set when the pair needs a sign-in
+  // The cloud: the pair's once it exists, else what the user picked.
+  const [provider, setProvider] = useState(props.info?.provider ?? mock?.provider ?? "icloud");
+  const [added, setAdded] = useState<Pair | undefined>(props.info);
+  const label = cloudLabel(added?.provider === provider ? added : { provider });
+  const cloud = shortCloud(label);
+  const flow = authFlow(added?.provider === provider ? added : { provider } as Pair);
+  const STEPS = stepsFor(flow);
   const [cloudName, setCloudName] = useState(DEFAULT_CLOUD);
   const [list, setList] = useState<HomeFolderList | null>(null);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
@@ -47,10 +60,19 @@ export default function Onboarding(props: {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
+  /** A failed call may be a sign-in error: then offer to sign in again. */
+  const checkAuth = async () => {
+    try {
+      const st = await api.getStatus();
+      const p = (st.pairs ?? []).find((x) => x.name === pair);
+      setAuthPair(signInState(p) ? p : undefined);
+    } catch { /* the error on screen already says what is wrong */ }
+  };
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
     setMsg("");
-    try { await f(); } catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
+    setAuthPair(undefined);
+    try { await f(); } catch (e) { setMsg(errText(e)); await checkAuth(); } finally { setBusy(false); }
   };
 
   // ---- folders ----------------------------------------------------------------------------
@@ -114,6 +136,7 @@ export default function Onboarding(props: {
     }
     if (failed.length > 0) {
       setMsg(`Could not queue the check of ${failed.join("; ")}`);
+      await checkAuth();
       await fetchList(pair).catch(() => {});
       return;
     }
@@ -125,7 +148,7 @@ export default function Onboarding(props: {
     setLegacy(null);
     setMsg("");
     try { setLegacy(await Service.LinkPreview(pair)); }
-    catch (e) { setMsg(errText(e)); }
+    catch (e) { setMsg(errText(e)); await checkAuth(); }
   };
   const linkLegacy = () => run(async () => {
     await Service.LinkApply(pair, legacy!.token);
@@ -137,6 +160,7 @@ export default function Onboarding(props: {
   const phase: SignInPhase = step === "twofa" ? "twofa" : "signin";
 
   const afterSignIn = () => run(async () => {
+    await props.refresh();
     if (props.legacy) { setStep("legacy"); await loadLegacy(); } else await loadChoices();
   });
 
@@ -154,20 +178,38 @@ export default function Onboarding(props: {
                 </li>
               ))}
             </ol>
-            <span className="term end" aria-hidden="true">iCloud Drive</span>
+            <span className="term end" aria-hidden="true">{step === "welcome" || step === "provider" ? "Your cloud" : label}</span>
           </div>
           <p className="step-now">Step {idx + 1} of {STEPS.length} · {STEPS[idx]?.[1]}</p>
         </div>
         {msg && <Notice tone="bad">{msg}</Notice>}
+        {authPair && step !== "signin" && step !== "twofa" && (
+          <SignInPrompt pair={authPair} onSignIn={() => { setMsg(""); setAuthPair(undefined); setStep("signin"); }} />
+        )}
 
         {step === "welcome" && (
           <div className="welcome">
             <div className="logo" aria-hidden="true"><Icon name="ferry" size={40} /></div>
             <h1>CloudFerry</h1>
             <p className="lead">Carries your files between your cloud and your desktop, both ways.</p>
-            <p className="muted">It keeps the folders you choose in your home folder in sync with iCloud Drive, in the background.</p>
-            <button className="primary big" onClick={() => setStep("cloud")}>Connect to iCloud</button>
+            <p className="muted">It keeps the folders you choose in your home folder in sync with iCloud Drive or OneDrive, in the background.</p>
+            <button className="primary big" onClick={() => setStep("provider")}>Get started</button>
             <button className="quiet" onClick={onCancel}>Not now</button>
+          </div>
+        )}
+
+        {step === "provider" && (
+          <div>
+            <h2>Choose your cloud</h2>
+            <p className="muted">CloudFerry syncs with one cloud at a time. You can switch later in Settings.</p>
+            <div className="choices">
+              {PROVIDERS.map((x) => (
+                <button key={x.id} type="button" className="choice" autoFocus={x.id === provider} onClick={() => { setProvider(x.id); setStep("cloud"); }}>
+                  <b>{x.label}</b><span>{x.how}</span>
+                </button>
+              ))}
+            </div>
+            <div className="buttons"><button type="button" onClick={() => setStep("welcome")}>Back</button></div>
           </div>
         )}
 
@@ -175,26 +217,26 @@ export default function Onboarding(props: {
           <form onSubmit={(e) => {
             e.preventDefault();
             run(async () => {
-              const name = freeName(existing);
-              await api.addPair({ name, local: "", remote_path: cloudName.trim(), home_mode: true });
+              const name = freeName(existing, provider);
+              setAdded(await api.addPair({ name, local: "", remote_path: cloudName.trim(), home_mode: true, provider }));
               setPair(name);
               setStep("signin");
             });
           }}>
-            <h2>Your iCloud folder</h2>
-            <label htmlFor="cloudname">Folder name in iCloud Drive</label>
+            <h2>Your {cloud} folder</h2>
+            <label htmlFor="cloudname">Folder name in {label}</label>
             <input id="cloudname" value={cloudName} autoFocus onChange={(e) => setCloudName(e.target.value)} />
-            <p className="muted">CloudFerry only uses this folder in your iCloud Drive. Nothing else in your iCloud is touched.</p>
+            <p className="muted">CloudFerry only uses this folder in your {label}. Nothing else in your {cloud} is touched.</p>
             <div className="buttons">
               <button type="submit" className="primary" disabled={busy || !cloudName.trim()}>{busy ? "Setting up…" : "Next"}</button>
-              <button type="button" disabled={busy} onClick={() => setStep("welcome")}>Back</button>
+              <button type="button" disabled={busy} onClick={() => setStep("provider")}>Back</button>
             </div>
           </form>
         )}
 
         {(step === "signin" || step === "twofa") && (
-          <SignIn pair={pair} phase={phase} onPhase={(p) => setStep(p)} onDone={afterSignIn} onCancel={onCancel}
-            preset={mock?.step === "signin" || mock?.step === "twofa" ? { signinError: mock.signinError, twofaError: mock.twofaError } : undefined} />
+          <SignIn pair={pair} flow={flow} label={label} phase={phase} onPhase={(p) => setStep(p)} onDone={afterSignIn} onCancel={onCancel}
+            preset={mock?.step === "signin" || mock?.step === "twofa" ? mock : undefined} />
         )}
 
         {step === "choose" && (
@@ -206,7 +248,7 @@ export default function Onboarding(props: {
                 {root && <ChooseRow k={ROOT_KEY} title={ROOT_LABEL} sub={`${root.count} file${root.count === 1 ? "" : "s"}, not inside any folder`}
                   size={sizeText(root.size_bytes)} on={!!picked[ROOT_KEY]} locked={root.state !== "off"} onChange={(v) => setPicked((c) => ({ ...c, [ROOT_KEY]: v }))} />}
                 {folders.map((f) => (
-                  <ChooseRow key={f.name} k={f.name} title={f.name} sub={f.reason || f.note || (f.where === "cloud" ? "Only in iCloud so far. It will be downloaded here." : "")}
+                  <ChooseRow key={f.name} k={f.name} title={f.name} sub={f.reason || f.note || (f.where === "cloud" ? `Only in ${cloud} so far. It will be downloaded here.` : "")}
                     size={sizeText(f.size_bytes)} on={!!picked[f.name]} locked={f.state !== "off" || !!f.reason} onChange={(v) => setPicked((c) => ({ ...c, [f.name]: v }))} />
                 ))}
               </ul>
@@ -219,7 +261,7 @@ export default function Onboarding(props: {
               </p>
             )}
             <p className="muted">
-              Start only checks your folders against iCloud in the background. Nothing is synced until you press Start on a checked folder in the main window. You can change this any time.
+              Start only checks your folders against {cloud} in the background. Nothing is synced until you press Start on a checked folder in the main window. You can change this any time.
             </p>
             <div className="buttons">
               <button className="primary" disabled={chosen.length === 0 || busy} onClick={startChecks}>{busy ? "Starting…" : "Start"}</button>
@@ -236,7 +278,7 @@ export default function Onboarding(props: {
             {legacy && (
               <>
                 <p className="muted paths">{legacy.local} ↔ {legacy.remote}</p>
-                <PreviewBody preview={legacy} />
+                <CloudContext.Provider value={label}><PreviewBody preview={legacy} /></CloudContext.Provider>
                 <div className="buttons">
                   <button className="primary" disabled={busy} onClick={linkLegacy}>{busy ? "Starting…" : "Start syncing"}</button>
                   <button disabled={busy} onClick={onCancel}>Cancel</button>

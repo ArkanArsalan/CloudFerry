@@ -22,7 +22,7 @@ Commands:
   run                              run the sync daemon in the foreground
   sync [--confirm-deletes] [pair]  sync now (asks the running daemon, or syncs once)
   login <pair>                     sign in to the cloud (CloudFerry's own rclone config)
-  signout <pair>                   sign out of iCloud: stop syncing, keep every file and folder
+  signout <pair>                   sign out of the cloud: stop syncing, keep every file and folder
   auth status [pair]               sign-in state and age
   keyring status                   is the rclone config encrypted, is its key readable
   status [pair]                    show the state of every pair
@@ -34,8 +34,8 @@ Commands:
   folders <pair> | enable | on | off | home
                                    choose which folders sync (home: ~/Documents etc.)
   cloud-folder rename|switch <pair> <name>
-                                   rename the iCloud folder, or use another one
-  cloud ls [path] [--pair name]    list a folder of your whole iCloud Drive (read-only)
+                                   rename the cloud folder, or use another one
+  cloud ls [path] [--pair name]    list a folder of your whole cloud drive (read-only)
   trash list|restore|empty         look into the local trash, restore or empty it
   service install|uninstall|status run in the background (systemd user service)
   integration install|uninstall|status

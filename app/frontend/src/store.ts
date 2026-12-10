@@ -4,6 +4,7 @@ import { api, Config, Conflict, HomeFolderList, Pair } from "./api";
 import { DaemonEvent, Progress, ROOT_KEY } from "./model";
 import { Act, actFromEvent, actFromHistory } from "./view";
 import { errText } from "./ui";
+import { cloudLabel, shortCloud } from "./cloud";
 import { moving } from "./Stages";
 import { capToasts, toastTtl } from "./toast";
 
@@ -11,6 +12,9 @@ export const RECENT = 10;
 
 /** A short message at the bottom of the window that goes away by itself. */
 export interface Toast { id: number; tone: "ok" | "info" | "bad"; text: string }
+
+/** The "Sign in again" dialog that is open: for which pair, and what to do after it. */
+export interface SignInAsk { pair: string; after?: () => void; note?: string }
 
 export interface Store {
   up: boolean | null;
@@ -38,6 +42,9 @@ export interface Store {
   /** Tell the toasts that the user stopped this folder himself (no "stopped" toast for it). */
   userStopped: (key: string) => void;
   nav: { view: string; path: string; n: number };
+  signIn: SignInAsk | null;
+  openSignIn: (pair: string, opts?: Omit<SignInAsk, "pair">) => void;
+  closeSignIn: () => void;
   refresh: () => Promise<void>;
   reloadFolders: () => Promise<void>;
   reloadConflicts: () => Promise<void>;
@@ -67,10 +74,18 @@ export function useStore(): Store {
   const stopped = useRef(new Set<string>());
   const [nav, setNav] = useState({ view: "", path: "", n: 0 });
   const homeName = useRef("");
+  const [signIn, setSignIn] = useState<SignInAsk | null>(null);
+  const openSignIn = useCallback((pair: string, opts?: Omit<SignInAsk, "pair">) => setSignIn({ pair, ...opts }), []);
+  const closeSignIn = useCallback(() => setSignIn(null), []);
+  // The cloud of each pair, for the words of its activity.
+  const clouds = useRef<Record<string, string>>({});
+  const cloudOf = useCallback((pair: string) => shortCloud(clouds.current[pair] ?? cloudLabel(undefined)), []);
+  const refreshRef = useRef<() => void>(() => {});
 
   const home = pairs.find((p) => p.home_mode && p.linked);
   const legacy = pairs.filter((p) => !p.home_mode);
   homeName.current = home?.name ?? "";
+  clouds.current = Object.fromEntries(pairs.map((p) => [p.name, cloudLabel(p)]));
 
   const dismissToast = useCallback((id: number) => setToasts((cur) => cur.filter((t) => t.id !== id)), []);
   const toast = useCallback((text: string, tone: Toast["tone"] = "ok") => {
@@ -92,6 +107,7 @@ export function useStore(): Store {
       setListErr("");
     } catch (e) {
       setListErr(errText(e));
+      refreshRef.current(); // a sign-in error flags the pair: show "Sign in again"
     }
   }, []);
 
@@ -99,20 +115,22 @@ export function useStore(): Store {
     try {
       const st = await api.getStatus();
       setPairs(st.pairs ?? []);
+      clouds.current = Object.fromEntries((st.pairs ?? []).map((p: Pair) => [p.name, cloudLabel(p)]));
       setVersion(st.daemon?.version ?? "");
       setUp(true);
       setLoaded(true);
       api.listConflicts().then(setConflicts, () => {});
       api.getConfig().then(setConfig, () => {});
       api.listHistory({ pair: "", kind: "", q: "", before: 0, limit: RECENT + 10 }).then((pg) => {
-        const items = pg.entries.map(actFromHistory).filter((a): a is Act => a !== null);
+        const items = pg.entries.map((e) => actFromHistory(e, cloudOf(e.pair))).filter((a): a is Act => a !== null);
         setRecent((cur) => [...cur.filter((a) => a.key.startsWith("e")), ...items].slice(0, RECENT));
       }, () => {});
     } catch {
       setUp(false);
       setLoaded(true);
     }
-  }, []);
+  }, [cloudOf]);
+  refreshRef.current = refresh;
 
   useEffect(() => {
     const off = api.subscribe({
@@ -130,7 +148,7 @@ export function useStore(): Store {
         } else if (ev.kind === "progress") {
           setProgress((cur) => ({ ...cur, [ev.pair]: ev.data as Progress }));
         } else {
-          const a = actFromEvent(ev);
+          const a = actFromEvent(ev, cloudOf(ev.pair));
           if (a) setRecent((cur) => [a, ...cur].slice(0, RECENT));
         }
       },
@@ -150,6 +168,7 @@ export function useStore(): Store {
         setError("");
         setNotice("");
         setToasts([]);
+        setSignIn(null);
         prevStates.current = null;
         setEpoch((n) => n + 1);
         refresh();
@@ -158,7 +177,7 @@ export function useStore(): Store {
     refresh();
     const tick = setInterval(() => setNow(Date.now()), 15000);
     return () => { off(); clearInterval(tick); };
-  }, [refresh]);
+  }, [refresh, cloudOf]);
 
   // The folder list follows the home pair: read it again when the pair changes state or finishes a sync.
   const key = home ? `${home.name}|${home.state}|${home.last_sync}` : "";
@@ -206,6 +225,7 @@ export function useStore(): Store {
       return true;
     } catch (e) {
       setError(errText(e));
+      refreshRef.current(); // a sign-in error flags the pair: show "Sign in again"
       return false;
     } finally {
       setBusy(false);
@@ -215,5 +235,6 @@ export function useStore(): Store {
   return {
     up, loaded, pairs, home, legacy, version, progress, recent, conflicts, list, listErr, config, now, epoch, error, setError,
     notice, setNotice, busy, toasts, toast, dismissToast, userStopped, nav, refresh, reloadFolders, reloadConflicts, act,
+    signIn, openSignIn, closeSignIn,
   };
 }

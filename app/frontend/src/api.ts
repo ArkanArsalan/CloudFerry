@@ -3,16 +3,16 @@
 // is chosen ONLY when the URL has ?mock=<state> (never by guessing, so the real app
 // can never show demo data by mistake).
 import type {
-  AddPairRequest, CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
-  LoginContinueRequest, LoginStartRequest, LoginStep, Pair, ResolveRequest, Status, TrashItem,
+  CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
+  LoginContinueRequest, LoginStartRequest, ResolveRequest, Status, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
-import type { DaemonEvent } from "./model";
+import type { AddPairRequest, DaemonEvent, LoginStep, Pair, Startup } from "./model";
 import { realApi } from "./real";
 import { mockApi } from "./mock";
 
 export type {
   AddPairRequest, CheckInfo, CloudEntry, CloudListing, Config, Conflict, HistoryEntry, HistoryFilter, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview,
-  LoginStep, Pair, ResolveRequest, Status, TrashItem,
+  LoginStep, Pair, ResolveRequest, Startup, Status, TrashItem,
 };
 
 /** Key of the "files directly in your home folder" row in the folder functions. */
@@ -35,7 +35,7 @@ export interface Handlers {
 }
 
 export type Tab = "status" | "cloud" | "activity" | "conflicts" | "trash" | "settings";
-export type SetupStep = "welcome" | "cloud" | "signin" | "twofa" | "choose";
+export type SetupStep = "welcome" | "provider" | "cloud" | "signin" | "twofa" | "choose";
 
 /** What a mock state asks the shell to show first (never set by the real api). */
 export interface MockStart {
@@ -45,6 +45,12 @@ export interface MockStart {
   signinError?: string;
   twofaError?: string;
   signInDialog?: boolean;
+  /** The cloud chosen in setup (default iCloud). */
+  provider?: "onedrive";
+  /** The browser sign-in waiting, or its error, at first paint. */
+  browser?: { waiting?: boolean; error?: string };
+  /** Opens the "Switch cloud" confirmation in Settings. */
+  switchDialog?: boolean;
   /** Opens a dialog on a folder row at first paint (screenshots). */
   dialog?: { kind: "quick" | "review"; key: string };
 }
@@ -83,7 +89,15 @@ export interface Api {
   addPair(r: AddPairRequest): Promise<Pair>;
   loginStart(pair: string, r: LoginStartRequest): Promise<LoginStep>;
   loginContinue(pair: string, r: LoginContinueRequest): Promise<LoginStep>;
-  /** Removes the saved iCloud sign-in and pauses the pair; nothing is deleted (D-053). */
+  /** Stops the browser sign-in of this pair (spec #6). */
+  loginCancel(pair: string): Promise<Pair>;
+  /** Opens the local sign-in page in the browser; the bridge accepts only that address. */
+  openAuthURL(url: string): Promise<void>;
+  /** Signs out and changes the cloud of a home pair; nothing is deleted (spec #6). */
+  switchProvider(pair: string, provider: string): Promise<Pair>;
+  getStartup(): Promise<Startup>;
+  setStartup(on: boolean): Promise<Startup>;
+  /** Removes the saved sign-in and pauses the pair; nothing is deleted (D-053). */
   signOut(pair: string): Promise<Pair>;
   openFolder(pair: string): Promise<void>;
   openInCloud(pair: string): Promise<void>;

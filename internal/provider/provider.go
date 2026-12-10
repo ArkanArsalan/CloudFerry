@@ -2,19 +2,34 @@ package provider
 
 import (
 	"sort"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/provider/icloud"
+	"github.com/ArkanArsalan/CloudFerry/internal/provider/onedrive"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider/rclone"
 )
 
 // Provider describes a cloud backend: how to address it and what to tell the
 // user about it. Moving bytes is the Engine's job, not the provider's.
 type Provider interface {
-	Name() string                          // "icloud", "rclone"
+	Name() string                          // "icloud", "onedrive", "rclone"
 	Dest(remote, remotePath string) string // "remote:path"
 	WebURL(remotePath string) string       // for "Open in cloud (web)"; "" if none
 	AuthHelp() string                      // one paragraph shown when AuthRequired
+
+	Label() string                // name shown to the user
+	AuthFlow() string             // in-app sign-in: AuthAppleID, AuthBrowser or "" (none)
+	BackendType() string          // rclone backend type; "" if not fixed
+	SessionMaxAge() time.Duration // how long a sign-in lasts; 0 if it has no fixed end
+	AccountKey() string           // rclone config key that identifies the account; "" if unknown
+	ExtraIgnores() []string       // names the cloud cannot store, on top of the defaults
 }
+
+// Values of Provider.AuthFlow.
+const (
+	AuthAppleID = "apple_id"
+	AuthBrowser = "browser"
+)
 
 var registry = map[string]Provider{}
 
@@ -23,6 +38,7 @@ func register(p Provider) { registry[p.Name()] = p }
 func init() {
 	register(rclone.New())
 	register(icloud.New())
+	register(onedrive.New())
 }
 
 // Get returns the provider with that name.

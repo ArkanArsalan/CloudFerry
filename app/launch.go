@@ -16,7 +16,7 @@ type Launch struct {
 }
 
 // views the command line may ask for.
-var launchViews = map[string]bool{"conflicts": true}
+var launchViews = map[string]bool{"conflicts": true, "signin": true}
 
 // parseLaunch reads `--view <name> [--path <abs>]` (also `--view=name`) from
 // args, which start with the program name. Anything unknown is ignored, an

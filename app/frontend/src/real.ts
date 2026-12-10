@@ -2,7 +2,8 @@
 import { Events } from "@wailsio/runtime";
 import * as S from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import type { Api, Handlers } from "./api";
-import { DaemonEvent, ROOT_KEY } from "./model";
+import { ROOT_KEY } from "./model";
+import type { DaemonEvent } from "./model";
 
 const isRoot = (k: string) => k === ROOT_KEY;
 
@@ -35,6 +36,11 @@ export function realApi(): Api {
     restoreTrash: (p, runId, path) => S.RestoreTrash(p, runId, path),
     getConfig: () => S.GetConfig(),
     addPair: (r) => S.AddPair(r),
+    loginCancel: (p) => S.LoginCancel(p),
+    openAuthURL: (url) => S.OpenAuthURL(url),
+    switchProvider: (p, provider) => S.SwitchProvider(p, provider),
+    getStartup: () => S.GetStartup(),
+    setStartup: (on) => S.SetStartup(on),
     loginStart: (p, r) => S.LoginStart(p, r),
     loginContinue: (p, r) => S.LoginContinue(p, r),
     signOut: (p) => S.SignOut(p),

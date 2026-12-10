@@ -373,12 +373,19 @@ func (b *daemonBackend) runLinkJob(d *pairDaemon, j *linkJob) {
 		lerr = err
 	}
 	var note string
+	signIn := authFailureOf(lerr)
 	switch {
 	case lerr == nil:
 	case q.wasCanceled(j):
 		note = stoppedByUser
 	case b.onb.ctx.Err() != nil:
 		note = stoppedByShutdown
+	case signIn != nil: // FR-44: the sign-in notification covers it
+		note = b.stopForSignIn(d, signIn)
+		b.noteLinkFailure(d.pair.Name, j.key, lerr)
+		if b.hub != nil {
+			b.hub.Publish(d.pair.Name, "error", api.ErrorData{Message: note})
+		}
 	default:
 		note = lerr.Error()
 		b.noteLinkFailure(d.pair.Name, j.key, lerr)
@@ -390,7 +397,7 @@ func (b *daemonBackend) runLinkJob(d *pairDaemon, j *linkJob) {
 	switch {
 	case lerr == nil:
 		b.onb.rules.onFirstSyncDone(d.pair.Name, j.key)
-	case note != stoppedByUser && note != stoppedByShutdown:
+	case signIn == nil && note != stoppedByUser && note != stoppedByShutdown:
 		b.onb.rules.onStopped(d.pair.Name, j.key, note)
 	}
 	d.dirs.bump()

@@ -20,7 +20,7 @@ func authLine(p config.Pair, st pairState, now time.Time) string {
 	age := "no sign-in confirmed yet"
 	if d := authAgeDays(st.authOK(), now); d != nil {
 		age = fmt.Sprintf("last confirmed %d day(s) ago", *d)
-		if p.Provider == "icloud" && now.Sub(st.authOK()) > authWarnAfter && state == "ok" {
+		if _, expiring := authExpiring(p.Provider, st.authOK(), now); expiring && state == "ok" {
 			state = "may expire soon"
 		}
 	}

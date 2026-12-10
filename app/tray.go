@@ -12,27 +12,33 @@ import (
 )
 
 // tray is the system tray icon (StatusNotifierItem over D-Bus, so GNOME needs
-// the AppIndicator extension). Its menu: Open, Sync now, Pause/Resume all, Quit.
+// the AppIndicator extension). Its menu: Open, "Sign in again…" (only while a
+// pair needs it), Sync now, Pause/Resume all, Quit.
 type tray struct {
 	st     *application.SystemTray
 	toggle *application.MenuItem
 	menu   *application.Menu
+	signIn *application.MenuItem
 
 	mu     sync.Mutex
+	needs  map[string]bool // pair -> needs a sign-in the app can do
 	paused map[string]bool // pair -> paused, from state events
 	up     bool
 
-	label, tip string // last values shown
+	label, tip  string // last values shown
+	shownSignIn bool
 }
 
-func newTray(app *application.App, svc *bridge.Service, icon []byte, show func()) *tray {
-	t := &tray{paused: map[string]bool{}}
+func newTray(app *application.App, svc *bridge.Service, icon []byte, show, signIn func()) *tray {
+	t := &tray{paused: map[string]bool{}, needs: map[string]bool{}}
 	t.st = app.SystemTray.New()
 	t.st.SetIcon(icon)
 	t.st.SetTooltip(appName())
 	t.tip = appName()
 	t.menu = app.NewMenu()
 	t.menu.Add("Open " + appName()).OnClick(func(*application.Context) { show() })
+	t.signIn = t.menu.Add("Sign in again…").OnClick(func(*application.Context) { signIn() })
+	t.signIn.SetHidden(true)
 	t.menu.AddSeparator()
 	t.menu.Add("Sync now").OnClick(func(*application.Context) { logErr(svc.SyncAll()) })
 	t.label = "Pause all"
@@ -82,13 +88,14 @@ func (t *tray) observe(name string, data any) {
 	case bridge.DaemonState:
 		t.up = d.Up
 		if !d.Up {
-			t.paused = map[string]bool{}
+			t.paused, t.needs = map[string]bool{}, map[string]bool{}
 		}
 	case api.Event:
 		if d.Kind == "state" {
 			var p api.Pair
 			if json.Unmarshal(d.Data, &p) == nil {
 				t.paused[d.Pair] = p.Paused
+				t.needs[d.Pair] = needsSignIn(p)
 			}
 		}
 	}
@@ -101,12 +108,26 @@ func (t *tray) observe(name string, data any) {
 	}
 	changedLabel, changedTip := label != t.label, tip != t.tip
 	t.label, t.tip = label, tip
+	signIn := false
+	for _, n := range t.needs {
+		signIn = signIn || n
+	}
+	changedSignIn := signIn != t.shownSignIn
+	t.shownSignIn = signIn
 	t.mu.Unlock()
 	if changedLabel {
 		t.toggle.SetLabel(label)
+	}
+	if changedSignIn {
+		t.signIn.SetHidden(!signIn)
+	}
+	if changedLabel || changedSignIn {
 		t.menu.Update()
 	}
 	if changedTip {
 		t.st.SetTooltip(tip)
 	}
 }
+
+// needsSignIn: the pair waits for a sign-in that the app can do.
+func needsSignIn(p api.Pair) bool { return p.State == "auth-required" && p.CanSignIn }

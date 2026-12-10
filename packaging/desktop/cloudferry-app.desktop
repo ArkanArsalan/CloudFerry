@@ -7,5 +7,5 @@ Exec=cloudferry-app
 Icon=cloudferry
 Terminal=false
 Categories=Network;FileTransfer;
-Keywords=iCloud;sync;cloud;
+Keywords=iCloud;OneDrive;sync;cloud;
 StartupNotify=false

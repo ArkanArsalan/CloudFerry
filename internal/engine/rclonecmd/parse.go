@@ -139,6 +139,7 @@ func (st *logState) add(raw string) {
 	// doing any work, on an error-level line, and not because of a file name.
 	keyOK := st.keyLine(level, low) && st.copied == 0 && st.deleted == 0 &&
 		st.statsTransfers == 0 && len(st.transfers) == 0
+	errText := errorText(lowNoObj)
 	for _, p := range patterns {
 		hay := low
 		if p.sig == sigKey {
@@ -148,7 +149,7 @@ func (st *logState) add(raw string) {
 			hay = lowNoObj
 		}
 		if p.sig == sigOffline || p.sig == sigAuth {
-			hay = lowNoObj
+			hay = errText
 		}
 		if st.first[p.sig] != 0 || !strings.Contains(hay, p.text) {
 			continue

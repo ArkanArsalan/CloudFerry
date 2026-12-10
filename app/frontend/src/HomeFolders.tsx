@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import { LinkState } from "./FolderRows";
+import { useCloud } from "./cloudContext";
 import type { HomeFolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -12,8 +13,11 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  */
 export default function HomeFolders(props: {
   pair: string; mode: string; busy: boolean; onChanged: () => void; onEnableFolders?: () => void;
+  /** A failed call may be a sign-in error: the page reads the pair again. */
+  onError: () => unknown;
 }) {
-  const { pair } = props;
+  const { name: cloudName } = useCloud();
+  const { pair, onError } = props;
   const [list, setList] = useState<HomeFolderList | null>(null);
   const [cloud, setCloud] = useState("Fedora Link");
   const [working, setWorking] = useState("");
@@ -27,8 +31,9 @@ export default function HomeFolders(props: {
       setList(await Service.HomeFolders(pair));
     } catch (e) {
       setMsg(errText(e));
+      onError();
     }
-  }, [pair, props.mode]);
+  }, [pair, props.mode, onError]);
 
   useEffect(() => {
     load();
@@ -60,6 +65,7 @@ export default function HomeFolders(props: {
       await f();
     } catch (e) {
       setMsg(errText(e));
+      await onError();
     } finally {
       setWorking("");
     }
@@ -86,7 +92,7 @@ export default function HomeFolders(props: {
       const name = offFor!;
       await Service.HomeFolderOff(pair, name);
       setOffFor(null);
-      setNote(`${name} is off. It stays on this computer and in iCloud; it just stops syncing.`);
+      setNote(`${name} is off. It stays on this computer and in ${cloudName}; it just stops syncing.`);
     });
 
   const disabled = props.busy || !!working;
@@ -149,7 +155,7 @@ export default function HomeFolders(props: {
 
             {offFor === f.name && (
               <div className="confirm" role="alertdialog">
-                <p>Switch <strong>{f.name}</strong> off? It stays on this computer and in iCloud; it just stops syncing.</p>
+                <p>Switch <strong>{f.name}</strong> off? It stays on this computer and in {cloudName}; it just stops syncing.</p>
                 <div className="buttons">
                   <button disabled={disabled} onClick={off}>Switch off</button>
                   <button disabled={disabled} onClick={() => setOffFor(null)}>Cancel</button>

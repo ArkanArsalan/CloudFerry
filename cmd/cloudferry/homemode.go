@@ -227,6 +227,7 @@ type cachedLister struct {
 	c       *dirsCache
 	attempt func() time.Time // the syncer's last attempt: a newer one drops the cache
 	inner   units.DirLister
+	listed  func() // optional: the cloud was really listed
 }
 
 func (l cachedLister) ListDirs(ctx context.Context, dest string) ([]string, error) {
@@ -243,6 +244,9 @@ func (l cachedLister) ListDirs(ctx context.Context, dest string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
+	if l.listed != nil {
+		l.listed()
+	}
 	c.mu.Lock()
 	c.names, c.dest, c.attempt, c.gotGen, c.at = append([]string{}, names...), dest, attempt, gen, time.Now()
 	c.mu.Unlock()
@@ -252,7 +256,7 @@ func (l cachedLister) ListDirs(ctx context.Context, dest string) ([]string, erro
 // homeModeList answers GET home-folders for a pair in home mode.
 func (b *daemonBackend) homeModeList(ctx context.Context, d *pairDaemon, pr engine.LinkRequest, m *units.Manager) (api.HomeFolderList, error) {
 	mc := *m
-	mc.Lister = cachedLister{c: &d.dirs, attempt: func() time.Time { return d.s.Status().LastAttempt }, inner: m.Lister}
+	mc.Lister = cachedLister{c: &d.dirs, attempt: func() time.Time { return d.s.Status().LastAttempt }, inner: m.Lister, listed: func() { b.signInWorks(d) }}
 	hl, err := mc.ListHomeMode(ctx, pr)
 	if err != nil {
 		return api.HomeFolderList{}, foldersErr(err)
@@ -293,7 +297,8 @@ func (b *daemonBackend) homeFilesTarget(name string) (*pairDaemon, engine.LinkRe
 // HomeFilesPreview shows what syncing the files directly in the home folder
 // with the files directly in the cloud folder would do (read-only apart from
 // the marker files; never looks at a folder or a hidden file).
-func (b *daemonBackend) HomeFilesPreview(ctx context.Context, name string) (api.LinkPreview, error) {
+func (b *daemonBackend) HomeFilesPreview(ctx context.Context, name string) (_ api.LinkPreview, err error) {
+	defer b.signInResult(name, &err)
 	d, pr, m, err := b.homeFilesTarget(name)
 	if err != nil {
 		return api.LinkPreview{}, err
@@ -310,10 +315,10 @@ func (b *daemonBackend) HomeFilesPreview(ctx context.Context, name string) (api.
 		if errors.Is(err, api.ErrConflict) || errors.Is(err, api.ErrUnavailable) {
 			return api.LinkPreview{}, err
 		}
-		return api.LinkPreview{}, fmt.Errorf("could not preview the files in your home folder: %v. Nothing was uploaded, downloaded, renamed or deleted", err)
+		return api.LinkPreview{}, fmt.Errorf("could not preview the files in your home folder: %w. Nothing was uploaded, downloaded, renamed or deleted", err)
 	}
 	d.links.rememberToken("", pv.Token)
-	return apiPreview(d.pair, pr.Local, pv), nil
+	return apiPreview(d.pairSnap(), pr.Local, pv), nil
 }
 
 // HomeFilesApply queues the first link of the files directly in the home

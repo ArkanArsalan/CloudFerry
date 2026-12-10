@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useCloud } from "./cloudContext";
 import type { HomeFolderInfo, HomeRootFiles, ProgressData } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { formatBytes } from "./model";
 
@@ -53,6 +54,7 @@ export default function FolderRows(props: {
   onCancel?: (key: string) => void;
 }) {
   const { folders, root, isOn, onToggle, disabled, extra, onCancel } = props;
+  const { name: cloud } = useCloud();
 
   const row = (key: string, title: string, sub: string, size: string, note: string, off: boolean, state?: string, progress?: ProgressData | null) => (
     <li key={key} className={`frow ${isOn(key) ? "on" : ""}`}>
@@ -84,7 +86,7 @@ export default function FolderRows(props: {
       {root && row(ROOT_KEY, "Files directly in your home folder",
         `${root.count} file${root.count === 1 ? "" : "s"}, not inside any folder`, sizeText(root.size_bytes), root.note ?? "", disabled(ROOT_KEY), root.state, root.progress)}
       {folders.map((f) => row(f.name, f.name, `~/${f.name}`, sizeText(f.size_bytes),
-        f.reason || f.note || (f.where === "cloud" ? "Only in iCloud so far. It will be downloaded to your home folder." : ""),
+        f.reason || f.note || (f.where === "cloud" ? `Only in ${cloud} so far. It will be downloaded to your home folder.` : ""),
         disabled(f.name), f.state, f.progress))}
     </ul>
   );

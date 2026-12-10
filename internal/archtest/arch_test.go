@@ -90,7 +90,7 @@ func TestImportRules(t *testing.T) {
 	}
 }
 
-// TestNoProviderNames: only cmd and internal/provider may mention "icloud".
+// TestNoProviderNames: only cmd and internal/provider may name a cloud.
 func TestNoProviderNames(t *testing.T) {
 	root := "../.."
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
@@ -106,8 +106,10 @@ func TestNoProviderNames(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(strings.ToLower(string(b)), "icloud") {
-			t.Errorf("%s mentions \"icloud\": provider names belong in internal/provider", rel)
+		for _, cloud := range []string{"icloud", "onedrive"} {
+			if strings.Contains(strings.ToLower(string(b)), cloud) {
+				t.Errorf("%s mentions %q: provider names belong in internal/provider", rel, cloud)
+			}
 		}
 		return nil
 	})

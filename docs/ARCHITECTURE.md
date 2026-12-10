@@ -62,6 +62,7 @@ flowchart TB
     end
 
     ICLOUD[provider/icloud]
+    ONED[provider/onedrive]
     GEN[provider/rclone]
     RCMD[engine/rclonecmd]
     LINUX[platform/linux]
@@ -122,10 +123,16 @@ flowchart LR
 ```go
 // What a cloud is (internal/provider). Moving bytes is the Engine's job.
 type Provider interface {
-    Name() string                          // "icloud", "rclone"
+    Name() string                          // "icloud", "onedrive", "rclone"
     Dest(remote, remotePath string) string // "remote:path"
     WebURL(remotePath string) string       // "Open in cloud (web)"; "" if none
     AuthHelp() string                      // how to log in again when AuthRequired
+    Label() string                         // name shown to the user
+    AuthFlow() string                      // "apple_id", "browser" or "" (no in-app sign-in)
+    BackendType() string                   // rclone backend type
+    SessionMaxAge() time.Duration          // 0: no fixed end
+    AccountKey() string                    // config key that identifies the account
+    ExtraIgnores() []string                // names the cloud cannot store
 }
 func Get(name string) (Provider, bool)
 func Names() []string
@@ -154,7 +161,11 @@ type Platform interface {
     FSType(path string) (string, error)
     Service() (ServiceManager, error)
 }
-type ServiceManager interface { Install(binary string) error; Uninstall() error; Status() (string, error) }
+type ServiceManager interface {
+    Install(binary string) error; Uninstall() error; Status() (string, error)
+    SetEnabled(bool) error; IsEnabled() (bool, error) // start at login, never --now (FR-42)
+    Managed() bool                                    // this process is cloudferry.service
+}
 func Current() Platform
 ```
 
@@ -219,6 +230,8 @@ stateDiagram-v2
 `Blocked` and `AuthRequired` never leave by themselves. That is how invariants I1, I2 and I4 are enforced structurally rather than by scattered checks.
 
 ## 6. Dedicated cloud folder and folder toggles
+
+**Sign-in and accounts (FR-43, FR-44).** The Apple ID flow and the browser flow (rclone serves OAuth on 127.0.0.1:53682, one per daemon) end in the same account check: the sync records belong to one account (a hash in the pair state). Before another or unknown account may sync, folder pairs are switched off and checked again and whole pairs are linked again; records are moved aside, never deleted. While a sign-in may have changed the account the pair is marked `account_unchecked` and nothing syncs, also after a crash. Switching the cloud of the home pair signs out, rewrites only the `provider` line of the config and uses a remote of its own (`cf-<pair>.onedrive`).
 
 **Dedicated folder (FR-38).** A pair's remote path is one folder in iCloud Drive, default `Fedora Link`. `cloudferry link` creates it if missing (`Provider.EnsureRoot`). An empty remote path (whole drive) is rejected unless the config sets `allow_drive_root = true`.
 

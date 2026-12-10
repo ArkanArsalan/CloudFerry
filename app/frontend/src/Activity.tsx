@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { ActRow } from "./Status";
 import { Act, FILTERS, FilterId, actFromHistory, filterKind, filterMatches } from "./view";
 import { Store } from "./store";
+import { useCloud } from "./cloudContext";
 
 const PAGE = 50;
 const WANT = 20; // narrowed filters keep reading pages until this many rows match
@@ -12,6 +13,7 @@ const WANT = 20; // narrowed filters keep reading pages until this many rows mat
 /** The full history: filter by type, search file names, "Load more". */
 export default function Activity(props: { store: Store }) {
   const { now } = props.store;
+  const { name: cloud } = useCloud();
   const [filter, setFilter] = useState<FilterId>("all");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -31,14 +33,14 @@ export default function Activity(props: { store: Store }) {
     for (let i = 0; i < 6; i++) {
       const pg = await api.listHistory({ pair: "", kind: filterKind(filter), q, before: cur, limit: PAGE });
       if (g !== gen.current) return;
-      const add = pg.entries.map(actFromHistory).filter((a): a is Act => a !== null && filterMatches(filter, a));
+      const add = pg.entries.map((e) => actFromHistory(e, cloud)).filter((a): a is Act => a !== null && filterMatches(filter, a));
       out = [...out, ...add];
       cur = pg.next_before;
       if (cur === 0 || out.length - base.length >= WANT) break;
     }
     setItems(out);
     setNext(cur);
-  }, [filter, q]);
+  }, [filter, q, cloud]);
 
   useEffect(() => {
     const g = ++gen.current;

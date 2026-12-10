@@ -16,9 +16,9 @@ vendor: CloudFerry
 homepage: https://github.com/ArkanArsalan/CloudFerry
 license: Apache-2.0
 description: |
-  Two-way sync between iCloud Drive and your Linux desktop.
+  Two-way sync between iCloud Drive or OneDrive and your Linux desktop.
   CloudFerry keeps the home folders you choose (Documents, Pictures, ...) in
-  step with one iCloud Drive folder, in the background. It has a desktop app,
+  step with one cloud folder, in the background. It has a desktop app,
   a background service that starts at login, and a Files (Nautilus) add-on.
 
 overrides:

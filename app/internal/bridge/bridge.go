@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -165,6 +166,25 @@ func (s *Service) AddPair(r api.AddPairRequest) (api.Pair, error) { return s.cli
 // daemon (the 0600 socket) and is kept nowhere in the app.
 func (s *Service) LoginStart(pair string, r api.LoginStartRequest) (api.LoginStep, error) {
 	return s.client.LoginStart(pair, r)
+}
+
+// LoginCancel stops the browser sign-in of a pair.
+func (s *Service) LoginCancel(pair string) (api.Pair, error) { return s.client.LoginCancel(pair) }
+
+// authURLRe is the only address OpenAuthURL opens: rclone's local sign-in page.
+var authURLRe = regexp.MustCompile(`^http://127\.0\.0\.1:53682/auth\?state=[A-Za-z0-9_-]+$`)
+
+// OpenAuthURL opens the local sign-in page of a browser sign-in.
+func (s *Service) OpenAuthURL(url string) error {
+	if !authURLRe.MatchString(url) {
+		return errors.New("that is not the sign-in page")
+	}
+	return s.open(url)
+}
+
+// SwitchProvider signs the pair out and makes it use another cloud; nothing is deleted.
+func (s *Service) SwitchProvider(pair, provider string) (api.Pair, error) {
+	return s.client.SwitchProvider(pair, provider)
 }
 
 // LoginContinue answers the question of the previous sign-in step.

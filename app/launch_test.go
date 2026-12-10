@@ -9,6 +9,7 @@ func TestParseLaunch(t *testing.T) {
 	}{
 		{[]string{"app"}, Launch{}},
 		{[]string{"app", "--view", "conflicts"}, Launch{"conflicts", ""}},
+		{[]string{"app", "--view", "signin"}, Launch{"signin", ""}},
 		{[]string{"app", "--view", "conflicts", "--path", "/home/u/Cloud/a b/../x.txt"}, Launch{"conflicts", "/home/u/Cloud/x.txt"}},
 		{[]string{"app", "--path=/x/y", "--view=conflicts"}, Launch{"conflicts", "/x/y"}},
 		{[]string{"app", "--view", "conflicts", "--path", "rel/x"}, Launch{"conflicts", ""}},

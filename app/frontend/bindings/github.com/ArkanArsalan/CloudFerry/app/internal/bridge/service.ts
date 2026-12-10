@@ -122,6 +122,13 @@ export function GetConflicts(pair: string): $CancellablePromise<api$0.Conflict[]
 }
 
 /**
+ * GetStartup returns the "start at login" setting.
+ */
+export function GetStartup(): $CancellablePromise<api$0.Startup> {
+    return $Call.ByID(1112198875);
+}
+
+/**
  * GetStatus returns the daemon and all pairs.
  */
 export function GetStatus(): $CancellablePromise<api$0.Status> {
@@ -236,6 +243,13 @@ export function LinkPreview(pair: string): $CancellablePromise<api$0.LinkPreview
 }
 
 /**
+ * LoginCancel stops the browser sign-in of a pair.
+ */
+export function LoginCancel(pair: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(602383001, pair);
+}
+
+/**
  * LoginContinue answers the question of the previous sign-in step.
  */
 export function LoginContinue(pair: string, r: api$0.LoginContinueRequest): $CancellablePromise<api$0.LoginStep> {
@@ -248,6 +262,13 @@ export function LoginContinue(pair: string, r: api$0.LoginContinueRequest): $Can
  */
 export function LoginStart(pair: string, r: api$0.LoginStartRequest): $CancellablePromise<api$0.LoginStep> {
     return $Call.ByID(2669307861, pair, r);
+}
+
+/**
+ * OpenAuthURL opens the local sign-in page of a browser sign-in.
+ */
+export function OpenAuthURL(url: string): $CancellablePromise<void> {
+    return $Call.ByID(299383881, url);
 }
 
 /**
@@ -322,11 +343,25 @@ export function ResumeAll(): $CancellablePromise<void> {
 }
 
 /**
+ * SetStartup switches starting the background service at login on or off.
+ */
+export function SetStartup(on: boolean): $CancellablePromise<api$0.Startup> {
+    return $Call.ByID(992231087, on);
+}
+
+/**
  * SignOut removes the saved iCloud sign-in of a pair and pauses it. Nothing is
  * deleted: files, folder choices, trash and history stay (D-053).
  */
 export function SignOut(pair: string): $CancellablePromise<api$0.Pair> {
     return $Call.ByID(1470498185, pair);
+}
+
+/**
+ * SwitchProvider signs the pair out and makes it use another cloud; nothing is deleted.
+ */
+export function SwitchProvider(pair: string, provider: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(3506148079, pair, provider);
 }
 
 /**

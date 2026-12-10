@@ -154,6 +154,20 @@ func (c *Client) SignOut(name string) (Pair, error) {
 	return p, err
 }
 
+// LoginCancel stops the pair's browser sign-in.
+func (c *Client) LoginCancel(name string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(time.Minute, "POST", pairPath(name, "login/cancel"), nil, &p)
+	return p, err
+}
+
+// SwitchProvider signs the pair out and makes it use another cloud. Nothing is deleted.
+func (c *Client) SwitchProvider(name, provider string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(5*time.Minute, "POST", pairPath(name, "provider"), ProviderRequest{Provider: provider}, &p)
+	return p, err
+}
+
 // LinkPreview shows what the first link of an unlinked pair would do. Nothing
 // is changed except the small marker file on both sides.
 func (c *Client) LinkPreview(name string) (LinkPreview, error) {

@@ -1,6 +1,10 @@
 package units
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
 
 // ResetForNewAccount makes a pair in units mode forget the cloud it was synced
 // with, after the user signed in with a different Apple ID. Every switched-on
@@ -47,4 +51,15 @@ func ResetForNewAccount(workDir string) (was []string, err error) {
 		err = serr
 	}
 	return was, err
+}
+
+// ResetWholeForNewAccount moves the sync records of a whole-mode pair aside,
+// never deleting them, so that it is linked again through the normal preview.
+// The caller must hold the pair idle.
+func ResetWholeForNewAccount(workDir string) error {
+	_, err := moveWholeAside(workDir, stamp())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }

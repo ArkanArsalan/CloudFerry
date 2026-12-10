@@ -6,9 +6,10 @@ import type {
   Api, Handlers, MockStart,
 } from "./api";
 import type {
-  CheckInfo, CloudEntry, Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, LoginStep, Pair, TrashItem,
+  CheckInfo, CloudEntry, Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, TrashItem,
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
-import { DaemonEvent, ROOT_KEY } from "./model";
+import { ROOT_KEY } from "./model";
+import type { DaemonEvent, LoginStep, Pair, Startup } from "./model";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -35,6 +36,17 @@ interface World {
   start: MockStart;
   /** Listing the iCloud Drive fails (error state). */
   cloudFail?: string;
+  startup: Startup;
+  /** Startup card states: GET never answers, GET fails, PUT fails. */
+  startupMode?: "loading" | "error" | "fail-save";
+  /** Switching cloud is refused with this message. */
+  switchFail?: string;
+  /** The browser sign-in never finishes (waiting screen). */
+  browserHangs?: boolean;
+  /** The browser sign-in ends with this error. */
+  browserFail?: string;
+  /** The keyring is locked: sign-in and sign-out fail. */
+  keyringLocked?: boolean;
 }
 
 function pair(over: Partial<Pair> = {}): Pair {
@@ -42,9 +54,20 @@ function pair(over: Partial<Pair> = {}): Pair {
     name: "icloud", local: "/home/arkan", remote: "icloud:Fedora Link", provider: "icloud", linked: true, home_mode: true,
     paused: false, state: "idle", reason: "", outcome: "OK", last_sync: iso(2 * MIN), last_attempt: iso(2 * MIN), next_retry: null,
     pending: 0, conflicts: [], would_delete: [], skipped: [], unreadable: [], web_url: "https://www.icloud.com/iclouddrive/",
-    auth_help: "", auth_age_days: 3, ...over,
+    auth_help: "", auth_age_days: 3, provider_label: "iCloud Drive", auth_flow: "apple_id", can_sign_in: true, ...over,
   } as Pair;
 }
+
+const ONEDRIVE: Partial<Pair> = {
+  name: "onedrive", provider: "onedrive", provider_label: "OneDrive", auth_flow: "browser", remote: "cf-onedrive.onedrive:Fedora Link",
+  web_url: "https://onedrive.live.com/", auth_age_days: null,
+};
+const onedrive = (over: Partial<Pair> = {}) => pair({ ...ONEDRIVE, ...over });
+const unlinked = { linked: false, state: "unlinked" } as const;
+const expired = { state: "auth-required", outcome: "AuthRequired", reason: "The cloud asked for a new sign-in.", auth_age_days: 31 } as const;
+const signedOut = { state: "auth-required", outcome: "", paused: true, signed_out: true, reason: "Signed out. Your files are still here." } as const;
+const AUTH_URL = "http://127.0.0.1:53682/auth?state=mock-state";
+const KEYRING_LOCKED = "Your keyring is locked. Unlock it, then try again. Nothing was changed.";
 
 const folder = (name: string, size: number, on: boolean, over: Partial<HomeFolderInfo> = {}): HomeFolderInfo => ({
   name, state: on ? "on" : "off", reason: "", outcome: on ? "OK" : "", where: "local", size_bytes: size,
@@ -116,6 +139,7 @@ function base(): World {
   return {
     up: true, pairs: [pair()], folders: folders(true), root: root(true), conflicts: [], history: makeHistory(), trash: makeTrash(),
     config: config(), frozen: false, loading: false, start: {},
+    startup: { start_at_login: true, enabled: true, managed: true, note: "" },
   };
 }
 
@@ -258,15 +282,24 @@ export const STATES: Record<string, StateDef> = {
   },
   "auth-expired": {
     label: "Status: sign-in expired",
-    build: (w) => { w.pairs = [pair({ state: "auth-required", reason: "iCloud asked for a new sign-in.", auth_age_days: 31 })]; },
+    build: (w) => { w.pairs = [pair(expired)]; },
+  },
+  "key-missing": { label: "Status: saved sign-in cannot be opened", build: (w) => { w.pairs = [pair({ ...expired, outcome: "KeyMissing" })]; } },
+  "auth-help": {
+    label: "Status: sign-in outside the app",
+    build: (w) => { w.pairs = [pair({ ...expired, can_sign_in: false, auth_flow: "", auth_help: "Run: rclone config reconnect icloud:" })]; },
   },
   "signed-out": {
     label: "Status: signed out",
-    build: (w) => { w.pairs = [pair({ state: "auth-required", paused: true, signed_out: true, reason: "Signed out of iCloud. Your files are still here." })]; },
+    build: (w) => { w.pairs = [pair(signedOut)]; },
   },
   "signin-dialog": {
     label: "Status: sign in again (dialog)",
-    build: (w) => { w.pairs = [pair({ state: "auth-required", reason: "iCloud asked for a new sign-in.", auth_age_days: 31 })]; w.start = { signInDialog: true }; },
+    build: (w) => { w.pairs = [pair(expired)]; w.start = { signInDialog: true }; },
+  },
+  "signin-keyring": {
+    label: "Sign-in dialog: keyring locked",
+    build: (w) => { w.keyringLocked = true; w.pairs = [pair(expired)]; w.start = { signInDialog: true }; },
   },
   "needs-you": {
     label: "Status: needs you (delete guard)",
@@ -281,10 +314,54 @@ export const STATES: Record<string, StateDef> = {
   "conflicts-empty": { label: "Conflicts: none", build: (w) => { w.start = { tab: "conflicts" }; } },
   explorer: { label: "Cloud: iCloud Drive", build: (w) => { w.start = { tab: "cloud" }; } },
   "cloud-error": { label: "Cloud: listing fails", build: (w) => { w.cloudFail = "Could not reach iCloud Drive. Check your connection and try again."; w.start = { tab: "cloud" }; } },
-  "cloud-signed-out": { label: "Cloud: signed out", build: (w) => { w.pairs = [pair({ state: "auth-required", paused: true, signed_out: true, reason: "Signed out of iCloud. Your files are still here." })]; w.start = { tab: "cloud" }; } },
+  "cloud-signed-out": { label: "Cloud: signed out", build: (w) => { w.pairs = [pair(signedOut)]; w.start = { tab: "cloud" }; } },
+  "cloud-auth-expired": { label: "Cloud: sign-in expired", build: (w) => { w.pairs = [pair(expired)]; w.start = { tab: "cloud" }; } },
   trash: { label: "Trash", build: (w) => { w.start = { tab: "trash" }; } },
   "trash-empty": { label: "Trash: empty", build: (w) => { w.trash = []; w.start = { tab: "trash" }; } },
   settings: { label: "Settings", build: (w) => { w.start = { tab: "settings" }; } },
+  "settings-onedrive": { label: "Settings: OneDrive", build: (w) => { w.pairs = [onedrive()]; w.start = { tab: "settings" }; } },
+  "settings-expired": { label: "Settings: sign-in expired", build: (w) => { w.pairs = [onedrive(expired)]; w.start = { tab: "settings" }; } },
+  "switch-confirm": { label: "Settings: switch cloud (confirm)", build: (w) => { w.start = { tab: "settings", switchDialog: true }; } },
+  "switch-busy": {
+    label: "Settings: switch refused",
+    build: (w) => { w.switchFail = "A folder check is running. Switch the cloud when it is done."; w.start = { tab: "settings", switchDialog: true }; },
+  },
+  "startup-unmanaged": {
+    label: "Settings: startup, not the service",
+    build: (w) => { w.startup = { start_at_login: true, enabled: false, managed: false, note: "Applies when CloudFerry runs as the background service" }; w.start = { tab: "settings" }; },
+  },
+  "startup-note": {
+    label: "Settings: startup, systemd note",
+    build: (w) => { w.startup = { start_at_login: false, enabled: true, managed: true, note: "Saved, but systemctl could not disable the service: permission denied" }; w.start = { tab: "settings" }; },
+  },
+  "startup-loading": { label: "Settings: startup loading", build: (w) => { w.startupMode = "loading"; w.start = { tab: "settings" }; } },
+  "startup-error": { label: "Settings: startup unreadable", build: (w) => { w.startupMode = "error"; w.start = { tab: "settings" }; } },
+  "startup-fail": { label: "Settings: startup save fails", build: (w) => { w.startupMode = "fail-save"; w.start = { tab: "settings" }; } },
+  provider: { label: "Setup: choose your cloud", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = []; w.start = { step: "provider" }; } },
+  "onedrive-folder": { label: "Setup: OneDrive folder", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = []; w.start = { step: "cloud", provider: "onedrive" }; } },
+  "onedrive-signin": { label: "Setup: OneDrive sign in", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [onedrive(unlinked)]; w.start = { step: "signin", provider: "onedrive" }; } },
+  "onedrive-waiting": {
+    label: "Setup: waiting for the browser",
+    build: (w) => { w.browserHangs = true; w.folders = folders(false); w.root = root(false); w.pairs = [onedrive(unlinked)]; w.start = { step: "signin", provider: "onedrive", browser: { waiting: true } }; },
+  },
+  "onedrive-denied": {
+    label: "Setup: OneDrive refused",
+    build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [onedrive(unlinked)]; w.start = { step: "signin", provider: "onedrive", browser: { error: "The sign-in was refused in the browser. Nothing was changed." } }; },
+  },
+  "onedrive-timeout": {
+    label: "Setup: OneDrive sign-in timed out",
+    build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [onedrive(unlinked)]; w.start = { step: "signin", provider: "onedrive", browser: { error: "The sign-in took longer than 10 minutes. Nothing was changed." } }; },
+  },
+  "onedrive-port-busy": {
+    label: "Setup: OneDrive port busy",
+    build: (w) => { w.browserFail = "Another program is using the sign-in port (53682). Close it and try again."; w.folders = folders(false); w.root = root(false); w.pairs = [onedrive(unlinked)]; w.start = { step: "signin", provider: "onedrive" }; },
+  },
+  "onedrive-ok": { label: "Status: OneDrive up to date", build: (w) => { w.pairs = [onedrive()]; } },
+  "onedrive-expired": { label: "Status: OneDrive sign-in expired", build: (w) => { w.pairs = [onedrive(expired)]; } },
+  "onedrive-dialog": {
+    label: "Status: OneDrive sign in again (dialog)",
+    build: (w) => { w.pairs = [onedrive(expired)]; w.start = { signInDialog: true }; },
+  },
   empty: { label: "Status: no folders yet", build: (w) => { w.folders = []; w.root = { ...root(false), count: 0, size_bytes: 0 }; w.history = []; } },
   "daemon-down": { label: "CloudFerry is not running", build: (w) => { w.up = false; w.pairs = []; } },
   loading: { label: "Loading skeletons", build: (w) => { w.loading = true; } },
@@ -308,6 +385,11 @@ export function mockApi(initial: string): Api {
 
   const emit = (ev: Omit<DaemonEvent, "seq" | "time">) => hs.forEach((h) => h.onEvent({ ...ev, seq: ++seq, time: new Date().toISOString() }));
   const home = () => w.pairs[0];
+  /** Ends the waiting browser sign-in with "cancelled". */
+  let cancelBrowser: (() => void) | undefined;
+  const signedIn = () => {
+    if (home()) { Object.assign(home(), { state: "idle", outcome: "OK", auth_age_days: home().auth_flow === "browser" ? null : 0, reason: "", signed_out: false, paused: false }); pushState(); }
+  };
   const pushState = () => { if (home()) emit({ pair: home().name, kind: "state", data: { ...home() } }); };
   const find = (k: string) => (k === ROOT_KEY ? w.root : w.folders.find((f) => f.name === k));
   const asList = (): HomeFolderList => JSON.parse(JSON.stringify({ mode: "units", home_mode: true, folders: w.folders, root_files: w.root }));
@@ -377,7 +459,8 @@ export function mockApi(initial: string): Api {
   };
 
   const reset = () => hs.forEach((h) => h.onReset());
-  const afterLogin = async (): Promise<LoginStep> => { await sleep(500); return { done: true }; };
+  const afterLogin = async (): Promise<LoginStep> => { await sleep(500); return { done: true } as LoginStep; };
+  const browserStep = () => ({ done: false, state: "browser", waiting: true, browser_url: AUTH_URL }) as LoginStep;
 
   return {
     mode: "mock",
@@ -408,7 +491,35 @@ export function mockApi(initial: string): Api {
     async syncAll() { await this.syncNow(""); },
     async signOut() {
       await sleep(400);
-      if (home()) { Object.assign(home(), { signed_out: true, paused: true, state: "auth-required", reason: "Signed out of iCloud. Your files are still here." }); pushState(); }
+      if (w.keyringLocked) throw new Error(KEYRING_LOCKED);
+      if (home()) { Object.assign(home(), signedOut); pushState(); }
+      return { ...home() };
+    },
+    async switchProvider(_p, provider) {
+      await sleep(500);
+      if (w.switchFail) throw new Error(w.switchFail);
+      const next = provider === "onedrive" ? onedrive(signedOut) : pair(signedOut);
+      w.pairs = [{ ...next, name: home().name }];
+      pushState();
+      return { ...home() };
+    },
+    async getStartup() {
+      if (w.startupMode === "loading") await new Promise(() => {});
+      await sleep(150);
+      if (w.startupMode === "error") throw new Error("CloudFerry did not answer.");
+      return { ...w.startup };
+    },
+    async setStartup(on) {
+      await sleep(600);
+      if (w.startupMode === "fail-save") throw new Error("The settings folder could not be written.");
+      w.startup = { ...w.startup, start_at_login: on, enabled: w.startup.managed && on, note: w.startup.managed ? "" : w.startup.note };
+      return { ...w.startup };
+    },
+    async openAuthURL(url) {
+      if (url !== AUTH_URL) throw new Error("Only the local sign-in page can be opened.");
+    },
+    async loginCancel() {
+      cancelBrowser?.();
       return { ...home() };
     },
     async pause() { if (home()) { home().paused = true; home().state = "paused"; pushState(); } },
@@ -507,24 +618,38 @@ export function mockApi(initial: string): Api {
     async getConfig() { await sleep(100); return JSON.parse(JSON.stringify(w.config)); },
     async addPair(r) {
       await sleep(300);
-      w.pairs = [pair({ name: r.name, remote: `icloud:${r.remote_path}`, state: "idle" })];
+      const add = r.provider === "onedrive" ? onedrive : pair;
+      w.pairs = [add({ name: r.name, remote: `${r.provider === "onedrive" ? "cf-onedrive.onedrive" : "icloud"}:${r.remote_path}`, state: "idle" })];
       w.config.pairs![0].remote = `icloud:${r.remote_path}`;
       return { ...w.pairs[0] };
     },
     async loginStart(_p, r) {
-      await sleep(700);
+      await sleep(w.browserHangs ? 0 : 700);
       if ([w.root, ...w.folders].some((f) => ["check_queued", "checking", "queued", "linking"].includes(f.state))) {
         throw new Error("CloudFerry is setting up folders right now. Sign in again when that is done, or cancel the folders that are still working.");
+      }
+      if (w.keyringLocked) throw new Error(KEYRING_LOCKED);
+      if (home()?.auth_flow === "browser") {
+        if (w.browserFail) throw new Error(w.browserFail);
+        return browserStep();
       }
       if (r.password === "wrong") throw new Error("Apple did not accept this password.");
       return { done: false, state: "s1", question: { name: "config_2fa", help: "Check your iPhone or other Apple device for the code.", secret: false, default: "" } };
     },
     async loginContinue(_p, r) {
+      if (r.state === "browser") {
+        await new Promise<void>((done, fail) => {
+          const t = w.browserHangs ? 0 : window.setTimeout(done, 2500);
+          cancelBrowser = () => { clearTimeout(t); fail(new Error("Sign-in was cancelled.")); };
+        });
+        signedIn();
+        return { done: true } as LoginStep;
+      }
       await sleep(600);
       if (r.answer.trim() === "000000") {
         return { done: false, state: "s1", error: "That code is not right. Check it and try again.", question: { name: "config_2fa", help: "Check your iPhone or other Apple device for the code.", secret: false, default: "" } };
       }
-      if (home()) { Object.assign(home(), { state: "idle", auth_age_days: 0, reason: "", signed_out: false, paused: false }); pushState(); }
+      signedIn();
       return afterLogin();
     },
     async openFolder() {},
