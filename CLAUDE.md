@@ -43,10 +43,19 @@ The Superpowers skills are required; this file overrides them where they differ.
 | "Change ..." (tweak, refactor, chore) | Small change |
 | "Fix this typo / doc ..." or a question | Do it yourself: no skills, no agents |
 | "Save this as an idea: ..." | GitHub issue labelled `idea`, nothing else |
-| "Continue" | Next item in `docs/TASKS.md`, matching flow |
+| "Continue" | Continue (below) |
 | "Release it" | `docs/RELEASE.md` |
 
 If two rows fit, say which one you picked.
+
+**Continue** (resume unfinished work before starting anything new)
+1. Find what was left, in this order, and stop at the first hit:
+   - uncommitted changes (`git status`) or an unmerged `<type>/<slug>` branch (`git branch --no-merged dev`);
+   - a plan in `docs/plans/` with unchecked tasks, and its `.superpowers/sdd/` ledger (`progress.md`);
+   - a spec in `docs/specs/` agreed but with no plan yet;
+   - an open issue in the current GitHub milestone, or "Waiting"/"Next" items in `docs/TASKS.md`.
+2. Tell Arkan in one or two lines what you found and which step you resume at, then carry on in the matching flow from that step (do not redo finished steps).
+3. If nothing is unfinished, say so and propose the next item from `docs/TASKS.md`; wait for Arkan before starting it.
 
 **New feature**
 1. `superpowers:brainstorming` with Arkan until Arkan clearly agrees (silence or a question is not agreement).
