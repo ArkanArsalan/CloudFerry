@@ -2,7 +2,19 @@
 
 ## Where we are now
 
-- **2026-12-12: new workflow (D-071):** Superpowers drives design, debugging and review; our backend and frontend agents implement. See CLAUDE.md.
+_Updated 2026-12-12._
+
+- **Released:** v1.0.0 (2026-12-05, all distros, D-063). Latest GitHub release.
+- **Built, waiting for Arkan:**
+  - **v1.0.1** — #4 missing keyring key (D-064). Not tagged yet.
+  - **v1.1.0** — #5 start at login, #6 OneDrive, #7 sign in again, #8 Cloud tab file actions (D-066–D-070). All closed; test steps in `docs/reports/M-1.1.md`. Release after Arkan's test.
+- **Open tests for Arkan:** real-iCloud checklist `docs/testing/TESTING-v1.0.md` and `make selftest` (findings become bug issues).
+- **In progress:** nothing. No open GitHub issues, no plans in `docs/plans/`.
+- **Workflow (D-071, D-072):** Superpowers drives design, debugging and review; `backend-dev-lite`, `backend-dev` and `frontend-dev` implement. See CLAUDE.md. Supersedes "architect first" (D-065) below.
+- **Later:** download on click (v2.0, D-046); other clouds, macOS, Windows stay seams only.
+
+### Earlier status (history, kept as written)
+
 - **2026-12-05: v1.0.0 is released** (all distros, D-063). **v1.0.1**: fix #4 (missing keyring key, D-064, spec `docs/specs/4-missing-keyring-key.md`) is built and tested. From here every task starts with the architect (D-065).
 - **2026-12-10: v1.1.0 built, waiting for Arkan's test** (`docs/reports/M-1.1.md`; GitHub milestone `v1.1.0`): #5 start at login, #6 OneDrive, #7 sign in again, #8 Cloud tab file actions (D-066–D-070).
 - **Done:** v0.1 to v0.6 are built and passed QA (the COPR build moved into v1.0).
@@ -184,6 +196,15 @@ From here the plan is simpler (D-043): **a few big tasks, 1 QA pass, 1 report**.
 | T-1.1.2 | **App:** "Cloud" tab: breadcrumbs, folder list, loading/empty/error states, synced-folder marks, mock data | 27, 31 | done |
 | T-1.1.3 | **App:** Cloud tab in the Ferry Timetable world (T-1.0.22); gliding active-tab underline and directional page arrival | 27, 31 | done |
 | M-1.1 | qa-reviewer pass, report `docs/reports/M-1.1.md`, Arkan tests on real iCloud and merges the branch | | QA APPROVE, report written; merged into main 2026-11-25 after Arkan's screen check; real-iCloud test still open |
+
+## After v1.0: GitHub milestones
+
+From v1.0.0 on, tasks are GitHub issues (D-060); this list only points to them.
+
+| Milestone | Issues | Status |
+|---|---|---|
+| v1.0.1 | #4 missing keyring key | built and tested, not tagged |
+| v1.1.0 | #5, #6, #7, #8 | built, waiting for Arkan's test (`docs/reports/M-1.1.md`) |
 
 ## After v1.0 (not planned)
 
