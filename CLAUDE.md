@@ -27,15 +27,15 @@ The existing docs and logs stay in use. Add to them; never rewrite or delete pas
 | `docs/DECISIONS.md` | Any decision by Arkan or the tech lead: a new `D-` row |
 | `docs/PRD.md` | New or changed behavior: its FR |
 | `docs/API.md`, `docs/ARCHITECTURE.md` | The daemon API or the structure changes |
-| `docs/specs/<issue>-<slug>.md` | A design agreed with Arkan through `brainstorming`; older specs keep their `T-` names |
-| `docs/plans/<issue>-<slug>.md` | The implementation plan from `writing-plans` |
+| `docs/specs/<issue>-<slug>.md` | A design agreed with Arkan through `superpowers:brainstorming`; older specs keep their `T-` names |
+| `docs/plans/<issue>-<slug>.md` | The implementation plan from `superpowers:writing-plans` |
 | `docs/reports/M-<version>.md` + `README.md` index | End of each milestone |
 
 ## Task loop (current gate is recorded at the top of docs/TASKS.md)
 For each task in `docs/TASKS.md`, in order:
 1. Mark it in-progress (add the row first if the work is not listed yet).
 2. Follow the matching flow in "Engineering workflow" below. Go code is backend; the app UI (TSX/CSS) is frontend.
-3. Sync, delete, conflict and auth changes are never "small": they go to `backend-dev` with test-driven development and a Superpowers review, and the tech lead reads the safety logic.
+3. Sync, delete, conflict and auth changes are never "small": they go to `backend-dev` with `superpowers:test-driven-development` and `superpowers:requesting-code-review`, and the tech lead reads the safety logic.
 4. Verify every task yourself: `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...` (plus the UI build for frontend work). Then update the docs (see "Documentation"), land it on `dev` (see "Commits, branches and PRs"), push `dev`, and post the Task report. Arkan tries it with `make app-dev`.
 5. **End of milestone** review the whole milestone diff with `superpowers:requesting-code-review` (bugs, security, missing edge cases and tests), send real issues to the dev agent once, re-verify, run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for Arkan's approval.
 
@@ -65,28 +65,44 @@ The Superpowers plugin drives the process. Our own agents write the code. This s
 | App UI (TSX/CSS) | `frontend-dev` (uses the impeccable plugin) |
 | Design, planning, debugging method, review | Superpowers |
 
-`architect` and `qa` are no longer used.
-
 **Small** = about one file and under ~30 changed lines, clear approach, no API/data-model/dependency change. Sync, delete, conflict and auth changes are never small. If unsure, it is not small. If `backend-dev-lite` replies `ESCALATE`, use `backend-dev`.
 
-### New feature or behavior change
-1. `brainstorming` with Arkan until Arkan clearly agrees. Silence or a question is not agreement.
+### Say which skill you are using
+Before using a Superpowers skill, start the message with `Using superpowers:<skill>` (for example `Using superpowers:subagent-driven-development`), plus the agent if one is dispatched.
+
+### Commands: what Arkan says -> workflow
+Arkan speaks plainly; these are not slash commands. Pick the row that fits and follow its flow. If two fit, say which one you picked.
+
+| Arkan says | Flow |
+|---|---|
+| "New feature: ..." | New feature |
+| "Bug: ..." | Bug |
+| "Change ..." (tweak, refactor, chore) | Small change |
+| "Fix this typo / doc ..." or a question | Trivial |
+| "Save this as an idea: ..." | GitHub issue labelled `idea`, nothing else |
+| "Continue" | Next item in `docs/TASKS.md`, using the matching flow |
+| "Release it" | `docs/RELEASE.md` |
+
+### New feature (or behavior change, including bigger UI work)
+1. `superpowers:brainstorming` with Arkan until Arkan clearly agrees. Silence or a question is not agreement.
 2. Write the docs: spec in `docs/specs/`, GitHub issue, `D-` row, FR in `docs/PRD.md`.
-3. `writing-plans`: save to `docs/plans/`. Tag every task `backend` or `frontend` and `small` or not.
-4. `subagent-driven-development` with our agents (see "Dispatch rules").
-5. `verification-before-completion`, the checks in "Task loop", land on `dev`, Task report.
+3. `superpowers:writing-plans`: save to `docs/plans/`. Tag every task `backend` or `frontend` and `small` or not.
+4. `superpowers:subagent-driven-development` with our agents (see "Dispatch rules"), each task using `superpowers:test-driven-development` where it applies.
+5. `superpowers:verification-before-completion` and the checks in "Task loop", land on `dev`, Task report.
 
 ### Bug
 1. GitHub issue.
-2. `systematic-debugging` to find the root cause. Show Arkan the cause and the proposed fix; ask first only if the fix changes behavior.
-3. Implementer writes a failing test, then the fix (`test-driven-development`).
-4. `requesting-code-review`, then `verification-before-completion`, land on `dev`, Task report.
-A bug whose fix needs a design change follows the feature flow from step 1.
+2. `superpowers:systematic-debugging` to find the root cause. Show Arkan the cause and the proposed fix; ask first only if the fix changes behavior.
+3. `backend-dev`, `backend-dev-lite` or `frontend-dev` writes a failing test, then the fix (`superpowers:test-driven-development`).
+4. `superpowers:requesting-code-review`, then `superpowers:verification-before-completion`, land on `dev`, Task report.
 
-### Small change (refactor, tweak, dependency-free chore)
-`backend-dev-lite` or `frontend-dev` directly, with a test for changed behavior, then `requesting-code-review`, verify, land, report. No spec or plan.
+A bug whose fix needs a design change follows the New feature flow from step 1.
 
-### Trivial (typo, one-liner, docs) and questions
+### Small change
+1. `backend-dev-lite` or `frontend-dev` directly, with a test for changed behavior. No spec or plan.
+2. `superpowers:requesting-code-review`, then `superpowers:verification-before-completion`, land on `dev`, Task report.
+
+### Trivial and questions
 Do it yourself: no skills, no agents.
 
 ### Dispatch rules (override the Superpowers prompts)
@@ -94,11 +110,11 @@ Do it yourself: no skills, no agents.
 - Send the Superpowers implementer prompt as the task prompt; its report and commit steps override the agent's own "Reply" format.
 - Do not pass `model` to our agents; their definitions set it. Review fixes go back to the same kind of agent.
 - Reviewers: the Superpowers reviewer prompts and agent types as written.
-- Plans are executed with `subagent-driven-development`; do not ask which method.
+- Plans are executed with `superpowers:subagent-driven-development`; do not ask which method.
 - If `frontend-dev` replies `NEEDS_IMPECCABLE`, run the impeccable command yourself in the main session.
-- Sync, delete, conflict and auth tasks always use `test-driven-development`.
+- Sync, delete, conflict and auth tasks always use `superpowers:test-driven-development`.
 
-### Git (overrides `using-git-worktrees` and `finishing-a-development-branch`)
+### Git (overrides `superpowers:using-git-worktrees` and `superpowers:finishing-a-development-branch`)
 Work on a `<type>/<slug>` branch from `dev`; per-task commits are fine there. Finish by squash-merging into `dev` (D-060). No pull requests, never `main`. Post each Task report without waiting for a reply.
 
 ### Codebase questions
