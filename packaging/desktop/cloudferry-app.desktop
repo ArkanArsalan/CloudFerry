@@ -5,6 +5,7 @@ GenericName=Cloud sync
 Comment=Carries your files between your cloud and your desktop, both ways
 Exec=cloudferry-app
 Icon=cloudferry
+StartupWMClass=io.github.arkanarsalan.cloudferry
 Terminal=false
 Categories=Network;FileTransfer;
 Keywords=iCloud;OneDrive;sync;cloud;

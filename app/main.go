@@ -74,8 +74,12 @@ func runtimeDir() string {
 	return bridge.DefaultRuntimeDir()
 }
 
+// linuxAppID must equal the launcher's StartupWMClass: GNOME matches the window
+// to its launcher by this id, so without it the dock shows no icon (#9).
+const linuxAppID = "io.github.arkanarsalan.cloudferry"
+
 func linuxOptions() application.LinuxOptions {
-	o := application.LinuxOptions{DisableQuitOnLastWindowClosed: true}
+	o := application.LinuxOptions{DisableQuitOnLastWindowClosed: true, ApplicationID: linuxAppID}
 	if devMode() {
 		o.ApplicationID = "io.github.arkanarsalan.cloudferry.app.dev"
 	}
