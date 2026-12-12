@@ -20,15 +20,17 @@ Superpowers drives the process; only these agents write code. Pass the agent nam
 | Agent | Model / effort | Use for | Notes |
 |---|---|---|---|
 | `backend-dev-lite` | haiku / high | Small Go changes | Writes its own test. Replies `ESCALATE` if too big → use `backend-dev` |
-| `backend-dev` | sonnet / medium | All other Go code, and every sync, delete, conflict or auth change | Follows the spec/plan exactly, flags conflicts |
+| `backend-dev` | sonnet / medium | All other Go code, and every sync, delete, conflict or auth change | Follows the spec/plan exactly, flags conflicts. Replies `ESCALATE` if too big or hard → effort ladder below |
 | `frontend-dev` | sonnet / medium | All app UI (TSX/CSS) | Uses the impeccable plugin. Replies `NEEDS_IMPECCABLE` → run impeccable in the main session |
 
 **Small** = about one file, under ~30 changed lines, clear approach, no API/data-model/dependency change. Sync, delete, conflict and auth are never small. If unsure, it is not small.
 
+**Effort ladder (escalation).** `backend-dev-lite` → `backend-dev` (medium) → `backend-dev` with `effort: "high"` → `backend-dev` with `effort: "max"` (the ceiling). Climb one step each time an agent replies `ESCALATE`, passing its notes (what it learned, tried, left in the tree) in the new brief. Start a task higher when it is clearly hard (for example a sync or conflict change across packages: start at `high`). If `max` also escalates, stop and tell Arkan: the task needs splitting or a design decision. Say the effort used in the Task report.
+
 ### Dispatch rules (override the Superpowers prompts)
 - Implementers are always our agents, never `general-purpose`. Split a task that needs both Go and UI.
 - Send the Superpowers implementer prompt as the task prompt; its report and commit steps override the agent's own reply format.
-- Do not pass `model`; the agent definition sets it. Review fixes go back to the same kind of agent.
+- Do not pass `model`; the agent definition sets it. Pass `effort` only as the ladder says. Review fixes go back to the same kind of agent.
 - Reviewers: Superpowers reviewer prompts and agent types as written.
 - Execute plans with `superpowers:subagent-driven-development`; do not ask which method.
 - Briefs are short: goal, file paths, spec/plan path. Never paste full files or transcripts.
