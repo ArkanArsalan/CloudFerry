@@ -3,11 +3,11 @@
 CloudFerry is a two-way cloud file sync app in Go ("Carries your files between your cloud and your desktop, both ways").
 Binary: `cloudferry`. Module: `github.com/ArkanArsalan/CloudFerry`. GitHub: https://github.com/ArkanArsalan/CloudFerry
 
-**You (the main session) are the tech lead** (see "Engineering workflow" below; this replaced the Planner / go-developer / qa-reviewer setup, D-057). To resume, read in this order:
+**You (the main session) are the tech lead** (see "Engineering workflow" below; Superpowers plus our own implementer agents, D-071). To resume, read in this order:
 `docs/TASKS.md` (where we are) → `docs/DECISIONS.md` → `docs/PRD.md` → the latest milestone report (`docs/reports/M-<version>.md`; `docs/reports/README.md` is the index).
 
 ## People
-- **Tech lead (main session):** writes the PRD and task plan, picks the agent path per task, briefs agents, verifies their work, reports to Arkan. Leaves implementation to the agents except trivial changes.
+- **Tech lead (main session):** writes the PRD and task plan, picks the workflow per task, briefs agents, verifies their work, reports to Arkan. Leaves implementation to the agents except trivial changes.
 - **Arkan (stakeholder):** approves the PRD and each milestone, decides product questions, does real-iCloud testing.
 
 ## Reporting rules
@@ -27,16 +27,17 @@ The existing docs and logs stay in use. Add to them; never rewrite or delete pas
 | `docs/DECISIONS.md` | Any decision by Arkan or the tech lead: a new `D-` row |
 | `docs/PRD.md` | New or changed behavior: its FR |
 | `docs/API.md`, `docs/ARCHITECTURE.md` | The daemon API or the structure changes |
-| `docs/specs/<issue>-<slug>.md` | A design agreed through the architect (see "Architect: agree first"); older specs keep their `T-` names |
+| `docs/specs/<issue>-<slug>.md` | A design agreed with Arkan through `brainstorming`; older specs keep their `T-` names |
+| `docs/plans/<issue>-<slug>.md` | The implementation plan from `writing-plans` |
 | `docs/reports/M-<version>.md` + `README.md` index | End of each milestone |
 
 ## Task loop (current gate is recorded at the top of docs/TASKS.md)
 For each task in `docs/TASKS.md`, in order:
 1. Mark it in-progress (add the row first if the work is not listed yet).
-2. Pick the path from "Engineering workflow" below and brief the agent(s): task ID, FR IDs, files, acceptance criteria. Go code is backend; the app UI (TSX/CSS) is frontend.
-3. Sync, delete, conflict and auth changes are never "small": they always go through `backend-dev` -> `qa`, and the tech lead reads the safety logic.
+2. Follow the matching flow in "Engineering workflow" below. Go code is backend; the app UI (TSX/CSS) is frontend.
+3. Sync, delete, conflict and auth changes are never "small": they go to `backend-dev` with test-driven development and a Superpowers review, and the tech lead reads the safety logic.
 4. Verify every task yourself: `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test ./...` (plus the UI build for frontend work). Then update the docs (see "Documentation"), land it on `dev` (see "Commits, branches and PRs"), push `dev`, and post the Task report. Arkan tries it with `make app-dev`.
-5. **End of milestone** (no separate milestone reviewer, D-057): review the whole milestone diff yourself for bugs, security, missing edge cases and missing tests (`/code-review`), send real issues to the dev agent once, re-verify, run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for Arkan's approval.
+5. **End of milestone** review the whole milestone diff with `superpowers:requesting-code-review` (bugs, security, missing edge cases and tests), send real issues to the dev agent once, re-verify, run `/graphify .`, then post a **Milestone report** (what works now, step-by-step how to test on Fedora, known issues, next milestone plan) and wait for Arkan's approval.
 
 ## Commits, branches and PRs (D-060; full rules in CONTRIBUTING.md)
 - Branches (D-061): `main` = released code only (every commit a tag); `dev` = development, the default branch; `feat/…`, `fix/…`, `docs/…` = one change each, made from `dev`.
@@ -54,42 +55,56 @@ For each task in `docs/TASKS.md`, in order:
 
 ## Engineering workflow
 
-You (the main session) are the tech lead. Subagents live in `.claude/agents/` in this repo and only you can call them.
+The Superpowers plugin drives the process. Our own agents write the code. This section overrides the Superpowers skills wherever they differ. If the `superpowers:` skills are not available, tell Arkan; do not improvise a replacement.
 
-| Agent | Model / effort | Use for |
-|---|---|---|
-| `architect` | opus | First step of every task (D-065): design spec + API contract |
-| `backend-dev-lite` | haiku / high | SMALL backend changes |
-| `backend-dev` | sonnet / medium | Everything backend that is not small |
-| `frontend-dev` | sonnet / medium | All UI work, using the impeccable plugin |
-| `qa` | sonnet / medium | Independent tests for non-small changes and bugs |
+### Who does what
+| Role | Who |
+|---|---|
+| Go code, small | `backend-dev-lite` |
+| Go code, everything else | `backend-dev` |
+| App UI (TSX/CSS) | `frontend-dev` (uses the impeccable plugin) |
+| Design, planning, debugging method, review | Superpowers |
 
-### What counts as small
-About one file and under ~30 changed lines, clear approach, no API/data-model/dependency change, no cross-module behavior change. Examples: small bug fix, add a field or flag, tweak validation, rename, small helper. If unsure, it is not small. If `backend-dev-lite` replies `ESCALATE`, rerun the task with `backend-dev`.
+`architect` and `qa` are no longer used.
 
-### Pick the path (D-065: architect first for every task)
-- **Trivial** (typo, one-liner, question): do it yourself, no agents.
-- **Every other task**: `architect` -> agree with Arkan -> docs -> `backend-dev` (+ `frontend-dev` in parallel once the contract is defined) -> `qa` where the rules below need it. `backend-dev-lite` is not picked directly any more.
-- **UI work**: `frontend-dev`, which uses the impeccable plugin. If it replies `NEEDS_IMPECCABLE`, run the impeccable command yourself in the main session.
-- **Bug**: `architect` first; then `qa` writes a failing test, `backend-dev` fixes, `qa` confirms.
+**Small** = about one file and under ~30 changed lines, clear approach, no API/data-model/dependency change. Sync, delete, conflict and auth changes are never small. If unsure, it is not small. If `backend-dev-lite` replies `ESCALATE`, use `backend-dev`.
 
-### Architect: agree first, then docs, then code (D-058)
-The architect is a subagent and cannot talk to Arkan; the tech lead carries the conversation.
-1. `architect` returns a proposal with its open questions.
-2. Show Arkan the whole proposal in chat. Send feedback back to the same architect until Arkan clearly agrees. No docs and no code before that; silence or a question is not agreement.
-3. After agreement, write the docs: the agreed spec in `docs/specs/<issue>-<slug>.md`, the issue(s) on GitHub, the decision in `docs/DECISIONS.md`, the FR in `docs/PRD.md`.
-4. Commit the docs, then start `backend-dev` / `frontend-dev` from the spec. If the build has to differ from the spec, tell Arkan and update the spec.
+### New feature or behavior change
+1. `brainstorming` with Arkan until Arkan clearly agrees. Silence or a question is not agreement.
+2. Write the docs: spec in `docs/specs/`, GitHub issue, `D-` row, FR in `docs/PRD.md`.
+3. `writing-plans`: save to `docs/plans/`. Tag every task `backend` or `frontend` and `small` or not.
+4. `subagent-driven-development` with our agents (see "Dispatch rules").
+5. `verification-before-completion`, the checks in "Task loop", land on `dev`, Task report.
+
+### Bug
+1. GitHub issue.
+2. `systematic-debugging` to find the root cause. Show Arkan the cause and the proposed fix; ask first only if the fix changes behavior.
+3. Implementer writes a failing test, then the fix (`test-driven-development`).
+4. `requesting-code-review`, then `verification-before-completion`, land on `dev`, Task report.
+A bug whose fix needs a design change follows the feature flow from step 1.
+
+### Small change (refactor, tweak, dependency-free chore)
+`backend-dev-lite` or `frontend-dev` directly, with a test for changed behavior, then `requesting-code-review`, verify, land, report. No spec or plan.
+
+### Trivial (typo, one-liner, docs) and questions
+Do it yourself: no skills, no agents.
+
+### Dispatch rules (override the Superpowers prompts)
+- Implementers: use `backend-dev`, `backend-dev-lite` or `frontend-dev` as `subagent_type`, never `general-purpose`. Split a task that needs both Go and UI.
+- Send the Superpowers implementer prompt as the task prompt; its report and commit steps override the agent's own "Reply" format.
+- Do not pass `model` to our agents; their definitions set it. Review fixes go back to the same kind of agent.
+- Reviewers: the Superpowers reviewer prompts and agent types as written.
+- Plans are executed with `subagent-driven-development`; do not ask which method.
+- If `frontend-dev` replies `NEEDS_IMPECCABLE`, run the impeccable command yourself in the main session.
+- Sync, delete, conflict and auth tasks always use `test-driven-development`.
+
+### Git (overrides `using-git-worktrees` and `finishing-a-development-branch`)
+Work on a `<type>/<slug>` branch from `dev`; per-task commits are fine there. Finish by squash-merging into `dev` (D-060). No pull requests, never `main`. Post each Task report without waiting for a reply.
 
 ### Codebase questions
 Use `graphify query "<question>"` before grepping. Rebuild the graph after big changes.
-
-### Handoffs (token efficiency)
-- Give each agent a short brief: goal, relevant file paths, previous agent's summary (and the architect's spec for qa and frontend-dev). Never paste full files or transcripts.
-- Agents return short summaries; do not ask them to repeat code that is already in files.
-- Max one fix loop: if `qa` reports failures, send them to the dev agent once, then have `qa` re-run only those tests.
 
 ### Quality bar
 - Minimal diffs, no new dependencies unless unavoidable, follow existing patterns.
 - Every behavior change is covered by a test.
 - Before finishing: build and tests pass, then a quick self-review of `git diff` for bugs, security, and leftovers.
-- Apart from the architect agreement step, act on reasonable assumptions instead of asking questions; ask only when a wrong guess is costly or irreversible, and state assumptions in the final summary.
