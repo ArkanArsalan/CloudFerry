@@ -36,5 +36,8 @@ __pycache__/
 *.pyc
 .claude/worktrees/
 
+# Agents' worktrees
+/.worktrees/
+
 # Dev sandbox for make app-dev
 /.dev-sandbox/

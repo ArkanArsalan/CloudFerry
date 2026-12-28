@@ -1,6 +1,7 @@
 {
   "enabledPlugins": {
     "impeccable@impeccable": true,
-    "superpowers@claude-plugins-official": true
+    "superpowers@claude-plugins-official": true,
+    "caveman@caveman": true
   }
 }

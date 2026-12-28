@@ -10,6 +10,7 @@ _Updated 2026-12-12._
   - **v1.1.0** — #5 start at login, #6 OneDrive, #7 sign in again, #8 Cloud tab file actions (D-066–D-070). All closed; test steps in `docs/reports/M-1.1.md`. Release after Arkan's test.
 - **Open tests for Arkan:** real-iCloud checklist `docs/testing/TESTING-v1.0.md` and `make selftest` (findings become bug issues).
 - **In progress:** nothing. No open GitHub issues, no plans in `docs/plans/`.
+- **Workflow update (D-075, 2026-12-28):** caveman plugin, Sonnet reviewers, parallel tasks in worktrees, graphify refresh rules. See CLAUDE.md.
 - **Workflow (D-071, D-072):** Superpowers drives design, debugging and review; `backend-dev-lite`, `backend-dev` and `frontend-dev` implement. See CLAUDE.md. Supersedes "architect first" (D-065) below.
 - **Later:** download on click (v2.0, D-046); other clouds, macOS, Windows stay seams only.
 

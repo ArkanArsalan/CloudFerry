@@ -10,3 +10,5 @@ app/vendor/
 *.png
 *.svg
 *.jpg
+# Agents' worktrees: copies of this repo
+.worktrees/
