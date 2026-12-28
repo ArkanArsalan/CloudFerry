@@ -4,6 +4,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/provider/gdrive"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider/icloud"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider/onedrive"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider/rclone"
@@ -12,7 +13,7 @@ import (
 // Provider describes a cloud backend: how to address it and what to tell the
 // user about it. Moving bytes is the Engine's job, not the provider's.
 type Provider interface {
-	Name() string                          // "icloud", "onedrive", "rclone"
+	Name() string                          // "icloud", "onedrive", "gdrive", "rclone"
 	Dest(remote, remotePath string) string // "remote:path"
 	WebURL(remotePath string) string       // for "Open in cloud (web)"; "" if none
 	AuthHelp() string                      // one paragraph shown when AuthRequired
@@ -44,6 +45,7 @@ func init() {
 	register(rclone.New())
 	register(icloud.New())
 	register(onedrive.New())
+	register(gdrive.New())
 }
 
 // Get returns the provider with that name.

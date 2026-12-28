@@ -19,8 +19,9 @@ type Transfer struct {
 
 // ListTree lists every file and folder below dest, read-only. Entry.Name is the
 // slash path relative to dest. A dest that does not exist gives ErrNotFound.
-func (r *Runner) ListTree(ctx context.Context, dest string) ([]Entry, error) {
-	return r.list(ctx, dest, "-R")
+// extra are as for ListEntries.
+func (r *Runner) ListTree(ctx context.Context, dest string, extra ...string) ([]Entry, error) {
+	return r.list(ctx, dest, append([]string{"-R"}, extra...)...)
 }
 
 // CopyOpts says how Copy treats the destination.

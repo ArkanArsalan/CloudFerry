@@ -51,6 +51,9 @@ func TestTrashBindingsAndProjectPage(t *testing.T) {
 	if err := s.OpenProjectPage(); err != nil || opened != ProjectURL {
 		t.Fatalf("OpenProjectPage opened %q, %v", opened, err)
 	}
+	if err := s.OpenGoogleKeyGuide(); err != nil || opened != "https://rclone.org/drive/#making-your-own-client-id" {
+		t.Fatalf("OpenGoogleKeyGuide opened %q, %v", opened, err)
+	}
 	want := []string{"GET /v1/trash?pair=p ||", "POST /v1/trash/restore? p|run1|a/b.txt"}
 	mu.Lock()
 	defer mu.Unlock()

@@ -7,7 +7,7 @@ export type { Conflict };
 
 /** The bindings plus the fields of specs #5-#7, so the app typechecks before and after they are generated. */
 export type Pair = BasePair & {
-  /** "iCloud Drive" or "OneDrive". */
+  /** "iCloud Drive", "OneDrive" or "Google Drive". */
   provider_label?: string;
   /** "apple_id", "browser" or "" (no in-app sign-in). */
   auth_flow?: string;

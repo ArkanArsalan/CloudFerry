@@ -143,7 +143,7 @@ func checkPaths(paths []string) ([]string, error) {
 }
 
 func (b *daemonBackend) cloudEntries(ctx context.Context, s cloudScope, dir string) ([]rclonecmd.Entry, error) {
-	ents, err := b.onb.a.runner.ListEntries(ctx, s.p.Remote+":"+dir)
+	ents, err := b.onb.a.runner.ListEntries(ctx, s.p.Remote+":"+dir, docListArgs(s.p.Provider)...)
 	if errors.Is(err, rclonecmd.ErrNotFound) {
 		return nil, fmt.Errorf("%w: the %s folder %q does not exist", api.ErrNotFound, cloudName(s.p.Provider), dir)
 	}
@@ -156,41 +156,39 @@ func (b *daemonBackend) cloudSources(ctx context.Context, s cloudScope, paths []
 	if err != nil {
 		return nil, err
 	}
-	listed := map[string]map[string]rclonecmd.Entry{}
+	listed := map[string][]rclonecmd.Entry{}
 	var out []cloudSource
 	for _, rel := range paths {
 		dir, name := splitCloud(rel)
-		if listed[dir] == nil {
-			ents, err := b.cloudEntries(ctx, s, dir)
-			if err != nil {
+		ents, ok := listed[dir]
+		if !ok {
+			var err error
+			if ents, err = b.cloudEntries(ctx, s, dir); err != nil {
 				return nil, err
 			}
-			m := map[string]rclonecmd.Entry{}
-			for _, e := range ents {
-				m[e.Name] = e
-			}
-			listed[dir] = m
+			listed[dir] = ents
 		}
-		e, ok := listed[dir][name]
-		if !ok {
-			return nil, fmt.Errorf("%w: %q does not exist in %s any more", api.ErrNotFound, rel, cloudName(s.p.Provider))
+		e, err := findEntry(s.p.Provider, ents, rel, false)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, cloudSource{rel: rel, name: name, isDir: e.IsDir, size: max(e.Size, 0), modTime: e.ModTime})
 	}
 	return out, nil
 }
 
-// treeSize counts the files and bytes of a source, markers aside.
+// treeSize counts the files and bytes a copy of a source takes along: markers
+// and Google documents aside.
 func (b *daemonBackend) treeSize(ctx context.Context, s cloudScope, src cloudSource) (files int, size int64, err error) {
 	if !src.isDir {
 		return 1, src.size, nil
 	}
-	ents, err := b.onb.a.runner.ListTree(ctx, s.p.Remote+":"+src.rel)
+	ents, err := b.onb.a.runner.ListTree(ctx, s.p.Remote+":"+src.rel, docListArgs(s.p.Provider)...)
 	if err != nil {
 		return 0, 0, err
 	}
 	for _, e := range ents {
-		if !e.IsDir && !strings.HasPrefix(path.Base(e.Name), ".cloudferry-") {
+		if !e.IsDir && !isGoogleDoc(s.p.Provider, e) && !strings.HasPrefix(path.Base(e.Name), ".cloudferry-") {
 			files, size = files+1, size+max(e.Size, 0)
 		}
 	}
@@ -206,9 +204,10 @@ func checkConflict(c string) error {
 
 // freeName picks the name for a new entry in a folder with the taken (folded)
 // names, so that nothing is ever overwritten; "" means skip it.
-func freeName(taken map[string]bool, name string, isDir bool, conflict string) (string, error) {
-	if !taken[foldName(name)] {
-		taken[foldName(name)] = true
+func freeName(taken takenNames, name string, isDir bool, conflict string) (string, error) {
+	doc, used := taken[foldName(name)]
+	if !used {
+		taken[foldName(name)] = false
 		return name, nil
 	}
 	switch conflict {
@@ -222,17 +221,17 @@ func freeName(taken map[string]bool, name string, isDir bool, conflict string) (
 		stem := strings.TrimSuffix(name, ext)
 		for n := 1; ; n++ {
 			c := stem + " (" + strconv.Itoa(n) + ")" + ext
-			if !taken[foldName(c)] {
-				taken[foldName(c)] = true
+			if _, used := taken[foldName(c)]; !used {
+				taken[foldName(c)] = false
 				return c, nil
 			}
 		}
 	}
-	return "", fmt.Errorf("%w: %q already exists there", api.ErrExists, name)
+	return "", takenErr(name, doc)
 }
 
 // freeNames picks a target name for every source (see freeName).
-func freeNames(taken map[string]bool, srcs []cloudSource, conflict string) ([]string, error) {
+func freeNames(taken takenNames, srcs []cloudSource, conflict string) ([]string, error) {
 	names := make([]string, len(srcs))
 	for i, s := range srcs {
 		n, err := freeName(taken, s.name, s.isDir, conflict)

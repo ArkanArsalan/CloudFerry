@@ -483,3 +483,21 @@ func TestConflictsSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnSignInProviderTakesNoRemote(t *testing.T) {
+	env := testEnv()
+	env.Providers = []string{"gdrive", "rclone"}
+	env.OwnSignIn = map[string]string{"gdrive": "Google"}
+	pair := "[[pair]]\nname = \"g\"\nlocal = \"~/G\"\nprovider = \"gdrive\"\n"
+	for in, want := range map[string]string{
+		pair:                         "",
+		pair + "remote = \"mine\"\n": `provider "gdrive" uses CloudFerry's own Google sign-in: remove remote, or use provider "rclone" for a remote of your own`,
+		"[daemon]\nrclone_config = \"~/r.conf\"\n" + pair:                        `provider "gdrive" uses CloudFerry's own Google sign-in, which does not work with daemon.rclone_config`,
+		strings.Replace(pair, `"gdrive"`, `"rclone"`, 1) + "remote = \"mine\"\n": "",
+	} {
+		_, err := Parse([]byte(in), env)
+		if (want == "") != (err == nil) || (want != "" && !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+}

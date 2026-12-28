@@ -97,10 +97,11 @@ main > section { display: grid; gap: 12px; align-content: start; }
 button { font: inherit; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px;
   border-radius: 4px; border: 1px solid var(--line-strong); background: var(--btn); color: var(--text); cursor: pointer;
   transition: background-color .15s, border-color .15s, color .15s, opacity .15s; }
-button:hover:not(:disabled) { background: var(--btn-hover); }
-button:disabled { opacity: .5; cursor: default; }
+button:hover:not(:disabled, [aria-disabled="true"]) { background: var(--btn-hover); }
+button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+button.primary[aria-disabled="true"]:hover { filter: none; }
 button.danger { color: var(--bad); border-color: var(--bad); background: transparent; font-weight: 600; }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 button.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
@@ -135,6 +136,7 @@ details.card[open] > summary { margin-bottom: 8px; }
 .banner-title > .icon { color: var(--tone); }
 .banner-text { flex: 1 1 220px; min-width: 0; display: grid; gap: 4px; align-content: center; }
 .banner-text h1 { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.banner-text p { overflow-wrap: anywhere; } /* messages of the daemon can name long files */
 .banner-progress { display: grid; gap: 4px; margin-top: 4px; }
 .banner-progress p { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 .banner-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -341,14 +343,28 @@ dialog.dialog::backdrop { background: rgba(0,0,0,.5); }
 .buttons + p.muted { margin-top: 8px; }
 .center .buttons { justify-content: center; margin-top: 0; }
 /* the sign-in titles are long: give them the row, the buttons move below */
-.banner.signin .banner-text { flex-basis: 440px; }
+.banner.signin .banner-text, .banner.needs-you .banner-text { flex-basis: 440px; }
 .switch-row { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
 .switch-row > span:first-child { flex: 1; min-width: 0; display: grid; font-size: 14px; }
 .switch-row strong { font-weight: 600; }
 .copy-help { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-top: 6px; padding: 8px 10px; background: var(--soft); border-radius: 4px; font-size: 14px; }
 .copy-help p { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+
+/* ---- own Google key (Settings > Cloud) ---- */
+.own-key { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+.own-key > summary > span { display: grid; min-width: 0; font-size: 14px; }
+.own-key > summary strong { font-weight: 600; }
+.own-key > summary { cursor: pointer; min-height: 36px; }
+.own-key > p { margin-top: 8px; }
+/* the key form: the step before a Google sign-in, and the same in Settings */
+.key-form > p, .key-form > div > p { margin-top: 8px; max-width: 70ch; }
+.key-form > .buttons + p, .browser-signin > .notice + p { margin-top: 14px; } /* a new group starts */
+.key-form > ul { margin: 4px 0 0; padding-left: 18px; list-style: square; max-width: 70ch; }
+.key-form > ul > li::marker { color: var(--line-strong); }
+.key-form li + li { margin-top: 4px; }
 .choices .choice b { font-weight: 700; font-size: 15px; }
 .browser-signin > p + p { margin-top: 8px; }
+.browser-signin button.link-btn { min-height: 36px; }
 .browser-signin:focus { outline: none; } /* focus target only (tabindex -1) */
 
 .foot { display: grid; gap: 6px; justify-items: start; }
@@ -417,7 +433,8 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 
 /* ---- background checks (D-049): stages, choices, toasts ---- */
 .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.frow-link.checked { align-items: flex-start; flex-wrap: wrap; }
+.frow-link.checked, .frow-link.stopped { align-items: flex-start; flex-wrap: wrap; }
+.frow-link.stopped .frow-bar { flex: 1 1 260px; overflow-wrap: anywhere; }
 .frow-link .summary { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stage-buttons { display: inline-flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .quick-chip { text-transform: none; }
@@ -432,14 +449,14 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .toast > .icon { color: var(--t); margin-top: 1px; flex: none; }
 .toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 560px) {
-  .frow-link.checked .stage-buttons { width: 100%; }
+  .frow-link.checked .stage-buttons, .frow-link.stopped .stage-buttons { width: 100%; }
 }
 
 /* disclosure lists: authored chevron instead of the browser triangle; square markers */
-.filelist summary, .guard-list summary { list-style: none; display: flex; align-items: center; gap: 6px; }
-.filelist summary::-webkit-details-marker, .guard-list summary::-webkit-details-marker { display: none; }
-.filelist summary::before, .guard-list summary::before { content: ""; width: 14px; height: 14px; flex: none; background: var(--muted); -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transition: transform .2s; }
-.filelist[open] > summary::before, .guard-list details[open] > summary::before { transform: rotate(90deg); }
+.filelist summary, .guard-list summary, .own-key > summary { list-style: none; display: flex; align-items: center; gap: 6px; }
+.filelist summary::-webkit-details-marker, .guard-list summary::-webkit-details-marker, .own-key > summary::-webkit-details-marker { display: none; }
+.filelist summary::before, .guard-list summary::before, .own-key > summary::before { content: ""; width: 14px; height: 14px; flex: none; background: var(--muted); -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transition: transform .2s; }
+.filelist[open] > summary::before, .guard-list details[open] > summary::before, .own-key[open] > summary::before { transform: rotate(90deg); }
 .filelist ul, .guard-list ul { list-style: square; }
 .filelist li::marker, .guard-list li::marker { color: var(--line-strong); }
 

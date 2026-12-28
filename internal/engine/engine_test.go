@@ -24,3 +24,10 @@ func TestResultReasonPutsCriticalFirstAndSkipsAbort(t *testing.T) {
 		t.Error("a result without errors has a reason")
 	}
 }
+
+// The names are saved to disk and shown by the API: a new one goes at the end.
+func TestDuplicateNamesIsAppended(t *testing.T) {
+	if KeyMissing != 13 || DuplicateNames != 14 || DuplicateNames.String() != "DuplicateNames" {
+		t.Fatalf("KeyMissing %d, DuplicateNames %d %s", KeyMissing, DuplicateNames, DuplicateNames)
+	}
+}

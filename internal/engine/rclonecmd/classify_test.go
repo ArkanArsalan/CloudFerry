@@ -42,6 +42,17 @@ func TestClassify(t *testing.T) {
 		{"tls timeout", 7, []string{lvl("error", "Failed to copy: Get https://x: net/http: TLS handshake timeout")}, engine.Offline},
 		{"auth", 7, []string{lvl("error", "Failed to create file system: invalid session token")}, engine.AuthRequired},
 		{"auth word in file name", 7, []string{`{"level":"error","msg":"Failed to copy: odd: 2fa-codes.txt","object":"2fa-codes.txt"}`}, engine.Fatal},
+		{"google invalid_grant", 1, []string{lvl("error", `oauth2: \"invalid_grant\" \"Token has been expired or revoked.\"`)}, engine.AuthRequired},
+		{"google unauthorized_client", 1, []string{lvl("error", "Failed to create file system: oauth2: unauthorized_client")}, engine.AuthRequired},
+		{"google invalid_client", 1, []string{lvl("error", "Failed to create file system: oauth2: invalid_client")}, engine.AuthRequired},
+		{"google token expired", 1, []string{lvl("error", "token expired and there's no refresh token")}, engine.AuthRequired},
+		{"google rate limit", 1, []string{lvl("error", "googleapi: Error 403: Rate Limit Exceeded, rateLimitExceeded")}, engine.Retryable},
+		{"google user rate limit", 7, []string{lvl("error", "Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded")}, engine.Retryable},
+		{"rate limit with listing errors", 7, []string{lvl("error", "googleapi: Error 403: userRateLimitExceeded"), lvl("error", "There were errors while building listings.")}, engine.Retryable},
+		{"auth wins over rate limit", 1, []string{lvl("error", "googleapi: Error 403: rateLimitExceeded"), lvl("error", "oauth2: invalid_grant")}, engine.AuthRequired},
+		{"delete guard wins over rate limit", 1, []string{lvl("error", "googleapi: Error 403: rateLimitExceeded"), lvl("error", "too many deletes")}, engine.DeleteGuard},
+		{"rate limit words in a file name", 7, []string{"ERROR : rateLimitExceeded.txt: Failed to copy: odd"}, engine.Fatal},
+		{"rate limit words in an object", 7, []string{`{"level":"error","msg":"Failed to copy: odd: userRateLimitExceeded.txt","object":"userRateLimitExceeded.txt"}`}, engine.Fatal},
 		{"fatal", 2, []string{lvl("notice", "Fatal error: unknown flag: --x")}, engine.Fatal},
 		{"plain text fatal", 3, []string{"something odd happened"}, engine.Fatal},
 	}
@@ -59,6 +70,11 @@ func TestClassify(t *testing.T) {
 				t.Fatalf("fatal message lacks last error: %q", msg)
 			}
 		})
+	}
+	rate := newLogState(nil)
+	rate.add(lvl("error", "googleapi: Error 403: userRateLimitExceeded"))
+	if _, msg := classify(1, false, rate); msg != "Google is slowing things down; will retry" {
+		t.Errorf("rate limit message = %q", msg)
 	}
 	st := newLogState(nil)
 	if got, _ := classify(0, true, st); got != engine.OK {

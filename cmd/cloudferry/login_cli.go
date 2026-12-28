@@ -20,6 +20,7 @@ import (
 
 func cmdLogin(args []string, stdout, stderr io.Writer) int {
 	fs, cfgFlag := cmdFlags("login")
+	newKey := fs.Bool("new-key", false, "ask for a new Google key (Google Drive only)")
 	rest, code, done := parseArgs(fs, "login", loginSynopsis, args, 1, 1, stdout, stderr)
 	if done {
 		return code
@@ -32,6 +33,10 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry login: %v\n", err)
 		return 1
+	}
+	if *newKey && p.Provider != "gdrive" {
+		fmt.Fprintf(stderr, "cloudferry login: --new-key is only for Google Drive\nUsage: %s\n", loginSynopsis)
+		return 2
 	}
 	if !p.OwnRemote {
 		fmt.Fprintf(stderr, "cloudferry login: %s\n", advancedLoginRefusal(p))
@@ -68,9 +73,9 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 
 	if pr.AuthFlow() == provider.AuthBrowser {
 		if daemon {
-			err = daemonBrowserLogin(ctx, cl, p.Name, stdout)
+			err = daemonSignIn(ctx, cl, p.Name, *newKey, stdout)
 		} else {
-			err = local.browser(ctx, stdout)
+			err = local.signIn(ctx, *newKey, stdout)
 		}
 	} else {
 		in := bufio.NewReader(stdin)
@@ -159,6 +164,9 @@ func printSignInPage(w io.Writer, url string) {
 
 // daemonBrowserLogin waits for the daemon's browser sign-in; Ctrl+C cancels it.
 func daemonBrowserLogin(ctx context.Context, cl *api.Client, pair string, stdout io.Writer) error {
+	if ctx.Err() != nil { // Ctrl+C during an earlier call: start no sign-in that would stay open
+		return browserFailure("", codeCancelled, "")
+	}
 	errc := make(chan error, 1)
 	go func() {
 		st, err := cl.LoginStart(pair, api.LoginStartRequest{})
@@ -176,8 +184,97 @@ func daemonBrowserLogin(ctx context.Context, cl *api.Client, pair string, stdout
 		return err
 	case <-ctx.Done():
 		_, _ = cl.LoginCancel(pair)
-		return browserFailure(codeCancelled, "")
+		return browserFailure("", codeCancelled, "")
 	}
+}
+
+// googleKeyHelp is shown before the key is asked for; the app says the same.
+const googleKeyHelp = "Google Drive needs your own Google key. rclone's guide explains how to make one:\n" +
+	"  " + api.GoogleKeyGuideURL + "\n" +
+	"Choose \"Desktop app\" as the type of the app, and publish the app at Google:\n" +
+	"while it is in \"Testing\", the sign-in ends after a week.\n\n"
+
+// askSecret reads the client secret without showing it; a test replaces it.
+var askSecret = readSecret
+
+// askGoogleKey asks for the user's own Google key and checks it as the daemon
+// does. It changes nothing, and no error repeats a value.
+func askGoogleKey(ctx context.Context, stdout io.Writer) (id, secret string, err error) {
+	fmt.Fprint(stdout, googleKeyHelp+"Client ID: ")
+	id, _ = bufio.NewReader(stdin).ReadString('\n')
+	if id = strings.TrimRight(id, "\r\n"); strings.TrimSpace(id) != "" && ctx.Err() == nil {
+		if secret, err = askSecret("Client secret: "); err != nil {
+			return "", "", err
+		}
+	}
+	if ctx.Err() != nil {
+		return "", "", browserFailure("gdrive", codeCancelled, "")
+	}
+	id, secret, err = cleanOwnKey(api.ProviderKeyRequest{ClientID: id, ClientSecret: secret})
+	why := ""
+	switch {
+	case err != nil:
+		why = strings.TrimPrefix(err.Error(), api.ErrBadRequest.Error()+": ")
+	case id == "": // cleanOwnKey refuses one value without the other
+		why = "no Google key given"
+	default:
+		return id, secret, nil
+	}
+	return "", "", &loginFailure{Code: codeOther, Msg: why + ". Nothing was changed."}
+}
+
+// keyError words a failed sign-in around the key. Once the old sign-in is gone
+// it is not true that nothing was changed.
+func keyError(pair string, signInGone bool, err error) error {
+	if err == nil {
+		return nil
+	}
+	var lf *loginFailure
+	var ae *api.APIError
+	refused := errors.As(err, &lf) && lf.Code == codeGoogleKeyRefused || errors.As(err, &ae) && ae.Code == api.CodeGoogleKeyRefused
+	msg := err.Error()
+	switch {
+	case signInGone:
+		if lf == nil && ae == nil {
+			msg = "Sign-in did not finish: " + strings.TrimRight(msg, ".") + "."
+		}
+		command := "cloudferry login " + pair
+		if refused {
+			command = "cloudferry login --new-key " + pair
+		}
+		msg = strings.ReplaceAll(msg, " Nothing was changed.", "") + fmt.Sprintf(
+			" Your Google key is set and any previous sign-in was removed. Syncing is stopped. Run %q to sign in.", command)
+	case refused:
+		msg += fmt.Sprintf(" To replace the key, run %q.", "cloudferry login --new-key "+pair)
+	default:
+		return err
+	}
+	return &loginFailure{Code: codeOther, Msg: msg}
+}
+
+// daemonSignIn is daemonBrowserLogin for a pair that may need the user's own
+// Google key: only the daemon can read the config, so it says when one is missing.
+func daemonSignIn(ctx context.Context, cl *api.Client, pair string, newKey bool, stdout io.Writer) error {
+	if !newKey {
+		err := daemonBrowserLogin(ctx, cl, pair, stdout)
+		var ae *api.APIError
+		if !errors.As(err, &ae) || ae.Code != api.CodeGoogleKeyRequired {
+			return keyError(pair, false, err)
+		}
+	}
+	id, secret, err := askGoogleKey(ctx, stdout)
+	if err != nil {
+		return err
+	}
+	p, err := cl.SetProviderKey(pair, id, secret)
+	if err != nil {
+		return err
+	}
+	if p.Reason == signedOutSetAsideNote {
+		fmt.Fprintln(stdout, signedOutSetAsideNote)
+	}
+	// The daemon signs out for a change of the key only.
+	return keyError(pair, p.SignedOut, daemonBrowserLogin(ctx, cl, pair, stdout))
 }
 
 // localLogin is a sign-in without a daemon; the caller holds the pair lock.
@@ -285,6 +382,68 @@ func (l *localLogin) apple(ctx context.Context, id, pw string, ask func(loginQue
 	return l.checked(prev, now)
 }
 
+// signIn is browser for a pair that may need the user's own Google key first.
+func (l *localLogin) signIn(ctx context.Context, newKey bool, stdout io.Writer) error {
+	if l.pr.Name() != "gdrive" {
+		return l.browser(ctx, stdout)
+	}
+	oldID, oldSecret, err := l.o.ownKey(ctx)
+	if err != nil {
+		return err
+	}
+	if oldID != "" && !newKey {
+		return keyError(l.p.Name, false, l.browser(ctx, stdout))
+	}
+	id, secret, err := askGoogleKey(ctx, stdout)
+	if err != nil {
+		return err
+	}
+	changed := id != oldID || secret != oldSecret
+	if changed {
+		if err := l.saveKey(ctx, id, secret, stdout); err != nil {
+			return err
+		}
+	}
+	return keyError(l.p.Name, changed, l.browser(ctx, stdout))
+}
+
+// saveKey is SetProviderKey without a daemon: the sign-in of the old key goes
+// first, then the key is written. The state never claims a key that is not there.
+func (l *localLogin) saveKey(ctx context.Context, id, secret string, stdout io.Writer) (err error) {
+	l.st.OwnKey, l.st.OwnKeyGen = false, ""
+	if err := writeState(l.pp.State, l.st); err != nil {
+		return err
+	}
+	account, note, err := l.o.signOutConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("any previous sign-in was removed and syncing is stopped, but %w; run %q to sign in",
+				err, "cloudferry login "+l.p.Name)
+		}
+	}()
+	if account != "" { // kept as the daemon's sign-out keeps it, but the pair is not marked signed out
+		l.st.SignedOutID = accountID(l.pr.Name(), account)
+		if err := writeState(l.pp.State, l.st); err != nil {
+			return err
+		}
+	}
+	setAside, err := l.o.writeKey(ctx, id, secret)
+	if note != "" || setAside {
+		fmt.Fprintln(stdout, signedOutSetAsideNote)
+	}
+	if err != nil {
+		return fmt.Errorf("the Google key could not be saved: %w", err)
+	}
+	if l.st.OwnKeyGen, err = configGeneration(l.o.Config); err != nil {
+		return err
+	}
+	l.st.OwnKey = true
+	return writeState(l.pp.State, l.st)
+}
+
 func (l *localLogin) browser(ctx context.Context, stdout io.Writer) error {
 	// Read first: a locked keyring must not leave the pair held.
 	cur, err := l.o.configAccount(ctx, l.pr.Name())
@@ -321,7 +480,7 @@ func (l *localLogin) browser(ctx context.Context, stdout io.Writer) error {
 		printSignInPage(stdout, u)
 	}
 	_, _, err = job.Wait(context.Background())
-	if err != nil {
+	if err != nil && !errors.Is(err, errNotPutBack) {
 		l.release(ctx, want, keep)
 	}
 	return err

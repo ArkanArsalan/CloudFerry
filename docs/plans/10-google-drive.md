@@ -38,11 +38,11 @@
 **Interfaces:**
 - Produces: `gdrive.New() *gdrive.Provider` implementing `provider.Provider`: `Name()="gdrive"`, `Label()="Google Drive"`, `AuthFlow()=provider.AuthBrowser`, `BackendType()="drive"`, `WebURL(string)="https://drive.google.com/"`, `SessionMaxAge()=0`, `AccountKey()="root_folder_id"`, `ExtraIgnores()=nil`, `Bin()="Google Drive bin"`, `DeleteArgs()=[]string{"--drive-use-trash=true"}`, `AuthHelp()` plain Google text.
 
-- [ ] Step 1: tests — `TestGdriveProvider` asserts every value above; onboarding/switch tests: `provider:"gdrive"` accepted (remote `cf-<pair>.drive`), unknown still 400; switching icloud→gdrive→icloud before sign-in restores the iCloud pair unchanged; classify: `invalid_grant`, `unauthorized_client`, `invalid_client` → `engine.AuthRequired`; `rateLimitExceeded`/`userRateLimitExceeded` → `Retryable`, not Fatal.
-- [ ] Step 2: run, expect FAIL (package missing).
-- [ ] Step 3: implement, embedding `rclone.Provider` as `onedrive` does.
-- [ ] Step 4: run the tests and the full checks, expect PASS.
-- [ ] Step 5: commit `feat(sync): add google drive as a cloud provider`.
+- [x] Step 1: tests — `TestGdriveProvider` asserts every value above; onboarding/switch tests: `provider:"gdrive"` accepted (remote `cf-<pair>.drive`), unknown still 400; switching icloud→gdrive→icloud before sign-in restores the iCloud pair unchanged; classify: `invalid_grant`, `unauthorized_client`, `invalid_client` → `engine.AuthRequired`; `rateLimitExceeded`/`userRateLimitExceeded` → `Retryable`, not Fatal.
+- [x] Step 2: run, expect FAIL (package missing).
+- [x] Step 3: implement, embedding `rclone.Provider` as `onedrive` does.
+- [x] Step 4: run the tests and the full checks, expect PASS.
+- [x] Step 5: commit `feat(sync): add google drive as a cloud provider`.
 
 ### Task 2: Google sign-in answers, remote settings and account identity  `backend`, not small (auth)
 **Files:**
@@ -53,17 +53,17 @@
 - Consumes: Task 1 provider.
 - Produces: `func (req browserRequest) finishGdrive(ctx context.Context) error` — runs after a successful Google sign-in.
 
-- [ ] Step 1: tests (fake rclone answering the state sequence from the spec):
+- [x] Step 1: tests (fake rclone answering the state sequence from the spec):
   - `config_shared_client_id` → answers `true` when the section has no `client_id`; if a `client_id` is set and the question still comes → error, nothing written.
   - `config_change_team_drive` → `false`.
   - after sign-in the section contains `skip_gdocs = true`, `use_trash = true`, and `root_folder_id = <id>` taken from a fake `-vv` line `'root_folder_id = 0AFakeRootId' - save this in the config to speed up startup`.
   - missing root line → no `root_folder_id`; `configAccount` returns "" (unknown) → D-068 reset path, never "same account".
   - two sign-ins with different root IDs → different `accountID("gdrive", …)` → folders reset (existing D-068 test pattern).
   - no secret or token in any recorded argv.
-- [ ] Step 2: run, expect FAIL.
-- [ ] Step 3: implement. Settings are written with `withPlainConfig` + `readSection`/`writeSection` (no argv). The root listing is `lsf --max-depth 1 -vv cf-<pair>.drive:`; scan stderr for the line with regexp `'root_folder_id = ([A-Za-z0-9_-]+)'`.
-- [ ] Step 4: run, expect PASS; full checks.
-- [ ] Step 5: commit `feat(sync): sign in to google drive and record the account`.
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement. Settings are written with `withPlainConfig` + `readSection`/`writeSection` (no argv). The root listing is `lsf --max-depth 1 -vv cf-<pair>.drive:`; scan stderr for the line with regexp `'root_folder_id = ([A-Za-z0-9_-]+)'`.
+- [x] Step 4: run, expect PASS; full checks.
+- [x] Step 5: commit `feat(sync): sign in to google drive and record the account`.
 
 ### Task 3: same-name files stop the folder  `backend`, not small (sync safety)
 **Files:**
@@ -73,15 +73,15 @@
 **Interfaces:**
 - Produces: `engine.DuplicateNames` appended **after** `KeyMissing` (persisted names must not shift), name `"DuplicateNames"`; `rclonecmd.DuplicateNamesMessage(file string) string`.
 
-- [ ] Step 1: tests:
+- [x] Step 1: tests:
   - log line `Duplicate object found in source - ignoring` (any level, also `directory`, also `destination`) with exit 0 → `DuplicateNames`, message names the object from the JSON log's `object` field: `two items named "<name>" are in the same Google Drive folder; rename one there, then press Sync now. Nothing was deleted.`
   - with exit 0 and no such line → OK (unchanged).
   - delete guard / auth signals still win over duplicates (order: KeyMissing, Key, DeleteGuard, … Auth, Offline, then Duplicate before the generic cases).
   - units: a `DuplicateNames` folder is listed in `Blocked`, pair state `attention`, other folders keep running; automatic runs skip it; a user-started run retries it.
-- [ ] Step 2: run, expect FAIL.
-- [ ] Step 3: implement; `severity(DuplicateNames)` = same as `AccessCheckFailed`.
-- [ ] Step 4: run, expect PASS; full checks.
-- [ ] Step 5: commit `feat(engine): stop a folder that has two files with the same name`.
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement; `severity(DuplicateNames)` = same as `AccessCheckFailed`.
+- [x] Step 4: run, expect PASS; full checks.
+- [x] Step 5: commit `feat(engine): stop a folder that has two files with the same name`.
 
 ### Task 4: Google Docs in the Cloud tab  `backend`, not small
 **Files:**
@@ -92,11 +92,11 @@
 - Consumes: Task 1 (`pr.Name()=="gdrive"`).
 - Produces: `func (r *Runner) ListEntries(ctx context.Context, dest string, extra ...string) ([]Entry, error)`; for gdrive pairs the Cloud tab passes `--drive-skip-gdocs=false`.
 
-- [ ] Step 1: tests: gdrive listing with an entry `{"Name":"Plan.docx","Size":-1,"IsDir":false}` → `CloudEntry{Name:"Plan", GoogleDoc:true, Locked:"google_doc"}`; a normal file with size ≥ 0 unchanged; iCloud/OneDrive listings get no extra flag; open/download/rename/move/delete/upload-over on a Google Doc → 409 with `Google Docs, Sheets and Slides stay in Google Drive; open them there.`; sync listings (checks) do not pass `--drive-skip-gdocs=false`.
-- [ ] Step 2: run, expect FAIL.
-- [ ] Step 3: implement.
-- [ ] Step 4: run, expect PASS; full checks.
-- [ ] Step 5: commit `feat(api): show google docs in the cloud tab without syncing them`.
+- [x] Step 1: tests: gdrive listing with an entry `{"Name":"Plan.docx","Size":-1,"IsDir":false}` → `CloudEntry{Name:"Plan", GoogleDoc:true, Locked:"google_doc"}`; a normal file with size ≥ 0 unchanged; iCloud/OneDrive listings get no extra flag; open/download/rename/move/delete/upload-over on a Google Doc → 409 with `Google Docs, Sheets and Slides stay in Google Drive; open them there.`; sync listings (checks) do not pass `--drive-skip-gdocs=false`.
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement.
+- [x] Step 4: run, expect PASS; full checks.
+- [x] Step 5: commit `feat(api): show google docs in the cloud tab without syncing them`.
 
 ### Task 5: optional own Google key  `backend`, not small (auth)
 **Files:**
@@ -107,11 +107,11 @@
 **Interfaces:**
 - Produces: `PUT /v1/pairs/{name}/provider-key {"client_id","client_secret"}` → 200 `Pair` (`signed_out:true`, `own_key`); both empty = remove. 400 if the pair is not gdrive or only one value given; same 409 rules as `SwitchProvider` (`hasWork`). Bridge `SetProviderKey(pair, clientID, clientSecret string) (Pair, error)`.
 
-- [ ] Step 1: tests: set key with no section yet → section created with both values, pair signed out, `own_key:true`; remove → values gone, `own_key:false`; secret never in argv, logs or any JSON answer; non-gdrive → 400; check running → 409; encrypted config handled (existing encrypt test helpers).
-- [ ] Step 2: run, expect FAIL.
-- [ ] Step 3: implement with `withPlainConfig` + section helpers; sign out through the existing sign-out path (D-053: nothing else removed).
-- [ ] Step 4: run, expect PASS; full checks incl. app tests.
-- [ ] Step 5: commit `feat(api): let users set their own google key`.
+- [x] Step 1: tests: set key with no section yet → section created with both values, pair signed out, `own_key:true`; remove → values gone, `own_key:false`; secret never in argv, logs or any JSON answer; non-gdrive → 400; check running → 409; encrypted config handled (existing encrypt test helpers).
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement with `withPlainConfig` + section helpers; sign out through the existing sign-out path (D-053: nothing else removed).
+- [x] Step 4: run, expect PASS; full checks incl. app tests.
+- [x] Step 5: commit `feat(api): let users set their own google key`.
 
 ### Task 6: app UI  `frontend`, not small
 **Files:**
@@ -121,11 +121,28 @@
 **Interfaces:**
 - Consumes: Tasks 1, 4, 5 API shapes (`provider:"gdrive"`, `CloudEntry.google_doc`, `Pair.own_key`, `SetProviderKey`).
 
-- [ ] Step 1: tests: provider list has three entries; `authFlow` for gdrive is browser; Google Doc entries expose only the web action; own-key form hidden for non-gdrive and never shows a saved secret.
-- [ ] Step 2: run, expect FAIL.
-- [ ] Step 3: implement with impeccable, in the current UI world.
-- [ ] Step 4: UI build and tests PASS; check the mock scenarios.
-- [ ] Step 5: commit `feat(ui): google drive in setup, settings and the cloud tab`.
+- [x] Step 1: tests: provider list has three entries; `authFlow` for gdrive is browser; Google Doc entries expose only the web action; own-key form hidden for non-gdrive and never shows a saved secret.
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement with impeccable, in the current UI world.
+- [x] Step 4: UI build and tests PASS; check the mock scenarios.
+- [x] Step 5: commit `feat(ui): google drive in setup, settings and the cloud tab`.
+
+### Task 7: the own Google key is required  `backend`, not small
+Spec: "Own Google key required (2026-12-28, D-077)".
+**Files:** `cmd/cloudferry/login_browser.go`, `login_gdrive.go`, `login_daemon.go`, `login_cli.go`, `loginerr.go`, `providerkey.go`, `internal/engine/rclonecmd/classify.go` (rate-limit text), `app/internal/bridge/bridge.go` (`OpenGoogleKeyGuide`), `api/`, `docs/API.md`
+- [x] Step 1: tests: sign-in without a key is refused before any rclone call, in the daemon and the CLI; the shared-key question never gets "true"; a key for a pair that is not the home pair; CLI asks, hides the secret, replaces with `--new-key`; a refused key names the key; values never in argv, logs or answers.
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement.
+- [x] Step 4: run, expect PASS; full checks incl. app tests.
+- [x] Step 5: commit `feat(sync): require the user's own google key`.
+
+### Task 8: key step in the app  `frontend`, not small, design approved by Arkan first
+**Files:** `app/frontend/src/Onboarding.tsx`, `SignIn.tsx`, `OwnKey.tsx`, `Settings.tsx`, `cloud.ts`, `mock.ts`, bindings
+- [x] Step 1: tests: the key step comes first for a Google Drive pair without a key and for no other pair; texts no longer call the key optional.
+- [x] Step 2: run, expect FAIL.
+- [x] Step 3: implement with impeccable, in the current UI world.
+- [x] Step 4: UI build and tests PASS; check the mock scenarios.
+- [x] Step 5: commit `feat(ui): ask for the google key before signing in`.
 
 ### Finish
 - `superpowers:requesting-code-review` on the whole branch, fix real issues once.

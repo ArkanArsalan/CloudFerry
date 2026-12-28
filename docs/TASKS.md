@@ -2,12 +2,13 @@
 
 ## Where we are now
 
-_Updated 2026-12-12._
+_Updated 2026-12-28._
 
 - **Released:** v1.0.0 (2026-12-05, all distros, D-063). Latest GitHub release.
 - **Built, waiting for Arkan:**
   - **v1.0.1** — #4 missing keyring key (D-064). Not tagged yet.
   - **v1.1.0** — #5 start at login, #6 OneDrive, #7 sign in again, #8 Cloud tab file actions (D-066–D-070). All closed; test steps in `docs/reports/M-1.1.md`. Release after Arkan's test.
+  - **v1.1.0, added** — #10 Google Drive as a third cloud (FR-46, D-074, D-076, D-077). Test steps in the addendum of `docs/reports/M-1.1.md`; needs a check with a scratch Google account before the release.
 - **Open tests for Arkan:** real-iCloud checklist `docs/testing/TESTING-v1.0.md` and `make selftest` (findings become bug issues).
 - **In progress:** nothing. No open GitHub issues, no plans in `docs/plans/`.
 - **Workflow update (D-075, 2026-12-28):** caveman plugin, Sonnet reviewers, parallel tasks in worktrees, graphify refresh rules. See CLAUDE.md.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,9 +23,10 @@ type Entry struct {
 
 // ListEntries lists the files and folders directly in dest ("remote:path"),
 // one level only, read-only (rclone lsjson, never -R). A folder that does not
-// exist gives ErrNotFound. Nothing is downloaded or changed.
-func (r *Runner) ListEntries(ctx context.Context, dest string) ([]Entry, error) {
-	return r.list(ctx, dest)
+// exist gives ErrNotFound. Nothing is downloaded or changed. extra are flags of
+// the backend that change what is listed.
+func (r *Runner) ListEntries(ctx context.Context, dest string, extra ...string) ([]Entry, error) {
+	return r.list(ctx, dest, extra...)
 }
 
 // list runs rclone lsjson; extra "-R" makes it recursive.
@@ -57,9 +59,10 @@ func (r *Runner) list(ctx context.Context, dest string, extra ...string) ([]Entr
 		return nil, fmt.Errorf("rclonecmd: unreadable listing: %w", err)
 	}
 	list := make([]Entry, 0, len(raw))
+	recursive := slices.Contains(extra, "-R")
 	for _, e := range raw {
 		t, _ := time.Parse(time.RFC3339Nano, e.ModTime)
-		if len(extra) > 0 {
+		if recursive {
 			e.Name = e.Path
 		}
 		list = append(list, Entry{Name: e.Name, IsDir: e.IsDir, Size: e.Size, ModTime: t})

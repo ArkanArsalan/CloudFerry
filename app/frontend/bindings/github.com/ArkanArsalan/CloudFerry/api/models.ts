@@ -17,7 +17,7 @@ export interface AddPairRequest {
     "home_mode"?: boolean;
 
     /**
-     * Provider is "icloud" (default) or "onedrive".
+     * Provider is "icloud" (default), "onedrive" or "gdrive".
      */
     "provider"?: string;
 }
@@ -124,9 +124,15 @@ export interface CloudEntry {
 
     /**
      * Locked says why the entry cannot be renamed, moved or deleted:
-     * LockedCloudFolder, LockedSyncedFolder, LockedMarker or "".
+     * LockedCloudFolder, LockedSyncedFolder, LockedMarker, LockedGoogleDoc or "".
      */
     "locked": string;
+
+    /**
+     * GoogleDoc: a Google Docs, Sheets or Slides file. It exists only in Google
+     * Drive; Name is without the export extension and Size is -1.
+     */
+    "google_doc": boolean;
 }
 
 /**
@@ -653,6 +659,12 @@ export interface Pair {
      * SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
      */
     "signed_out"?: boolean;
+
+    /**
+     * OwnKey: a Google Drive pair uses the user's own Google key. The key
+     * itself is never returned.
+     */
+    "own_key"?: boolean;
 
     /**
      * ProviderLabel is the cloud's name ("iCloud Drive", "OneDrive"); AuthFlow

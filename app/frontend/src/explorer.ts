@@ -96,8 +96,14 @@ export function select(sel: Selection, order: string[], name: string, mod: { ctr
   return { names: [name], anchor: name };
 }
 
+/** A Google Docs, Sheets or Slides file (spec #10): it exists only in Google Drive. */
+export function isGoogleDoc(e: Item): boolean {
+  return e.locked === "google_doc";
+}
+
 export function lockReason(e: Item): string {
   switch (e.locked) {
+    case "google_doc": return "Google Docs, Sheets and Slides stay in Google Drive; open them there.";
     case "cloud_folder": return "CloudFerry syncs through this folder, so it cannot be renamed, moved or deleted here.";
     case "synced_folder": return `${e.name} is switched on for sync. Switch it off on the Status page first.`;
     case "marker": return "CloudFerry uses this to keep your files safe, so it cannot be renamed, moved or deleted.";
@@ -105,11 +111,14 @@ export function lockReason(e: Item): string {
   }
 }
 
-export type ActionId = "open" | "show" | "download" | "cut" | "clip" | "paste" | "copy" | "move" | "rename" | "delete" | "properties";
+export type ActionId = "web" | "open" | "show" | "download" | "cut" | "clip" | "paste" | "copy" | "move" | "rename" | "delete" | "properties";
 
 /** What may be done with a selection; `note` says why something is missing. Locked items are all or nothing. */
 export function actionsFor(items: Item[], ctx: { bin: string; localDir: string; canPaste?: boolean }): { actions: ActionId[]; note: string } {
   if (items.length === 0) return { actions: [], note: "" };
+  // One Google document in the selection takes every file action away.
+  const doc = items.find(isGoogleDoc);
+  if (doc) return { actions: ["web", "properties"], note: lockReason(doc) };
   const one = items.length === 1 ? items[0] : null;
   const locked = items.find((e) => e.locked);
   const actions: ActionId[] = [];
@@ -129,6 +138,24 @@ export function actionsFor(items: Item[], ctx: { bin: string; localDir: string; 
   let note = locked ? lockReason(locked) : "";
   if (!note && !ctx.bin) note = "Delete is not offered for this cloud: deleted files could not be brought back.";
   return { actions, note };
+}
+
+/** Why these items cannot be cut (or copied), or "". */
+export function takeBlocker(cut: boolean, items: Item[]): string {
+  const stop = items.find(isGoogleDoc) ?? (cut ? items.find((e) => e.locked) : undefined);
+  return stop ? lockReason(stop) : "";
+}
+
+/** "On this computer" of Properties; `localDir` mirrors the folder of the entry ("" = none). */
+export function localText(e: Item, localDir: string): string {
+  if (isGoogleDoc(e)) return "Not synced: it stays in Google Drive";
+  return localDir && e.sync !== "off" ? joinPath(localDir, e.name) : "Not synced";
+}
+
+/** "Sync" of Properties. */
+export function syncText(e: Item, localDir: string): string {
+  if (isGoogleDoc(e)) return "Not synced";
+  return syncBadge(e.sync ?? "") || (localDir ? "Synced with this folder" : "Not synced");
 }
 
 /** The names that already exist in the destination, ignoring case. */

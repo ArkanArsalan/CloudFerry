@@ -25,6 +25,14 @@ type DirLister interface {
 	ListDirs(ctx context.Context, dest string) ([]string, error)
 }
 
+// twinFinder is a DirLister that knows whether its cloud can hold two folders
+// of one name (Google Drive). Both answers are the reason to stop, "" if there
+// is none or the cloud cannot hold two.
+type twinFinder interface {
+	TwinName(dest, name string) string
+	TwinPath(ctx context.Context, dest string) (string, error)
+}
+
 // Manager runs the folder-toggle flows. Inner does the links (the rclone
 // runner), Lister reads the cloud side.
 type Manager struct {
@@ -58,6 +66,7 @@ type Folder struct {
 	Reason  string
 	Outcome string // outcome of the unit's last sync, "" if none
 	Home    bool   // a home folder (D-046): synced in place from the user's home
+	Twin    string // why it cannot be synced: the cloud has it twice, "" if not
 }
 
 func needPaths(pr engine.LinkRequest) error {
@@ -108,21 +117,46 @@ func localDirs(local string, ignored func(string) bool) (map[string]bool, error)
 	return out, nil
 }
 
-func (m *Manager) cloudDirs(ctx context.Context, dest string, ignored func(string) bool) (map[string]bool, error) {
+// cloudDirs lists the top-level folders of dest that are not ignored. twins
+// holds the reason to stop for each one that is there twice.
+func (m *Manager) cloudDirs(ctx context.Context, dest string, ignored func(string) bool) (dirs map[string]bool, twins map[string]string, err error) {
 	if m.Lister == nil {
-		return nil, errors.New("units: no cloud lister")
+		return nil, nil, errors.New("units: no cloud lister")
 	}
 	names, err := m.Lister.ListDirs(ctx, dest)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]bool{}
+	finder, _ := m.Lister.(twinFinder)
+	dirs, twins = map[string]bool{}, map[string]string{}
 	for _, n := range names {
-		if !ignored(n) && checkFolder(n) == nil {
-			out[n] = true
+		if ignored(n) || checkFolder(n) != nil {
+			continue
 		}
+		if dirs[n] && finder != nil {
+			if why := finder.TwinName(dest, n); why != "" {
+				twins[n] = why
+			}
+		}
+		dirs[n] = true
 	}
-	return out, nil
+	return dirs, twins, nil
+}
+
+// refuseTwinPath refuses a cloud destination of which any part exists twice.
+func (m *Manager) refuseTwinPath(ctx context.Context, dest string) error {
+	finder, ok := m.Lister.(twinFinder)
+	if !ok {
+		return nil
+	}
+	why, err := finder.TwinPath(ctx, dest)
+	if err != nil {
+		return fmt.Errorf("cannot list the folders in the cloud: %w", err)
+	}
+	if why != "" {
+		return refuse("%s", why)
+	}
+	return nil
 }
 
 // List returns the pair's mode and its top-level folders, from both sides.
@@ -144,7 +178,7 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 	if err != nil {
 		return "", nil, err
 	}
-	cloud, err := m.cloudDirs(ctx, pr.Dest, ignored)
+	cloud, twins, err := m.cloudDirs(ctx, pr.Dest, ignored)
 	if err != nil {
 		return "", nil, fmt.Errorf("cannot list the folders in the cloud: %w", err)
 	}
@@ -163,7 +197,7 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 		}
 	}
 	for n := range names {
-		f := Folder{Name: n, ID: FolderID(n)}
+		f := Folder{Name: n, ID: FolderID(n), Twin: twins[n]}
 		l := local[n]
 		if hu, ok := known[n]; ok && hu.Home != "" {
 			f.Home = true
@@ -333,6 +367,12 @@ func linkFailed(label string, res engine.Result, err error) error {
 		le.msg = fmt.Sprintf("%s: the link failed: %v%s. No file was deleted", label, err, why)
 	} else {
 		msg := fmt.Sprintf("%s: the link failed (%s", label, res.Outcome)
+		// After a stop for two equal names the first sync may have moved files
+		// to the trash, and the reason is CloudFerry's own: it is said once.
+		twin := res.Outcome == engine.DuplicateNames
+		if twin {
+			why = ""
+		}
 		switch {
 		case res.Outcome == engine.NeedsRepair:
 			// rclone's "must run --resync" is no advice for a link, which is a resync.
@@ -347,7 +387,10 @@ func linkFailed(label string, res engine.Result, err error) error {
 		if f := le.LogFile(); f != "" {
 			msg += "; rclone's log is in " + f
 		}
-		le.msg = msg + "). No file was deleted"
+		le.msg = msg + ")"
+		if !twin {
+			le.msg += ". No file was deleted"
+		}
 	}
 	return le
 }
@@ -400,7 +443,7 @@ func (m *Manager) EnableFolders(ctx context.Context, pr engine.LinkRequest, off 
 	if err != nil {
 		return out, err
 	}
-	cloud, err := m.cloudDirs(ctx, pr.Dest, ignored)
+	cloud, twins, err := m.cloudDirs(ctx, pr.Dest, ignored)
 	if err != nil {
 		return out, fmt.Errorf("cannot list the folders in the cloud: %w", err)
 	}
@@ -428,6 +471,15 @@ func (m *Manager) EnableFolders(ctx context.Context, pr engine.LinkRequest, off 
 	}
 	sort.Strings(onNames)
 	sort.Strings(out.Off)
+	// Refuse before any marker is written.
+	if err := m.refuseTwinPath(ctx, pr.Dest); err != nil {
+		return out, err
+	}
+	for _, n := range onNames {
+		if why := twins[n]; why != "" {
+			return out, refuse("%s", why)
+		}
+	}
 
 	type job struct {
 		folder string
@@ -472,6 +524,9 @@ func (m *Manager) EnableFolders(ctx context.Context, pr engine.LinkRequest, off 
 	for _, j := range jobs {
 		res, err := m.Inner.ApplyLink(ctx, j.req, j.prev) // user-started: the enable request
 		if err != nil || res.Outcome != engine.OK {
+			if j.folder != "" { // the root unit's trash is the pair's own
+				adoptAfterDuplicate(pr.TrashRoot, j.req.TrashRoot, j.folder, "", &res)
+			}
 			return out, fmt.Errorf("%w. The pair still syncs as a whole", linkFailed(label(j), res, err))
 		}
 		if j.folder != "" {
@@ -547,7 +602,7 @@ func (m *Manager) switchOnJob(ctx context.Context, pr engine.LinkRequest, folder
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return engine.LinkRequest{}, err
 	case err != nil: // only in the cloud, if at all
-		cloud, cerr := m.cloudDirs(ctx, pr.Dest, ignored)
+		cloud, _, cerr := m.cloudDirs(ctx, pr.Dest, ignored)
 		if cerr != nil {
 			return engine.LinkRequest{}, fmt.Errorf("cannot list the folders in the cloud: %w", cerr)
 		}
@@ -555,6 +610,9 @@ func (m *Manager) switchOnJob(ctx context.Context, pr engine.LinkRequest, folder
 			return engine.LinkRequest{}, refuse("there is no folder %s on this computer or in the cloud", folder)
 		}
 		if create {
+			if err := m.refuseTwinPath(ctx, req.Dest); err != nil {
+				return engine.LinkRequest{}, err
+			}
 			if err := os.Mkdir(req.Local, 0o755); err != nil {
 				return engine.LinkRequest{}, err
 			}
@@ -606,6 +664,7 @@ func (m *Manager) applyUnit(ctx context.Context, pr, req engine.LinkRequest, fol
 	res, err := m.Inner.ApplyLink(ctx, req, engine.Preview{Token: token}) // user-started: the switch-on request
 	label := unitLabel(Unit{Folder: folder})
 	if err != nil || res.Outcome != engine.OK {
+		adoptAfterDuplicate(pr.TrashRoot, req.TrashRoot, folder, home, &res)
 		return res, linkFailed(label, res, err)
 	}
 	_ = adoptTrash(pr.TrashRoot, req.TrashRoot, folder, home, &res)
@@ -628,6 +687,18 @@ func (m *Manager) applyUnit(ctx context.Context, pr, req engine.LinkRequest, fol
 		return res, fmt.Errorf("the link worked but its state could not be saved: %w. Switching the folder on again is safe", err)
 	}
 	return res, nil
+}
+
+// adoptAfterDuplicate puts into the pair trash what a first link that ended on
+// two equal names moved away: that sync ran to its end. A failure to do so
+// becomes part of the reason.
+func adoptAfterDuplicate(pairTrash, stage, folder, home string, res *engine.Result) {
+	if res.Outcome != engine.DuplicateNames {
+		return
+	}
+	if err := adoptTrash(pairTrash, stage, folder, home, res); err != nil {
+		res.Message = strings.TrimSuffix(res.Message, ".") + ". " + err.Error()
+	}
 }
 
 // OffResult is what SwitchOff did.

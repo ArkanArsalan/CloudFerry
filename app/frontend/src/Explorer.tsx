@@ -5,8 +5,8 @@ import { Empty, Notice, Skeleton, errText } from "./ui";
 import { Icon } from "./icons";
 import { formatBytes, relativeTime } from "./model";
 import {
-  ActionId, actionsFor, baseName, BIG_FILE, canDropInto, clashes, Clipboard, crumbs, hasTime, isExistsError, joinPath, leavesComputer, lockReason,
-  nameError, NO_SELECTION, parentPath, pasteBlocker, plural, select, Selection, sizeText, syncBadge,
+  ActionId, actionsFor, baseName, BIG_FILE, canDropInto, clashes, Clipboard, crumbs, hasTime, isExistsError, isGoogleDoc, joinPath, leavesComputer,
+  lockReason, nameError, NO_SELECTION, parentPath, pasteBlocker, plural, select, Selection, sizeText, syncBadge, takeBlocker,
 } from "./explorer";
 import { watchJob } from "./cloudJobs";
 import ExplorerMenu, { MenuItem } from "./ExplorerMenu";
@@ -82,6 +82,8 @@ export default function Explorer(props: { store: Store }) {
   const entries = listing?.entries ?? [];
   const order = entries.map((e) => e.name);
   const selected = entries.filter((e) => sel.names.includes(e.name));
+  const doc = selected.find(isGoogleDoc);
+  const docWhy = doc ? lockReason(doc) : "";
   const pathOf = (e: CloudEntry) => joinPath(path, e.name);
   const localDir = listing?.local_dir ?? "";
   const bin = listing?.bin ?? "";
@@ -140,7 +142,11 @@ export default function Explorer(props: { store: Store }) {
     }, (m) => { toast(m, "bad"); resolve(null); }));
   };
 
+  /** There is no link per file: the web page of the cloud opens, and the user finds the document there. */
+  const openWeb = (e: CloudEntry) => api.openInCloud(pairName).then(() => toast(`Opened ${cloud} in your browser. Look for "${e.name}" there.`, "info"), fail);
+
   const openItem = async (e: CloudEntry) => {
+    if (isGoogleDoc(e)) { openWeb(e); return; }
     if (e.is_dir) { go(pathOf(e)); return; }
     if (e.size > BIG_FILE) {
       const yes = await ask<boolean>((done) => (
@@ -206,8 +212,8 @@ export default function Explorer(props: { store: Store }) {
   };
 
   const take = (cut: boolean, items: CloudEntry[]) => {
-    const locked = cut ? items.find((e) => e.locked) : undefined;
-    if (locked) { setActionErr(lockReason(locked)); return; }
+    const why = takeBlocker(cut, items);
+    if (why) { setActionErr(why); return; }
     setActionErr("");
     setClip({ pair: pairName, cut, dir: path, localDir, items });
   };
@@ -254,6 +260,7 @@ export default function Explorer(props: { store: Store }) {
 
   const run = (id: ActionId, items: CloudEntry[]) => {
     switch (id) {
+      case "web": openWeb(items.find(isGoogleDoc) ?? items[0]); break;
       case "open": openItem(items[0]); break;
       case "show": api.showLocal(pairName, joinPath(localDir, items[0].name)).catch(fail); break;
       case "download": download(items); break;
@@ -269,6 +276,7 @@ export default function Explorer(props: { store: Store }) {
   };
 
   const menuEntry: Record<ActionId, Omit<MenuItem, "run">> = {
+    web: { label: `Open in ${cloud}`, icon: "external" },
     open: { label: "Open", icon: "external", keys: "Enter" },
     show: { label: "Show in Files", icon: "folder" },
     download: { label: "Save to computer…", icon: "download" },
@@ -339,6 +347,7 @@ export default function Explorer(props: { store: Store }) {
       else if (selected.length) take(k === "x", selected);
     }
     else if (e.key === "Escape") { setSel(NO_SELECTION); if (clip?.cut) setClip(null); }
+    else if (e.key === "F2" && docWhy) { e.preventDefault(); setActionErr(docWhy); }
     else if (e.key === "F2" && selected.length === 1 && canWrite && !selected[0].locked) { e.preventDefault(); setRenaming(selected[0].name); }
     else if (e.key === "Delete" && selected.length && canWrite && actionsFor(selected, { bin, localDir }).actions.includes("delete")) { e.preventDefault(); remove(selected); }
     else if (e.key === "Delete" && selected.length) { setActionErr(actionsFor(selected, { bin, localDir }).note); }
@@ -384,7 +393,11 @@ export default function Explorer(props: { store: Store }) {
   const dragged = useRef<CloudEntry[]>([]);
   const dragStart = (ev: DragEvent, e: CloudEntry) => {
     const items = sel.names.includes(e.name) ? selected : [e];
-    if (!canWrite || items.some((x) => x.locked)) { ev.preventDefault(); return; }
+    if (!canWrite || items.some((x) => x.locked)) {
+      ev.preventDefault();
+      if (items.some(isGoogleDoc)) setActionErr(takeBlocker(true, items));
+      return;
+    }
     if (!sel.names.includes(e.name)) setSel({ names: [e.name], anchor: e.name });
     dragged.current = items;
     ev.dataTransfer.setData(DRAG, String(items.length));
@@ -442,7 +455,7 @@ export default function Explorer(props: { store: Store }) {
         <div className="xp-toolbar" role="toolbar" aria-label="File actions">
           <button onClick={newFolder} disabled={!canWrite}><Icon name="folder-plus" size={16} /> New folder</button>
           <button onClick={() => pickUpload(false)} disabled={!canWrite}><Icon name="upload" size={16} /> Upload</button>
-          <button onClick={() => download(selected)} disabled={!selected.length}><Icon name="download" size={16} /> Download</button>
+          <button onClick={() => download(selected)} disabled={!selected.length || !!doc} title={docWhy || undefined}><Icon name="download" size={16} /> Download</button>
           <button className="xp-tool" aria-label="More actions" title="More actions" aria-haspopup="menu" disabled={!listing}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(selected.map((x) => x.name), r.left, r.bottom + 4); }}>
             <Icon name="more" size={16} />
@@ -496,13 +509,14 @@ export default function Explorer(props: { store: Store }) {
                           onClick={(ev) => { setSel(select(sel, order, e.name, { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey })); setCursor(e.name); ev.currentTarget.focus(); }}
                           onDoubleClick={(ev) => { if (!ev.ctrlKey && !ev.shiftKey) openItem(e); }}
                           onKeyDown={(ev) => rowKey(ev, e)} onFocus={() => setCursor(e.name)} onContextMenu={(ev) => contextMenu(ev, e)}>
-                          <span className="xp-icon"><Icon name={e.is_dir ? "folder" : "file"} size={18} /></span>
+                          <span className="xp-icon"><Icon name={e.is_dir ? "folder" : isGoogleDoc(e) ? "doc" : "file"} size={18} /></span>
                           <span className="xp-name">
                             {e.is_dir && <span className="sr-only">Folder </span>}
                             {renaming === e.name
                               ? <RenameInput name={e.name} isDir={e.is_dir} onDone={(v) => { if (v === null) { setRenaming(""); requestAnimationFrame(() => focusRow(e.name)); } else rename(e, v); }} />
                               : e.name}
                             {badge && <span className={e.sync === "on" ? "chip ok" : "chip xp-tag"}>{e.sync === "on" && <Icon name="check" size={12} />}{badge}</span>}
+                            {isGoogleDoc(e) && <span className="chip xp-tag"><Icon name="external" size={12} />Google file</span>}
                             {isCut && <span className="chip xp-tag">Cut</span>}
                           </span>
                           <span className="xp-size">{sizeText(e.is_dir, e.size, formatBytes)}</span>
@@ -520,6 +534,7 @@ export default function Explorer(props: { store: Store }) {
               selected.length
                 ? `${selected.length === 1 ? `"${selected[0].name}" selected` : `${selected.length} items selected`}${selSize ? ` (${formatBytes(selSize)})` : ""}.`
                 : entries.length ? `${plural(entries.length, "item")}.` : "",
+              docWhy,
               clip && clip.pair === pairName
                 ? `${plural(clip.items.length, "item")} ${clip.cut ? "cut" : "copied"}, Ctrl+V pastes.`
                 : !selected.length && entries.length ? "Double-click to open, right-click for actions." : "",

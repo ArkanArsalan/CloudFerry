@@ -8,5 +8,5 @@ Icon=cloudferry
 StartupWMClass=io.github.arkanarsalan.cloudferry
 Terminal=false
 Categories=Network;FileTransfer;
-Keywords=iCloud;OneDrive;sync;cloud;
+Keywords=iCloud;OneDrive;Google Drive;sync;cloud;
 StartupNotify=false

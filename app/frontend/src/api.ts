@@ -53,11 +53,13 @@ export interface MockStart {
   twofaError?: string;
   signInDialog?: boolean;
   /** The cloud chosen in setup (default iCloud). */
-  provider?: "onedrive";
+  provider?: "onedrive" | "gdrive";
   /** The browser sign-in waiting, or its error, at first paint. */
   browser?: { waiting?: boolean; error?: string };
-  /** Opens the "Switch cloud" confirmation in Settings. */
-  switchDialog?: boolean;
+  /** Opens the "Switch cloud" confirmation in Settings, for this cloud. */
+  switchDialog?: "icloud" | "onedrive" | "gdrive";
+  /** Opens the Google key section in Settings. */
+  keyForm?: boolean;
   /** Opens a dialog on a folder row at first paint (screenshots). */
   dialog?: { kind: "quick" | "review"; key: string };
 }
@@ -123,6 +125,10 @@ export interface Api {
   openAuthURL(url: string): Promise<void>;
   /** Signs out and changes the cloud of a home pair; nothing is deleted (spec #6). */
   switchProvider(pair: string, provider: string): Promise<Pair>;
+  /** Saves the user's own Google key, or removes it (both empty); a change signs the pair out (spec #10). */
+  setProviderKey(pair: string, clientID: string, clientSecret: string): Promise<Pair>;
+  /** Opens rclone's guide for making a Google key in the browser. */
+  openGoogleKeyGuide(): Promise<void>;
   getStartup(): Promise<Startup>;
   setStartup(on: boolean): Promise<Startup>;
   /** Removes the saved sign-in and pauses the pair; nothing is deleted (D-053). */

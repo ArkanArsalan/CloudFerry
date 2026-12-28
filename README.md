@@ -3,11 +3,11 @@
 [![CI](https://github.com/ArkanArsalan/CloudFerry/actions/workflows/ci.yml/badge.svg)](https://github.com/ArkanArsalan/CloudFerry/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**Carries your files between iCloud Drive or OneDrive and your Linux desktop, both ways.**
+**Carries your files between iCloud Drive, OneDrive or Google Drive and your Linux desktop, both ways.**
 
 ![CloudFerry status window](docs/screenshots/10-status-ok-light.png)
 
-Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in your home folder (Documents, Pictures, ...) in step with iCloud Drive, in the background, and never loses a file quietly. It can use **OneDrive** instead (personal, work or school account; your own OneDrive, no SharePoint): you pick one cloud at setup and can switch in Settings. Where this page says iCloud, the same holds for OneDrive unless noted.
+Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in your home folder (Documents, Pictures, ...) in step with iCloud Drive, in the background, and never loses a file quietly. It can use **OneDrive** (personal, work or school account; your own OneDrive, no SharePoint) or **Google Drive** (your own My Drive, no shared drives) instead: you pick one cloud at setup and can switch in Settings. Where this page says iCloud, the same holds for OneDrive and Google Drive unless noted.
 
 > **Version 1.0.0** ([download](#download)). Works on Fedora, Ubuntu, Debian, Linux Mint, Arch, openSUSE and other current distributions; tested most on Fedora with GNOME. Try it on a test folder first, and keep a backup of anything you cannot lose.
 
@@ -113,8 +113,8 @@ The script needs no sudo. If something is missing it prints the exact install co
 ## First start
 
 1. Open **CloudFerry** from the app menu.
-2. **Welcome**, then choose your cloud (iCloud Drive or OneDrive) and the cloud folder name (the default `Fedora Link` is fine).
-3. **Sign in**. iCloud: your Apple ID and password, then the code Apple sends to your devices. OneDrive: **Sign in with Microsoft** in your web browser (CloudFerry never sees the password).
+2. **Welcome**, then choose your cloud (iCloud Drive, OneDrive or Google Drive) and the cloud folder name (the default `Fedora Link` is fine).
+3. **Sign in**. iCloud: your Apple ID and password, then the code Apple sends to your devices. OneDrive and Google Drive: **Sign in with Microsoft** or **Sign in with Google** in your web browser (CloudFerry never sees the password).
 4. **Choose folders**: switch on the home folders you want to sync. Nothing moves yet.
 5. Each folder is checked against iCloud. Read the summary and press **Start**. The first sync begins.
 
@@ -172,6 +172,9 @@ These are tested and are not switched off by any setting:
 
 - Fedora with GNOME only for now. One cloud at a time.
 - OneDrive refuses some names (for example `CON`, `desktop.ini`, `~$...`); they are not synced. OneDrive for work or school may rewrite Office files on upload.
+- Google Docs, Sheets and Slides stay in Google Drive: they are not synced, and the Cloud tab only offers to open Google Drive.
+- Google Drive allows two files with the same name in one folder. CloudFerry stops that folder until you rename one.
+- Google Drive needs your own free Google key (a client ID and secret). Setup asks for it once and links to [rclone's guide](https://rclone.org/drive/#making-your-own-client-id).
 - **Every synced file is downloaded in full.** Download-on-click is planned for v2.0. Mind your disk space.
 - **Advanced Data Protection** accounts are not supported (rclone's iCloud backend cannot read them).
 - Apple's sign-in expires about every 30 days. CloudFerry notices and asks you to sign in again.
@@ -203,7 +206,7 @@ It stops the service and removes the programs, menu entry and Nautilus extension
 - Your Apple ID password goes only to Apple's servers. CloudFerry does not store it; only the session that Apple returns is kept.
 - CloudFerry keeps its own rclone configuration, encrypted, in `~/.config/cloudferry/`. The key is in the GNOME keyring (login keyring, entry "CloudFerry"). It never reads or writes your own rclone config.
 - Settings: `~/.config/cloudferry/`. State and history: `~/.local/state/cloudferry/`. Trash: `~/.local/share/cloudferry/trash/`.
-- Your files go to the cloud you chose (iCloud or OneDrive) and nowhere else. This tool uses rclone's `iclouddrive` and `onedrive` backends.
+- Your files go to the cloud you chose (iCloud, OneDrive or Google Drive) and nowhere else. This tool uses rclone's `iclouddrive`, `onedrive` and `drive` backends.
 
 ## Contributing, building and tests
 
@@ -221,4 +224,4 @@ Tests never use a real cloud account. Security issues: [SECURITY.md](SECURITY.md
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE). CloudFerry is not affiliated with, endorsed by or sponsored by Apple. iCloud is a trademark of Apple Inc.; OneDrive is a trademark of Microsoft Corporation, which does not endorse CloudFerry either. CloudFerry uses [rclone](https://rclone.org) (MIT license) to talk to iCloud.
+Apache-2.0, see [LICENSE](LICENSE). CloudFerry is not affiliated with, endorsed by or sponsored by Apple. iCloud is a trademark of Apple Inc.; OneDrive is a trademark of Microsoft Corporation and Google Drive is a trademark of Google LLC; neither endorses CloudFerry. CloudFerry uses [rclone](https://rclone.org) (MIT license) to talk to iCloud.

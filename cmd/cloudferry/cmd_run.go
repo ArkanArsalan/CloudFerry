@@ -58,6 +58,8 @@ type stateWriter struct {
 
 	rules    *notifyRules // nil: notifications are off
 	provider string
+	// rcloneConf is CloudFerry's own rclone config, for own_key.
+	rcloneConf string
 }
 
 func (sw *stateWriter) onChange(st syncer.Status) {
@@ -198,11 +200,13 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		return fail(fmt.Errorf("cannot watch the local folder: %w", err))
 	}
 	w.SkipMount = mountLookup()
-	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}, rules: rules, provider: p.Provider}
+	sw := &stateWriter{log: log, path: pp.State, name: p.Name, st: st, w: w, logged: map[string]bool{}, rules: rules, provider: p.Provider,
+		rcloneConf: filepath.Join(a.env.Dirs.Config, config.OwnConfigName)}
 	cfg := syncer.Config{AuthHelp: authHelp(p),
 		Name: p.Name, Request: a.request(p, local, pp),
 		Debounce: p.Debounce, MaxWait: p.MaxWait, PollInterval: p.PollInterval,
 		Linked: st.Linked, Paused: st.Paused || st.SignedOut || st.Unchecked, OnChange: sw.onChange,
+		DuplicateStop: duplicateStop(st.Status),
 		OnPanic: func(where string, v any, stack []byte) {
 			log.Error("internal error: a panic was recovered; the other folders keep running", "pair", p.Name, "where", where, "panic", fmt.Sprint(v), "stack", string(stack))
 		},
@@ -241,7 +245,7 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 		if err != nil {
 			return
 		}
-		if r.Outcome == engine.OK || r.Outcome == engine.PartlyBlocked {
+		if r.Outcome == engine.OK || r.Outcome == engine.PartlyBlocked || r.Outcome == engine.DuplicateNames {
 			pd.clearAuthFail()
 		}
 		setErrs(r.ErrorPaths, false)
@@ -288,6 +292,18 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 	}
 	pd.lock, pd.j, pd.s = lock, j, s
 	return pd, nil
+}
+
+// duplicateStop is the reason of a same-name stop in the saved status, "" if
+// the last finished run was not one.
+func duplicateStop(st *syncer.Status) string {
+	if st == nil || st.Outcome != engine.DuplicateNames.String() {
+		return ""
+	}
+	if st.Reason == "" { // saved while a retry was running
+		return describeOutcome(engine.DuplicateNames, st.Name, 0)
+	}
+	return st.Reason
 }
 
 // runDaemon runs until ctx is cancelled. Exit 0 after a clean stop; 1 if

@@ -151,6 +151,9 @@ const ProjectURL = "https://github.com/ArkanArsalan/CloudFerry"
 // OpenProjectPage opens CloudFerry's GitHub page in the browser (About).
 func (s *Service) OpenProjectPage() error { return s.open(ProjectURL) }
 
+// OpenGoogleKeyGuide opens rclone's guide for making one's own Google key.
+func (s *Service) OpenGoogleKeyGuide() error { return s.open(api.GoogleKeyGuideURL) }
+
 // DefaultFolder is the suggested local folder of the first-run flow: ~/Fedora Link.
 func (s *Service) DefaultFolder() string {
 	home, err := os.UserHomeDir()
@@ -186,6 +189,12 @@ func (s *Service) OpenAuthURL(url string) error {
 // SwitchProvider signs the pair out and makes it use another cloud; nothing is deleted.
 func (s *Service) SwitchProvider(pair, provider string) (api.Pair, error) {
 	return s.client.SwitchProvider(pair, provider)
+}
+
+// SetProviderKey saves the user's own Google key (both empty removes it) and
+// signs the pair out if it changed; nothing is deleted.
+func (s *Service) SetProviderKey(pair, clientID, clientSecret string) (api.Pair, error) {
+	return s.client.SetProviderKey(pair, clientID, clientSecret)
 }
 
 // LoginContinue answers the question of the previous sign-in step.

@@ -158,6 +158,9 @@ func (c *cloudCLI) ls(args []string) error {
 		case "off":
 			note = "(not synced)"
 		}
+		if e.GoogleDoc {
+			size, note = "-", "(Google document)"
+		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", name, size, mod, note)
 	}
 	return tw.Flush()

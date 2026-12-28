@@ -80,6 +80,7 @@ func pairOf(d *pairDaemon) api.Pair {
 	linked, watchFail, authOK, signedOut := d.sw.st.Linked, d.sw.watchFail, d.sw.st.authOK(), d.sw.st.SignedOut
 	moveNote, signOutNote, fail := d.sw.st.CloudMove.note(), d.sw.signOutNote, d.sw.authFail
 	unchecked := d.sw.st.Unchecked
+	keyState, conf := d.sw.st, d.sw.rcloneConf
 	d.sw.mu.Unlock()
 	p := d.pairSnap()
 	if fail != nil {
@@ -111,6 +112,7 @@ func pairOf(d *pairDaemon) api.Pair {
 		Pending: st.Pending, Conflicts: st.Conflicts, WouldDelete: st.WouldDelete,
 		Skipped: d.w.Skipped(), Unreadable: d.w.Unreadable(), WebURL: webURL, AuthHelp: authHelp(p), AuthAgeDays: authAgeDays(authOK, time.Now()),
 		SignedOut:   signedOut,
+		OwnKey:      p.Provider == "gdrive" && p.OwnRemote && ownKeyShown(keyState, conf),
 		CanSignIn:   canSignIn(p),
 		CloudFolder: p.RemotePath, CloudFolderNote: moveNote,
 	}

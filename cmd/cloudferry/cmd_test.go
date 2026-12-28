@@ -97,6 +97,12 @@ func (e *testEnv) statePath() string {
 func (e *testEnv) linked(t *testing.T) {
 	t.Helper()
 	e.needRclone(t)
+	e.linkFiles(t)
+}
+
+// linkFiles is linked without the testremote config.
+func (e *testEnv) linkFiles(t *testing.T) {
+	t.Helper()
 	e.put(t, e.local, "a.txt", "aaa")
 	e.put(t, e.local, "b.txt", "bbb")
 	e.put(t, filepath.Join(e.remote, "CF"), "c.txt", "ccc")
@@ -281,6 +287,7 @@ func TestConfirmDeletesOnlyWhenBlockedByGuard(t *testing.T) {
 		"no status":      {Linked: true},
 		"idle":           {Linked: true, Status: &syncer.Status{State: syncer.StateIdle, Outcome: "OK"}},
 		"other block":    {Linked: true, Status: &syncer.Status{State: syncer.StateBlocked, Outcome: "AccessCheckFailed"}},
+		"same names":     {Linked: true, Status: &syncer.Status{State: syncer.StateBlocked, Outcome: "DuplicateNames"}},
 		"guard but idle": {Linked: true, Status: &syncer.Status{State: syncer.StateIdle, Outcome: "DeleteGuard"}},
 	} {
 		if err := checkConfirmDeletes("t", st); err == nil || !strings.Contains(err.Error(), "not blocked by the delete guard") {

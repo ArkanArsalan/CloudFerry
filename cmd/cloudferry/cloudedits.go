@@ -272,7 +272,7 @@ func (b *daemonBackend) editDir(pair, id string) (string, editRecord, error) {
 func cloudHas(ents []rclonecmd.Entry, rec editRecord) (same bool) {
 	_, name := splitCloud(rec.Path)
 	return slices.ContainsFunc(ents, func(e rclonecmd.Entry) bool {
-		return e.Name == name && !e.IsDir && e.Size == rec.Size && e.ModTime.Equal(rec.ModTime)
+		return e.Name == name && !e.IsDir && !isGoogleDoc(rec.Provider, e) && e.Size == rec.Size && e.ModTime.Equal(rec.ModTime)
 	})
 }
 
@@ -436,15 +436,15 @@ func (b *daemonBackend) uploadEdit(r *jobRun, s cloudScope, dir string, rec edit
 	if err != nil && !errors.Is(err, api.ErrNotFound) {
 		return err
 	}
+	if _, err := findEntry(s.p.Provider, ents, rec.Path, false); errors.Is(err, errSameName) {
+		return err // replacing would hit whichever of the two rclone picks
+	}
 	target, opts := rec.Path, rclonecmd.CopyOpts{Immutable: true}
 	if cloudHas(ents, rec) {
 		opts = rclonecmd.CopyOpts{Replace: true}
 	} else {
-		taken := map[string]bool{}
-		for _, e := range ents {
-			taken[foldName(e.Name)] = true
-		}
-		if taken[foldName(base)] {
+		taken := takenBy(s.p.Provider, ents)
+		if _, used := taken[foldName(base)]; used {
 			ext := path.Ext(base)
 			if ext == base || len(ext) > 32 {
 				ext = ""
@@ -473,7 +473,7 @@ func (b *daemonBackend) uploadEdit(r *jobRun, s cloudScope, dir string, rec edit
 		rec.Size = -1 // if it cannot be read back, the next upload is a conflicted copy
 		if ents, err := b.cloudEntries(ctx, s, folder); err == nil {
 			for _, e := range ents {
-				if e.Name == base && !e.IsDir {
+				if e.Name == base && !e.IsDir && !isGoogleDoc(rec.Provider, e) {
 					rec.Size, rec.ModTime = e.Size, e.ModTime
 				}
 			}

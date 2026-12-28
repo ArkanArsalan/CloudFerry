@@ -39,15 +39,21 @@ func New(inner engine.Engine) *Engine { return &Engine{inner: inner} }
 // autoNew switches on the new folders that exist on one side only (D-046
 // (c)): a trivially safe first link, as nothing is on the other side. Nothing
 // is done when anything about it is unexpected (the folder then stays "new"
-// and asks the user). Full runs only; the caller holds the pair lock.
-func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
+// and asks the user). Full runs only; the caller holds the pair lock. The
+// result holds the reason to stop for each folder the cloud has twice.
+func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) (twins map[string]string) {
 	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile, KeepBoth: req.KeepBoth}
 	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck}
 	_, fl, err := m.List(ctx, pr)
 	if err != nil {
-		return
+		return nil
 	}
+	twins = map[string]string{}
 	for _, f := range fl {
+		if f.Twin != "" {
+			twins[f.Name] = f.Twin
+			continue
+		}
 		if f.State != "new" || (f.Where != "local" && f.Where != "cloud") || ctx.Err() != nil {
 			continue
 		}
@@ -64,6 +70,7 @@ func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) {
 	if ns, err := (Store{req.WorkDir}).Load(); err == nil {
 		*st = ns
 	}
+	return twins
 }
 
 // homeHas reports whether HomeDir holds a visible folder (not a symlink) called name.
@@ -180,11 +187,12 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if req.Dest == "" || !filepath.IsAbs(req.Local) || req.WorkDir == "" || req.TrashRoot == "" {
 		return engine.Result{}, fmt.Errorf("%w: units: Local, Dest, WorkDir and TrashRoot are required", engine.ErrCannotRun)
 	}
+	var twins map[string]string // folders the cloud has twice, when this run lists it
 	if e.Lister != nil && len(req.Only) == 0 && !req.ForceDeletes {
 		if st.HomeMode {
-			e.autoNewHome(ctx, req, &st)
+			twins = e.autoNewHome(ctx, req, &st)
 		} else {
-			e.autoNew(ctx, req, &st)
+			twins = e.autoNew(ctx, req, &st)
 		}
 	}
 	// Prepare every filters file before any unit runs, so a rule that cannot
@@ -225,10 +233,10 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		last, hadLast := u.lastOutcome()
 		// I4: the force flag goes only to a unit the guard blocked last time.
 		ur.ForceDeletes = req.ForceDeletes && hadLast && last == engine.DeleteGuard
-		// A unit the guard or an access check stopped is skipped by automatic
-		// runs: it would only trip again. A user-started run retries it,
-		// still guarded unless the force rule above applies. Nothing about
-		// the unit changes while it is skipped.
+		// A unit the guard, an access check or two equal names stopped is
+		// skipped by automatic runs: it would only trip again. A user-started
+		// run retries it, still guarded unless the force rule above applies.
+		// Nothing about the unit changes while it is skipped.
 		if hadLast && isBlockedOutcome(last) && !req.UserStarted && !req.ForceDeletes {
 			why := u.LastMessage
 			if why == "" {
@@ -238,6 +246,14 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			return false, nil
 		}
 		var res engine.Result
+		// The run of one of two folders of a name cannot see the other, and
+		// rclone may work in either.
+		if why := twins[u.Folder]; why != "" {
+			res = engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why}
+			m.add(u.Folder, label, res)
+			u.LastOutcome, u.LastMessage = res.Outcome.String(), res.Message
+			return false, store.Save(st)
+		}
 		if u.Home != "" || (st.HomeMode && u.Folder == "") { // D-046: the path checks run before every run
 			want, what := u.Home, "home folder "+u.Folder
 			if u.Folder == "" { // home mode root unit: the home folder itself
@@ -406,7 +422,7 @@ func adoptTrash(pairTrash, stage, folder, home string, res *engine.Result) error
 
 // isBlockedOutcome: the unit needs the user, and nothing else is wrong with it.
 func isBlockedOutcome(o engine.Outcome) bool {
-	return o == engine.DeleteGuard || o == engine.AccessCheckFailed
+	return o == engine.DeleteGuard || o == engine.AccessCheckFailed || o == engine.DuplicateNames
 }
 
 // merger collects unit results into one engine.Result.
@@ -419,7 +435,7 @@ type merger struct {
 	targeted bool                 // a targeted run (Request.Only): units it does not name were not looked at
 	okRuns   int                  // units that finished OK
 	other    bool                 // a unit failed in a way that is not "blocked"
-	blocked  []engine.BlockedUnit // units the guard or an access check stopped (run or skipped)
+	blocked  []engine.BlockedUnit // units that are stopped until the user acts (run or skipped)
 	needs    []string             // "folder X needs you: why", same order
 }
 
@@ -442,6 +458,11 @@ func severity(o engine.Outcome) int {
 		return 3
 	case engine.LockHeld:
 		return 2
+	// Lowest: a same-name stop must not take over the pair's outcome, or a
+	// passing failure elsewhere is never retried and a guard stop beside it
+	// cannot be confirmed.
+	case engine.DuplicateNames:
+		return 1
 	}
 	return 0 // OK
 }
@@ -526,7 +547,11 @@ func (m *merger) add(folder, label string, r engine.Result) {
 		if why == "" {
 			why = r.Outcome.String()
 		}
-		m.failed = append(m.failed, label+": "+why)
+		sep := ": "
+		if r.Outcome == engine.DuplicateNames { // it often shows beside another folder's outcome
+			sep = " needs you: "
+		}
+		m.failed = append(m.failed, label+sep+why)
 	}
 	if !m.have || severity(r.Outcome) > severity(m.worst) {
 		m.worst = r.Outcome

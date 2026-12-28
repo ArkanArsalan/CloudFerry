@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   actionsFor, baseName, canDropInto, clashes, crumbs, hasTime, jobPercent, jobTitle, joinPath, leavesComputer, nameError, NO_SELECTION,
-  parentPath, pasteBlocker, pendingEdits, select, sizeText, splitPath, syncBadge, uploadedText,
+  isGoogleDoc, localText, lockReason, parentPath, pasteBlocker, pendingEdits, select, sizeText, splitPath, syncBadge, syncText, takeBlocker, uploadedText,
 } from "./explorer.ts";
 
 test("splitPath ignores empty parts", () => {
@@ -123,4 +123,37 @@ test("uploadedText follows where the upload went", () => {
   assert.equal(uploadedText(e("conflict"), "d/a.txt"), 'Uploaded "a.txt" under its original name.');
   assert.equal(uploadedText(e("modified"), "d/a.txt"), "");
   assert.equal(uploadedText(e("conflict"), undefined), "");
+});
+
+const doc = f("Plan", { locked: "google_doc", size: -1 });
+const why = "Google Docs, Sheets and Slides stay in Google Drive; open them there.";
+
+test("a Google document only opens in Google Drive or shows its properties", () => {
+  assert.equal(isGoogleDoc(doc), true);
+  assert.equal(isGoogleDoc(f("x")), false);
+  assert.equal(lockReason(doc), why);
+  const all = { bin: "Google Drive bin", localDir: "/h", canPaste: true };
+  assert.deepEqual(actionsFor([doc], all), { actions: ["web", "properties"], note: why });
+  // A mixed selection too, and the document's reason wins over another lock.
+  const mixed = [f("Documents", { is_dir: true, locked: "synced_folder" }), f("x"), doc];
+  assert.deepEqual(actionsFor(mixed, all), { actions: ["web", "properties"], note: why });
+  assert.ok(!actionsFor([f("x")], all).actions.includes("web"));
+});
+
+test("a Google document can be neither cut nor copied", () => {
+  assert.equal(takeBlocker(true, [f("x"), doc]), why);
+  assert.equal(takeBlocker(false, [doc]), why);
+  assert.equal(takeBlocker(false, [f("m", { locked: "marker" })]), "");
+  assert.match(takeBlocker(true, [f("m", { locked: "marker" })]), /keep your files safe/);
+  assert.equal(takeBlocker(true, [f("x")]), "");
+});
+
+test("a Google document in a synced folder is not on this computer", () => {
+  assert.equal(localText(doc, "/h/Docs"), "Not synced: it stays in Google Drive");
+  assert.equal(syncText(doc, "/h/Docs"), "Not synced");
+  assert.equal(localText(f("x"), "/h/Docs"), "/h/Docs/x");
+  assert.equal(localText(f("x", { sync: "off" }), "/h"), "Not synced");
+  assert.equal(syncText(f("x"), "/h"), "Synced with this folder");
+  assert.equal(syncText(f("x"), ""), "Not synced");
+  assert.equal(syncText(f("d", { sync: "on" }), "/h"), "On");
 });

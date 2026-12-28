@@ -25,27 +25,28 @@ func (b *daemonBackend) cloudFolder(ctx context.Context, s cloudScope, dir strin
 	if s.locked(dir, true) == api.LockedMarker {
 		return protectedErr(dir, api.LockedMarker)
 	}
-	srcs, err := b.cloudSources(ctx, s, []string{dir})
+	parent, _ := splitCloud(dir)
+	ents, err := b.cloudEntries(ctx, s, parent)
 	if err != nil {
 		return err
 	}
-	if !srcs[0].isDir {
+	e, err := findEntry(s.p.Provider, ents, dir, true)
+	if err != nil {
+		return err
+	}
+	if !e.IsDir {
 		return badRequest("%q is not a folder", dir)
 	}
 	return nil
 }
 
 // cloudTaken are the folded names in a cloud folder.
-func (b *daemonBackend) cloudTaken(ctx context.Context, s cloudScope, dir string) (map[string]bool, error) {
+func (b *daemonBackend) cloudTaken(ctx context.Context, s cloudScope, dir string) (takenNames, error) {
 	ents, err := b.cloudEntries(ctx, s, dir)
 	if err != nil {
 		return nil, err
 	}
-	taken := map[string]bool{}
-	for _, e := range ents {
-		taken[foldName(e.Name)] = true
-	}
-	return taken, nil
+	return takenBy(s.p.Provider, ents), nil
 }
 
 // uploadSources checks files and folders of this computer.

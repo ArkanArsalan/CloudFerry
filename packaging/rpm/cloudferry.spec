@@ -13,7 +13,7 @@
 Name:           cloudferry
 Version:        1.0.0
 Release:        1%{?dist}
-Summary:        Two-way cloud file sync for iCloud Drive and OneDrive
+Summary:        Two-way cloud file sync for iCloud Drive, OneDrive and Google Drive
 # CloudFerry is Apache-2.0. The binaries also contain vendored Go modules and the frontend
 # (see packaging/rpm/THIRD-PARTY-LICENSES.md): MIT, BSD-2-Clause, BSD-3-Clause, ISC.
 License:        Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC
@@ -44,7 +44,7 @@ Requires:       gtk4
 Requires:       webkitgtk6.0
 
 %description app
-The CloudFerry window and tray icon: connect iCloud or OneDrive, choose folders, see sync
+The CloudFerry window and tray icon: connect iCloud, OneDrive or Google Drive, choose folders, see sync
 status, restore trashed files. It talks to the running daemon. On GNOME the tray
 icon needs the AppIndicator extension.
 

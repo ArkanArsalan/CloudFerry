@@ -1,4 +1,4 @@
-// Settings > Cloud: the confirmation of "Switch to OneDrive / iCloud Drive" (FR-43).
+// Settings > Cloud: the confirmation of "Switch to <another cloud>" (FR-43).
 import { useState } from "react";
 import { api, Pair } from "./api";
 import { Dialog, errText } from "./ui";

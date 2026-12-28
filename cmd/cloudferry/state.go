@@ -32,6 +32,10 @@ type pairState struct {
 	// nothing syncs until one does.
 	AccountID string `json:"account_id,omitempty"`
 	Unchecked bool   `json:"account_unchecked,omitempty"`
+	// OwnKey: the user's own Google key is in the rclone config (FR-46), as of
+	// its generation OwnKeyGen (see configGeneration).
+	OwnKey    bool   `json:"own_key,omitempty"`
+	OwnKeyGen string `json:"own_key_gen,omitempty"`
 	// AuthOKAt is when the cloud sign-in was last confirmed: the last
 	// successful sync, link or login (FR-22). Zero in files from before v0.3.
 	AuthOKAt  time.Time      `json:"auth_ok_at,omitempty"`

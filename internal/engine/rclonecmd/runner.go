@@ -44,7 +44,11 @@ type Runner struct {
 	PasswordCommand string
 	// InnerMounts lists mount points strictly inside local. nil skips the check (tests).
 	InnerMounts func(local string) ([]string, error)
-	StopTimeout time.Duration // default 35 s
+	// DuplicatePlace names the cloud folder of dest in the message about two
+	// items with one name. "" means that cloud cannot hold them, so rclone's
+	// duplicate lines change nothing there. nil: every duplicate stops.
+	DuplicatePlace func(dest string) string
+	StopTimeout    time.Duration // default 35 s
 
 	verMu   sync.Mutex
 	version string // cached by Version
@@ -59,6 +63,27 @@ func (r *Runner) check() error {
 		return fmt.Errorf("rclonecmd: RcloneConfig must be absolute, got %q", r.RcloneConfig)
 	}
 	return nil
+}
+
+func (r *Runner) duplicatePlace(dest string) string {
+	if r.DuplicatePlace == nil {
+		return anyCloudFolder
+	}
+	return r.DuplicatePlace(dest)
+}
+
+// duplicateError is the error for two items with one name in rclone's JSON log
+// of a call on dest, nil if there are none or its cloud cannot have them.
+func (r *Runner) duplicateError(dest, log string) error {
+	st := newLogState(nil)
+	st.cloudFolder = r.duplicatePlace(dest)
+	for _, line := range strings.Split(log, "\n") {
+		st.add(line)
+	}
+	if st.cloudFolder == "" || st.first[sigDuplicate] == 0 {
+		return nil
+	}
+	return errors.New(st.duplicateMessage())
 }
 
 func validate(req engine.Request) error {
@@ -165,7 +190,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 	// D-045 a: fewer than DeleteFloor deletes never trip the guard.
 	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
-	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), trash, req.OnProgress)
+	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), false, req.Dest, trash, req.OnProgress)
 	if err == nil {
 		r.trashLosers(req, &res)
 	}
@@ -187,7 +212,7 @@ func (r *Runner) Crypt(store platform.Secrets) ConfigCrypt {
 
 // execute runs rclone with args, feeds its log to the classifier and returns
 // the typed engine.Result. It is the only place that starts a bisync process.
-func (r *Runner) execute(ctx context.Context, args []string, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
+func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
 	stop := r.StopTimeout
 	if stop <= 0 {
 		stop = DefaultStopTimeout
@@ -212,6 +237,7 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 	}
 
 	st := newLogState(onProgress)
+	st.resync = resync
 	var readers sync.WaitGroup
 	for _, rd := range []io.Reader{stdout, stderr} {
 		readers.Add(1)
@@ -254,6 +280,9 @@ func (r *Runner) execute(ctx context.Context, args []string, trash string, onPro
 
 	res := engine.Result{ExitCode: exit, TrashDir: trash, Duration: time.Since(start)}
 	st.mu.Lock()
+	if st.cloudFolder = r.duplicatePlace(dest); st.cloudFolder == "" {
+		st.first[sigDuplicate] = 0
+	}
 	res.Outcome, res.Message = classify(exit, interrupted, st)
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors

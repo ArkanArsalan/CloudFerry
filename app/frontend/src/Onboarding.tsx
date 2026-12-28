@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import { api, HomeFolderList, LinkPreview, MockStart, Pair, ROOT_KEY, SetupStep } from "./api";
-import { authFlow, cloudLabel, PROVIDERS, shortCloud, signInState } from "./cloud";
+import { authFlow, cloudLabel, PROVIDERS, shortCloud, signInState, syncNote } from "./cloud";
 import { CloudContext } from "./cloudContext";
 import { Notice, Skeleton, Spinner, Toggle, errText } from "./ui";
 import { Icon, folderIcon } from "./icons";
@@ -184,7 +184,7 @@ export default function Onboarding(props: {
         </div>
         {msg && <Notice tone="bad">{msg}</Notice>}
         {authPair && step !== "signin" && step !== "twofa" && (
-          <SignInPrompt pair={authPair} onSignIn={() => { setMsg(""); setAuthPair(undefined); setStep("signin"); }} />
+          <SignInPrompt pair={authPair} onSignIn={() => { setMsg(""); setAdded(authPair); setAuthPair(undefined); setStep("signin"); }} />
         )}
 
         {step === "welcome" && (
@@ -192,7 +192,7 @@ export default function Onboarding(props: {
             <div className="logo" aria-hidden="true"><Icon name="ferry" size={40} /></div>
             <h1>CloudFerry</h1>
             <p className="lead">Carries your files between your cloud and your desktop, both ways.</p>
-            <p className="muted">It keeps the folders you choose in your home folder in sync with iCloud Drive or OneDrive, in the background.</p>
+            <p className="muted">It keeps the folders you choose in your home folder in sync with iCloud Drive, OneDrive or Google Drive, in the background.</p>
             <button className="primary big" onClick={() => setStep("provider")}>Get started</button>
             <button className="quiet" onClick={onCancel}>Not now</button>
           </div>
@@ -236,6 +236,7 @@ export default function Onboarding(props: {
 
         {(step === "signin" || step === "twofa") && (
           <SignIn pair={pair} flow={flow} label={label} phase={phase} onPhase={(p) => setStep(p)} onDone={afterSignIn} onCancel={onCancel}
+            info={added} onPair={setAdded}
             preset={mock?.step === "signin" || mock?.step === "twofa" ? mock : undefined} />
         )}
 
@@ -243,6 +244,7 @@ export default function Onboarding(props: {
           <div>
             <h2>Choose folders</h2>
             <p className="muted">These are the folders in your home folder. Everything inside a folder you switch on is synced. Folders you leave off never leave this computer.</p>
+            {syncNote(label) && <p className="muted">{syncNote(label)}</p>}
             {!list ? <Skeleton rows={5} label="Loading your folders" /> : (
               <ul className="frows">
                 {root && <ChooseRow k={ROOT_KEY} title={ROOT_LABEL} sub={`${root.count} file${root.count === 1 ? "" : "s"}, not inside any folder`}

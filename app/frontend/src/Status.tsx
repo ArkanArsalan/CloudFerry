@@ -7,7 +7,7 @@ import { QuickDialog, ReviewDialog, StageDetail, inBetween } from "./Stages";
 import DeleteGuard from "./DeleteGuard";
 import { PairCard } from "./Legacy";
 import { formatBytes, guardFolders, guardStopped, percent, relativeTime } from "./model";
-import { Act, Banner as BannerData, bannerFor, setupSummary, whenText } from "./view";
+import { Act, Banner as BannerData, bannerFor, duplicateInCloud, folderStopMessage, setupSummary, whenText } from "./view";
 import { progressText, sizeText } from "./FolderRows";
 import { Store } from "./store";
 import { chipFor } from "./chip";
@@ -100,6 +100,7 @@ function BannerView(props: {
         {b.action === "checked" && <button className="primary" onClick={props.onJump}>Review</button>}
         {b.action === "checked" && props.checkedCount > 1 && <button disabled={store.busy} onClick={props.onStartAll}>Start all checked</button>}
         {b.action === "review" && <button className="primary danger-fill" onClick={props.onReview}>Review</button>}
+        {b.action === "web" && <button className="primary" onClick={() => store.act(() => api.openInCloud(b.pair!))}><Icon name="external" size={16} /> Open in {label}</button>}
         <button className={keyring ? "primary" : undefined} disabled={store.busy || allPaused || syncing || b.kind === "signin"} onClick={() => store.act(() => api.syncAll())}>
           <Icon name="sync" size={16} /> {keyring ? "Try again" : "Sync now"}
         </button>
@@ -207,6 +208,7 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
             const chip = chipFor(f as any, home, guarded && (guardNames.includes(key) || (guardNames.length === 0 && f.state === "on")), file, bannerKind);
             const prog = (f as any).progress as { bytes: number; total_bytes: number; file: string } | undefined;
             const pct = f.state === "linking" ? percent(prog as any) : null;
+            const sameName = f.state === "on" && (f as any).outcome === "DuplicateNames" ? folderStopMessage(home.reason, key) : "";
             return (
               <li key={key} className={`frow ${f.state !== "off" ? "on" : ""}`}>
                 <div className="frow-main">
@@ -227,6 +229,22 @@ function FolderList(props: { store: Store; home: Pair; bannerKind: BannerKind })
                 </div>
                 <StageDetail name={name} state={f.state} check={(f as any).check} ahead={Math.max(0, ahead(key))} busy={store.busy}
                   onCancel={() => doCancel(key)} onReview={() => setReviewFor(key)} onStart={() => doStart(key)} />
+                {sameName && (
+                  <div className="frow-link stopped">
+                    <div className="frow-bar"><span className="muted">{sameName}</span></div>
+                    <span className="stage-buttons">
+                      {!!home.web_url && duplicateInCloud(sameName) && (
+                        <button onClick={() => store.act(() => api.openInCloud(home.name))} aria-label={`Open in ${cloudName} to fix ${name}`}>
+                          <Icon name="external" size={16} /> Open in {cloudName}
+                        </button>
+                      )}
+                      <button disabled={store.busy || home.paused || home.state === "syncing"} onClick={() => store.act(() => api.syncNow(home.name))}
+                        aria-label={`Sync now and check ${name} again`}>
+                        <Icon name="sync" size={16} /> Sync now
+                      </button>
+                    </span>
+                  </div>
+                )}
                 {(f.state === "queued" || f.state === "linking") && (
                   <div className="frow-link">
                     <div className="frow-bar">

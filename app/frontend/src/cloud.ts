@@ -1,19 +1,20 @@
-// Plain helpers about the two clouds (specs #6, #7): names, wording, sign-in state and the browser sign-in loop.
+// Plain helpers about the clouds (specs #6, #7, #10): names, wording, sign-in state and the browser sign-in loop.
 // Type-only imports: node --test runs this file directly.
 import type { LoginStep, Pair } from "./model.ts";
 
 export const ICLOUD = "iCloud Drive";
 
-export interface Provider { id: "icloud" | "onedrive"; label: string; how: string }
+export interface Provider { id: "icloud" | "onedrive" | "gdrive"; label: string; how: string }
 
 export const PROVIDERS: Provider[] = [
   { id: "icloud", label: ICLOUD, how: "Sign in with your Apple ID and a code from your Apple device." },
   { id: "onedrive", label: "OneDrive", how: "Sign in with Microsoft in your web browser. Personal, work or school account." },
+  { id: "gdrive", label: "Google Drive", how: "Sign in with Google in your web browser. Your own My Drive." },
 ];
 
 type Named = Partial<Pick<Pair, "provider" | "provider_label">> | undefined;
 
-/** The full name: "iCloud Drive" or "OneDrive". */
+/** The full name: "iCloud Drive", "OneDrive" or "Google Drive". */
 export function cloudLabel(p: Named): string {
   return p?.provider_label || PROVIDERS.find((x) => x.id === p?.provider)?.label || ICLOUD;
 }
@@ -25,20 +26,24 @@ export function shortCloud(label: string): string {
 
 /** Whose account the user signs in with. */
 export function accountName(label: string): string {
-  return label === "OneDrive" ? "Microsoft" : "Apple";
+  if (label === "OneDrive") return "Microsoft";
+  return label === "Google Drive" ? "Google" : "Apple";
 }
 
-export function otherProvider(p: Named): Provider {
-  return PROVIDERS.find((x) => x.label !== cloudLabel(p))!;
+/** The clouds a pair can switch to. */
+export function otherProviders(p: Named): Provider[] {
+  return PROVIDERS.filter((x) => x.label !== cloudLabel(p));
 }
 
 /** Where deleted cloud files can be brought back from. `name` is the short name. */
 export function cloudTrash(name: string): string {
-  return name === "iCloud" ? "Recently Deleted in iCloud" : `the ${name} recycle bin`;
+  if (name === "iCloud") return "Recently Deleted in iCloud";
+  return name === "Google Drive" ? "the Google Drive bin" : `the ${name} recycle bin`;
 }
 
 export function authFlow(p: Partial<Pick<Pair, "provider" | "auth_flow">> | undefined): "apple_id" | "browser" {
-  return p?.auth_flow === "browser" || (!p?.auth_flow && p?.provider === "onedrive") ? "browser" : "apple_id";
+  const byName = p?.provider === "onedrive" || p?.provider === "gdrive";
+  return p?.auth_flow === "browser" || (!p?.auth_flow && byName) ? "browser" : "apple_id";
 }
 
 export type SignInState = "signed-out" | "key-missing" | "expired";
@@ -64,20 +69,78 @@ export interface BrowserCalls {
 
 /**
  * The browser sign-in: start it, report the page to open, then long-poll until it is done.
- * Returns false when `current()` says the user left; errors of the daemon are thrown.
+ * Returns false when `current()` says the user left, whatever a late answer says; else errors of the daemon are thrown.
  */
 export async function browserSignIn(calls: BrowserCalls, pair: string, current: () => boolean, onURL: (url: string) => void): Promise<boolean> {
-  let step = await calls.loginStart(pair, { apple_id: "", password: "" });
-  let shown = "";
-  while (current()) {
-    if (step.done) return true;
-    if (step.error) throw new Error(step.error);
-    if (!step.waiting) throw new Error("The sign-in did not start. Nothing was changed.");
-    if (step.browser_url && step.browser_url !== shown) {
-      shown = step.browser_url;
-      onURL(shown);
+  try {
+    let step = await calls.loginStart(pair, { apple_id: "", password: "" });
+    let shown = "";
+    while (current()) {
+      if (step.done) return true;
+      if (step.error) throw new Error(step.error);
+      if (!step.waiting) throw new Error("The sign-in did not start. Nothing was changed.");
+      if (step.browser_url && step.browser_url !== shown) {
+        shown = step.browser_url;
+        onURL(shown);
+      }
+      step = await calls.loginContinue(pair, { state: "browser", answer: "" });
     }
-    step = await calls.loginContinue(pair, { state: "browser", answer: "" });
+    return false;
+  } catch (e) {
+    if (!current()) return false;
+    throw e;
   }
-  return false;
+}
+
+/** What the user has to know before "everything in a folder is synced" is true. */
+export function syncNote(label: string): string {
+  return label === "Google Drive" ? "Google Docs, Sheets and Slides stay in Google Drive and are not synced." : "";
+}
+
+/* ---- the user's own Google key (spec #10) ---- */
+
+/** Google Drive signs in only with the user's own key (D-077): true when the pair has none yet. */
+export function needsGoogleKey(p: Partial<Pick<Pair, "provider" | "own_key">> | undefined): boolean {
+  return p?.provider === "gdrive" && !p.own_key;
+}
+
+/**
+ * The daemon's answers `google_key_required` and `google_key_refused`: only their messages reach the app.
+ * "required" can also come for a pair with `own_key` (the saved config was lost).
+ */
+export function googleKeyProblem(message: string): "required" | "refused" | null {
+  if (/needs your own Google key/i.test(message)) return "required";
+  return /Google did not accept your Google key/i.test(message) ? "refused" : null;
+}
+
+/** rclone's guide for making a key. The daemon opens it; shown as text only when that fails. */
+export const OWN_KEY_HELP = "https://rclone.org/drive/#making-your-own-client-id";
+
+/** The form exists for a Google Drive pair only. A saved key is never read back: only that there is one. */
+export function ownKeyForm(p: Partial<Pick<Pair, "provider" | "home_mode" | "can_sign_in" | "own_key">> | undefined): "hidden" | "empty" | "in-use" {
+  if (p?.provider !== "gdrive" || !p.home_mode || !p.can_sign_in) return "hidden";
+  return p.own_key ? "in-use" : "empty";
+}
+
+export interface OwnKeyValues { id: string; secret: string }
+
+/**
+ * What "Save" would send, or null while it cannot send. The fields are emptied once sent, so after a
+ * locked keyring "Try again" sends `held` again, unless the user started to type a new key.
+ */
+export function keyToSend(typed: OwnKeyValues, held: OwnKeyValues | null, error: string): OwnKeyValues | null {
+  if (typed.id.trim() && typed.secret.trim()) return typed;
+  return !typed.id && !typed.secret && isKeyringError(error) ? held : null;
+}
+
+/** After the daemon answered Settings: sign in (a saved key only), or say what happened. */
+export function afterKeyChange(p: Partial<Pick<Pair, "signed_out">>, removed: boolean): { signIn: boolean; message: string } {
+  if (removed) return { signIn: false, message: p.signed_out ? "Google Drive has no saved key now. You need one to sign in." : "No Google key was saved. Nothing changed." };
+  return p.signed_out ? { signIn: true, message: "" } : { signIn: false, message: "That key is already in use. Nothing changed." };
+}
+
+/** The daemon's reason for a sign-out when it is more than "Signed out", e.g. the old sign-in was put aside. */
+export function signOutNote(p: Partial<Pick<Pair, "provider" | "signed_out" | "reason">> | undefined): string {
+  if (p?.provider !== "gdrive" || !p.signed_out || !p.reason || p.reason.startsWith("Signed out")) return "";
+  return p.reason;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, CloudDeletePreview, CloudEntry, CloudListing, Conflicting } from "./api";
-import { canDropInto, crumbs, hasTime, joinPath, lockReason, nameError, plural, syncBadge } from "./explorer";
+import { canDropInto, crumbs, hasTime, isGoogleDoc, joinPath, localText, lockReason, nameError, plural, syncText } from "./explorer";
 import { formatBytes, formatTime } from "./model";
 import { Dialog, errText, Notice, Skeleton } from "./ui";
 import { Icon } from "./icons";
@@ -153,19 +153,19 @@ export function PropertiesDialog(props: { items: CloudEntry[]; path: string; lab
   const where = [props.label, ...props.path.split("/").filter(Boolean)].join(" / ");
   const rows: [string, string][] = one
     ? [
-        ["Kind", one.is_dir ? "Folder" : "File"],
+        ["Kind", one.is_dir ? "Folder" : isGoogleDoc(one) ? "Google Docs, Sheets or Slides file" : "File"],
         ["Size", one.is_dir || one.size < 0 ? "Not counted" : formatBytes(one.size)],
         ["Modified", hasTime(one.mod_time) ? formatTime(one.mod_time) : "Unknown"],
         ["In the cloud", where],
-        ["On this computer", props.localDir && one.sync !== "off" ? joinPath(props.localDir, one.name) : "Not synced"],
-        ["Sync", syncBadge(one.sync) || (props.localDir ? "Synced with this folder" : "Not synced")],
+        ["On this computer", localText(one, props.localDir)],
+        ["Sync", syncText(one, props.localDir)],
       ]
     : [
         ["Selected", [folders && plural(folders, "folder"), items.length - folders && plural(items.length - folders, "file")].filter(Boolean).join(", ")],
         ["Size of files", formatBytes(size)],
         ["In the cloud", where],
       ];
-  const locked = items.find((e) => e.locked);
+  const locked = items.find(isGoogleDoc) ?? items.find((e) => e.locked);
   return (
     <Dialog title={one ? one.name : "Properties"} onClose={props.onClose}>
       <dl className="xp-props">

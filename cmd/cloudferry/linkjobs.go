@@ -364,9 +364,7 @@ func (b *daemonBackend) runLinkJob(d *pairDaemon, j *linkJob) {
 		} else {
 			lres, lerr = m.HomeApply(j.ctx, j.pr, j.key, j.token)
 		}
-		if lerr == nil {
-			b.noteReplaced(d.pair.Name, j.key, lres)
-		}
+		b.noteReplaced(d.pair.Name, j.key, lres) // lres names a replaced file only if it was replaced
 		return nil
 	})
 	if err != nil { // the wait for the pair ended: the job was stopped before it began

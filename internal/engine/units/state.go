@@ -195,7 +195,7 @@ func FolderID(name string) string {
 
 // parseOutcome is the inverse of engine.Outcome.String; ok is false for "".
 func parseOutcome(s string) (engine.Outcome, bool) {
-	for o := engine.OK; o <= engine.PartlyBlocked; o++ {
+	for o := engine.OK; o <= engine.DuplicateNames; o++ {
 		if o.String() == s {
 			return o, true
 		}

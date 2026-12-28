@@ -42,7 +42,8 @@ case "$*" in
   ask config_type '"onedrive"' ;;
 *"--state S-config_type --result onedrive"*) ask config_driveid '"DRIVE1"' ;;
 *"--state S-config_driveid --result DRIVE1"*)
-  printf 'drive_id = DRIVE1\n' >> "$cfg"; ask config_drive_ok true ;;
+  [ "$mode" = nodrive ] || printf 'drive_id = DRIVE1\n' >> "$cfg"
+  ask config_drive_ok true ;;
 *"--state S-config_drive_ok --result true"*) echo '{"State":"","Option":null,"Error":""}' ;;
 *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -252,9 +253,9 @@ func TestRemoteNamesAndFilters(t *testing.T) {
 		}
 		return c.Pairs[0]
 	}
-	ic, od := parse("icloud"), parse("onedrive")
-	if ic.Remote != "cf-x" || od.Remote != "cf-x.onedrive" {
-		t.Fatalf("remotes %q %q", ic.Remote, od.Remote)
+	ic, od, gd := parse("icloud"), parse("onedrive"), parse("gdrive")
+	if ic.Remote != "cf-x" || od.Remote != "cf-x.onedrive" || gd.Remote != "cf-x.drive" {
+		t.Fatalf("remotes %q %q %q", ic.Remote, od.Remote, gd.Remote)
 	}
 	golden := "+ .cloudferry-marker\n"
 	for _, p := range []string{".~lock.*", "~$*", "*.swp", "*.swx", "*~", ".goutputstream-*",

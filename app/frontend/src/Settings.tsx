@@ -4,7 +4,8 @@ import { CopyHelp, Dialog, Notice, Skeleton } from "./ui";
 import { Icon } from "./icons";
 import { StartupCard } from "./Startup";
 import { SwitchCloudDialog } from "./SwitchCloud";
-import { cloudLabel, otherProvider, shortCloud, signInState } from "./cloud";
+import { cloudLabel, otherProviders, ownKeyForm, Provider, PROVIDERS, shortCloud, signInState, signOutNote } from "./cloud";
+import { OwnKey } from "./OwnKey";
 import { retentionDays } from "./view";
 import { Store } from "./store";
 import { CloudFolderDialog } from "./CloudFolderDialog";
@@ -30,7 +31,7 @@ function signInText(p: Pair): string {
 export default function Settings(props: { store: Store }) {
   const { store } = props;
   const { config } = store;
-  const [switching, setSwitching] = useState(!!api.dev?.start().switchDialog);
+  const [switching, setSwitching] = useState<Provider | null>(() => PROVIDERS.find((x) => x.id === api.dev?.start().switchDialog) ?? null);
   const [confirmOut, setConfirmOut] = useState(false);
   const [cloudDialog, setCloudDialog] = useState<"" | "rename" | "switch">("");
   const p = store.pairs.find((x) => x.home_mode) ?? store.pairs[0];
@@ -40,7 +41,7 @@ export default function Settings(props: { store: Store }) {
   const label = cloudLabel(p);
   const name = shortCloud(label);
   const why = signInState(p);
-  const other = otherProvider(p);
+  const outNote = signOutNote(p);
 
   return (
     <section aria-labelledby="settings-h">
@@ -52,6 +53,7 @@ export default function Settings(props: { store: Store }) {
         <Row label="Cloud storage">{p ? label : "…"}</Row>
         <Row label="Sign-in">{p ? signInText(p) : "…"}</Row>
         {p && why && !p.can_sign_in && <CopyHelp text={p.auth_help} />}
+        {outNote && <Notice tone="warn">{outNote}</Notice>}
         <div className="buttons">
           {p?.can_sign_in && (
             <button className={why ? "primary" : undefined} onClick={() => store.openSignIn(p.name)}>
@@ -59,9 +61,12 @@ export default function Settings(props: { store: Store }) {
             </button>
           )}
           {p && !p.signed_out && <button disabled={store.busy} onClick={() => setConfirmOut(true)}>Sign out</button>}
-          {p?.home_mode && p.can_sign_in && <button disabled={store.busy} onClick={() => setSwitching(true)}>Switch to {other.label}…</button>}
+          {p?.home_mode && p.can_sign_in && otherProviders(p).map((o) => (
+            <button key={o.id} disabled={store.busy} onClick={() => setSwitching(o)}>Switch to {o.label}…</button>
+          ))}
         </div>
         <p className="muted">CloudFerry syncs with one cloud at a time.</p>
+        {p && ownKeyForm(p) !== "hidden" && <OwnKey key={p.name} store={store} pair={p} />}
       </div>
 
       <div className="card">
@@ -125,10 +130,10 @@ export default function Settings(props: { store: Store }) {
       )}
 
       {switching && p && (
-        <SwitchCloudDialog pair={p} to={other} onClose={() => setSwitching(false)} onSwitched={async () => {
-          setSwitching(false);
+        <SwitchCloudDialog pair={p} to={switching} onClose={() => setSwitching(null)} onSwitched={async () => {
+          setSwitching(null);
           await store.refresh();
-          store.openSignIn(p.name, { note: `CloudFerry checks every folder that was on against ${other.label} before anything syncs.` });
+          store.openSignIn(p.name, { note: `CloudFerry checks every folder that was on against ${switching.label} before anything syncs.` });
         }} />
       )}
     </section>

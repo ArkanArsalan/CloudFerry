@@ -40,9 +40,13 @@ type Config struct {
 	// AuthHelp is the provider's text for a sign-in problem; it is appended to
 	// the Reason of the auth-required state (FR-22).
 	AuthHelp string
-	Linked   bool         // first link done by the user; if false nothing ever syncs
-	Paused   bool         // start paused (the user paused the pair earlier)
-	OnChange func(Status) // optional; called on every state change, outside any lock
+	Linked   bool // first link done by the user; if false nothing ever syncs
+	Paused   bool // start paused (the user paused the pair earlier)
+	// DuplicateStop is the reason of a DuplicateNames stop that no run has
+	// cleared yet. The pair starts blocked, with no start-up run: only a
+	// user's sync tries again (that run acts on one of the two files).
+	DuplicateStop string
+	OnChange      func(Status) // optional; called on every state change, outside any lock
 	// OnEvent is optional and called outside any lock. kind and data:
 	// "state" Status (every state change); "progress" engine.Progress (at most
 	// one per second); after a run: "transfer" and "conflict" engine.Transfer,
@@ -197,6 +201,9 @@ func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Synce
 		idleWake: make(chan struct{}),
 	}
 	s.paused = cfg.Paused
+	if cfg.DuplicateStop != "" {
+		s.st.State, s.st.Reason, s.st.Outcome = StateBlocked, cfg.DuplicateStop, engine.DuplicateNames.String()
+	}
 	if !cfg.Linked {
 		s.st.State = StateUnlinked
 		s.st.Reason = "not linked yet: run `cloudferry link`"
@@ -291,8 +298,8 @@ func (s *Syncer) SetDest(dest string) error {
 // callback, so no other sync runs meanwhile (I5); otherwise it returns an
 // error. It records the result like a normal run: OnResult, events, status
 // and, on OK, the journal ack up to the mark taken before the call. It never
-// changes the state of a pair that did not end OK; RunIdle asks for a sync
-// afterwards.
+// changes the state of a pair that did not end OK (of a DuplicateNames run it
+// keeps what was reported); RunIdle asks for a sync afterwards.
 func (s *Syncer) SyncHeld(ctx context.Context) (engine.Result, error) {
 	s.mu.Lock()
 	held := s.hold
@@ -319,14 +326,14 @@ func (s *Syncer) SyncHeld(ctx context.Context) (engine.Result, error) {
 		s.cfg.OnResult(res, err)
 	}
 	s.emitRun(syncResult{mark: m, res: res, err: err}, reason)
+	if err == nil && res.Outcome == engine.DuplicateNames {
+		s.update(func(st *Status) { st.addReport(res) })
+	}
 	if err == nil && res.Outcome == engine.OK {
 		ackErr := s.j.Ack(m)
 		s.update(func(st *Status) {
 			st.Failures, st.LastSync, st.NextRetry = 0, now, time.Time{}
-			st.Conflicts = append(st.Conflicts, res.Conflicts...)
-			if n := len(st.Conflicts); n > maxConflicts {
-				st.Conflicts = append([]string(nil), st.Conflicts[n-maxConflicts:]...)
-			}
+			st.addConflicts(res.Conflicts)
 			if ackErr != nil {
 				st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr)
 			}
@@ -543,7 +550,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 		}
 	}()
 
-	if s.cfg.Linked {
+	if s.cfg.Linked && s.cfg.DuplicateStop == "" {
 		s.startSync(ctx, false) // FR-6a
 	} else {
 		s.update(func(*Status) {})
@@ -874,6 +881,14 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 			if !s.tryRepair(ctx) {
 				return
 			}
+		case engine.DuplicateNames:
+			// Blocked like a delete-guard stop, but the run did its work:
+			// keep what it reported.
+			s.update(func(st *Status) {
+				st.State, st.Reason = StateBlocked, reason
+				st.addReport(r.res)
+			})
+			return
 		default: // DeleteGuard, AccessCheckFailed, NeedsRelink, NotLinked, NeedsRepair, unknown
 			s.setState(StateBlocked, reason)
 			return
@@ -934,11 +949,7 @@ func (s *Syncer) succeeded(r syncResult, ack bool) {
 		st.Failures = 0
 		st.LastSync = now
 		st.NextRetry = time.Time{}
-		st.Skipped = append([]string(nil), r.res.Skipped...)
-		st.Conflicts = append(st.Conflicts, r.res.Conflicts...)
-		if n := len(st.Conflicts); n > maxConflicts {
-			st.Conflicts = append([]string(nil), st.Conflicts[n-maxConflicts:]...)
-		}
+		st.addReport(r.res)
 		st.State, st.Reason = StateIdle, ""
 		if ackErr != nil {
 			st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr)
@@ -949,6 +960,20 @@ func (s *Syncer) succeeded(r syncResult, ack bool) {
 		if ackErr != nil {
 			s.update(func(st *Status) { st.Reason = fmt.Sprintf("journal ack failed: %v", ackErr) })
 		}
+	}
+}
+
+// addReport keeps what a run that did its work reported about files.
+func (st *Status) addReport(res engine.Result) {
+	st.Skipped = append([]string(nil), res.Skipped...)
+	st.addConflicts(res.Conflicts)
+}
+
+// addConflicts appends to Conflicts, keeping the latest maxConflicts.
+func (st *Status) addConflicts(c []string) {
+	st.Conflicts = append(st.Conflicts, c...)
+	if n := len(st.Conflicts); n > maxConflicts {
+		st.Conflicts = append([]string(nil), st.Conflicts[n-maxConflicts:]...)
 	}
 }
 

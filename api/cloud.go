@@ -12,6 +12,7 @@ const (
 	LockedCloudFolder  = "cloud_folder"  // the pair's cloud folder or one of its parents
 	LockedSyncedFolder = "synced_folder" // a switched-on folder
 	LockedMarker       = "marker"        // CloudFerry's own .cloudferry-* files
+	LockedGoogleDoc    = "google_doc"    // a Google document: no file action at all
 )
 
 // Kinds and states of a CloudJob, and the values of "conflict".

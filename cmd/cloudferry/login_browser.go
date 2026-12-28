@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"regexp"
@@ -29,6 +30,10 @@ const (
 
 // authURLRe is the only address ever taken from rclone's output.
 var authURLRe = regexp.MustCompile(`^http://127\.0\.0\.1:53682/auth\?state=[A-Za-z0-9_-]+$`)
+
+// errNotPutBack marks a failed sign-in after which the config may still hold the
+// new one. The pair must stay held: with an unknown account nothing could tell.
+var errNotPutBack = errors.New("the sign-in stays stopped")
 
 // browserRequest describes one browser sign-in.
 type browserRequest struct {
@@ -194,10 +199,11 @@ func (req browserRequest) run(ctx context.Context, onURL func(string)) (res brow
 	}
 	if err != nil {
 		switch {
+		case errors.Is(err, errNotPutBack): // the caller must still see it
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			return res, browserFailure(codeBrowserTimeout, err.Error())
+			return res, browserFailure(req.Provider.Name(), codeBrowserTimeout, err.Error())
 		case ctx.Err() != nil:
-			return res, browserFailure(codeCancelled, err.Error())
+			return res, browserFailure(req.Provider.Name(), codeCancelled, err.Error())
 		}
 		return res, err
 	}
@@ -208,7 +214,8 @@ func (req browserRequest) run(ctx context.Context, onURL func(string)) (res brow
 }
 
 // signIn runs rclone's questions. On any failure the remote's section of the
-// config is put back as it was, so a working sign-in is never lost.
+// config is put back as it was, so a working sign-in is never lost. A Google
+// account may stay unknown (""); every other sign-in must name its drive.
 func (req browserRequest) signIn(ctx context.Context, onURL func(string)) (res browserResult, err error) {
 	o := req.Opts
 	var before []string
@@ -216,19 +223,42 @@ func (req browserRequest) signIn(ctx context.Context, onURL func(string)) (res b
 		return res, err
 	}
 	res.PrevAccount = sectionValue(before, req.Provider.AccountKey())
+	google := req.Provider.Name() == "gdrive"
+	id, secret := ownKeyOf(before)
+	if google && id == "" {
+		return res, googleKeyRequired()
+	}
 	defer func() {
 		if err == nil {
 			return
 		}
+		var lf *loginFailure
+		if google && errors.As(err, &lf) { // rclone's text goes to the log and the history
+			lf.Raw = scrubSecrets(lf.Raw, secret, id)
+		}
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if rerr := o.withPlainConfig(rctx, func() error { return writeSection(o.Config, o.Remote, before) }); rerr != nil {
-			err = fmt.Errorf("%w (and the previous sign-in could not be put back: %v)", err, rerr)
+			if google {
+				err = req.notPutBack(ctx, err, rerr)
+			} else {
+				err = fmt.Errorf("%w (and the previous sign-in could not be put back: %v)", err, rerr)
+			}
 		}
 	}()
 
+	if google {
+		if err := req.keepOwnKey(ctx, before); err != nil {
+			return res, err
+		}
+	}
 	if err := req.answerQuestions(ctx, onURL); err != nil {
 		return res, err
+	}
+	if google {
+		if err := req.finishGdrive(ctx); err != nil {
+			return res, err
+		}
 	}
 	err = o.withPlainConfig(ctx, func() error {
 		now, err := readSection(o.Config, o.Remote)
@@ -236,8 +266,8 @@ func (req browserRequest) signIn(ctx context.Context, onURL func(string)) (res b
 			return err
 		}
 		res.Account = sectionValue(now, req.Provider.AccountKey())
-		if res.Account == "" || sectionValue(now, "token") == "" {
-			return classifyBrowser("the sign-in left no token or drive")
+		if (res.Account == "" && !google) || sectionValue(now, "token") == "" {
+			return classifyBrowser(req.Provider.Name(), "the sign-in left no token or drive")
 		}
 		return nil
 	})
@@ -247,12 +277,40 @@ func (req browserRequest) signIn(ctx context.Context, onURL func(string)) (res b
 	return res, err
 }
 
+// notPutBack is the failure of a Google sign-in (cause) after which the
+// previous sign-in could not be restored (rerr). It keeps the cause's code and
+// its message for the user, except that something did change. It is
+// errNotPutBack.
+func (req browserRequest) notPutBack(ctx context.Context, cause, rerr error) error {
+	code, msg, raw := codeOther, "The sign-in did not finish.", cause.Error()
+	var lf *loginFailure
+	switch {
+	case errors.As(cause, &lf):
+		code, msg, raw = lf.Code, strings.ReplaceAll(lf.Msg, " Nothing was changed.", ""), lf.Raw
+	case errors.Is(ctx.Err(), context.DeadlineExceeded): // arrives as a plain context error
+		code = codeBrowserTimeout
+	case ctx.Err() != nil:
+		code = codeCancelled
+	}
+	reason := scrubTokens(rerr.Error())
+	slog.Warn("cannot put the previous sign-in back", "pair", req.Pair, "error", reason)
+	return &loginFailure{Code: code, notPutBack: true, Raw: scrubTokens(raw) + "; the previous sign-in could not be put back: " + reason,
+		Msg: msg + " Your previous sign-in could not be restored. Syncing stays stopped. Sign in again."}
+}
+
+// answerQuestions starts rclone's configuration and answers until it is done.
+// A Google section is updated: "create" would drop the user's own key.
 func (req browserRequest) answerQuestions(ctx context.Context, onURL func(string)) error {
 	o := req.Opts
-	st, err := o.browserStep(ctx, onURL, "config", "create", o.Remote, req.Provider.BackendType(), "--non-interactive")
+	start := []string{"config", "create", o.Remote, req.Provider.BackendType()}
+	if req.Provider.Name() == "gdrive" {
+		start = append([]string{"config", "update", o.Remote}, driveSettings...)
+	}
+	start = append(start, "--non-interactive")
+	st, err := o.browserStep(ctx, req.Provider.Name(), onURL, start...)
 	for n := 0; err == nil && (st.State != "" || st.Error != ""); n++ {
 		if st.Error != "" || st.Option == nil || n >= maxBrowserQuestions {
-			return classifyBrowser("rclone did not finish: " + st.Error)
+			return classifyStep(req.Provider.Name(), "rclone did not finish: "+st.Error)
 		}
 		var answer string
 		var extra []string
@@ -268,12 +326,17 @@ func (req browserRequest) answerQuestions(ctx context.Context, onURL func(string
 			}
 		case "config_drive_ok":
 			answer = "true"
+		case "config_shared_client_id": // rclone's own Google key, never used (D-077)
+			return &loginFailure{Code: codeOther, Raw: "asked for the shared key although the section has a client_id",
+				Msg: "The sign-in would not have used your own Google key, so CloudFerry stopped it. Nothing was changed."}
+		case "config_change_team_drive":
+			answer = "false" // My Drive only
 		}
 		if answer == "" {
-			return classifyBrowser("rclone asked an unexpected question: " + st.Option.Name)
+			return classifyBrowser(req.Provider.Name(), "rclone asked an unexpected question: "+st.Option.Name)
 		}
 		args := []string{"config", "update", o.Remote, "--continue", "--state", st.State, "--result", answer, "--non-interactive"}
-		st, err = o.browserStep(ctx, onURL, append(args, extra...)...)
+		st, err = o.browserStep(ctx, req.Provider.Name(), onURL, append(args, extra...)...)
 	}
 	return err
 }
@@ -287,6 +350,12 @@ func (o loginOpts) withPlainConfig(ctx context.Context, fn func() error) error {
 	if _, err := o.openConfigForEdit(ctx); err != nil {
 		return err
 	}
+	return o.thenEncrypt(ctx, fn)
+}
+
+// thenEncrypt runs fn on the config that was opened for an edit and encrypts it
+// again, also when fn fails.
+func (o loginOpts) thenEncrypt(ctx context.Context, fn func() error) error {
 	err := fn()
 	if cerr := os.Chmod(o.Config, 0o600); cerr != nil && !errors.Is(cerr, os.ErrNotExist) && err == nil {
 		err = cerr
@@ -325,7 +394,7 @@ func (w *urlWriter) Write(p []byte) (int, error) {
 
 // browserStep is rcloneStep with stderr read while rclone runs, and SIGTERM
 // to stop it.
-func (o loginOpts) browserStep(ctx context.Context, onURL func(string), args ...string) (loginStep, error) {
+func (o loginOpts) browserStep(ctx context.Context, cloud string, onURL func(string), args ...string) (loginStep, error) {
 	pre := []string{"--config", o.Config}
 	if o.Crypt != nil {
 		pre = append(pre, "--password-command", o.Crypt.PassCmd)
@@ -346,7 +415,7 @@ func (o loginOpts) browserStep(ctx context.Context, onURL func(string), args ...
 		if ctx.Err() != nil {
 			return loginStep{}, ctx.Err()
 		}
-		return loginStep{}, classifyBrowser(fmt.Sprintf("rclone failed (%v): %s", err, clip(stderr.buf.String(), 4000)))
+		return loginStep{}, classifyStep(cloud, fmt.Sprintf("rclone failed (%v): %s", err, clip(stderr.buf.String(), 4000)))
 	}
 	var st loginStep
 	out := bytes.TrimSpace(stdout.Bytes())
@@ -354,7 +423,7 @@ func (o loginOpts) browserStep(ctx context.Context, onURL func(string), args ...
 		return st, nil
 	}
 	if err := json.Unmarshal(out, &st); err != nil {
-		return loginStep{}, classifyBrowser("cannot understand rclone's answer: " + err.Error())
+		return loginStep{}, classifyBrowser(cloud, "cannot understand rclone's answer: "+err.Error())
 	}
 	return st, nil
 }

@@ -1,5 +1,5 @@
 // Plain helpers of the new screens: banner wording, activity items, dates (V1-6).
-import { deleteCountText, guardFolders, guardStopped, relativeTime } from "./model.ts";
+import { deleteCountText, guardFolders, guardStopped, relativeTime, ROOT_KEY } from "./model.ts";
 import type { DaemonEvent, Pair, Progress } from "./model.ts";
 import { cloudLabel, cloudTrash, shortCloud, signInState } from "./cloud.ts";
 
@@ -14,7 +14,7 @@ export interface Banner {
   title: string;
   detail?: string;
   /** The main action next to Sync now / Pause. */
-  action?: "signin" | "review" | "checked";
+  action?: "signin" | "review" | "checked" | "web";
   progress?: Progress;
   linking?: boolean;
   /** The user signed out (D-053): the button says "Sign in", not "Sign in again". */
@@ -94,6 +94,52 @@ export function bannerFor(
   };
 }
 
+/* ---- two items with one name (spec #10): the daemon's texts, rclonecmd/classify.go ---- */
+const DUPLICATE = /\btwo items (named|with the same name|in one folder have the same name)/i;
+const DUPLICATE_END = "it stays stopped.";
+const STARTS_DUPLICATE = /^two items /;
+// One whole part of a pair's reason that is a same-name stop. The folder's name in it cannot run into the next part.
+const DUPLICATE_PART = /^(?:(?:folder (?:(?! needs you: |; folder |; the files in the top folder).)*?|the files in the top folder) needs you: )?two items (?:named|with the same name|in one folder have the same name).*?it stays stopped\.?(?:; |$)/is;
+
+export function duplicateStopped(p: Pair): boolean {
+  if (p.state !== "attention" && p.state !== "blocked") return false;
+  return p.outcome === "DuplicateNames" || DUPLICATE.test(p.reason);
+}
+
+/** True when nothing else than same-name stops keeps the pair from syncing. */
+function onlyDuplicates(p: Pair): boolean {
+  if (p.outcome === "DuplicateNames") return true; // the lowest outcome: any other stop would have taken it over
+  let rest = p.reason;
+  for (let part = DUPLICATE_PART.exec(rest); part; part = DUPLICATE_PART.exec(rest)) rest = rest.slice(part[0].length);
+  return rest === "";
+}
+
+/** False when the message says the two items are on this computer and names none in the cloud. */
+export function duplicateInCloud(reason: string): boolean {
+  return /two items named .* are in the same /i.test(reason) || !/same folder on this computer/.test(reason);
+}
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * The daemon's message for one stopped folder. It gives a folder only the outcome; the words are in the
+ * pair's reason, after "folder <name> needs you: ".
+ */
+export function folderStopMessage(reason: string, folder: string): string {
+  const mark = `${folder === ROOT_KEY ? "the files in the top folder" : `folder ${folder}`} needs you: `;
+  // At the start or after "; " only: "folder B" must not match inside "folder Old folder B".
+  const after = reason.indexOf(`; ${mark}`);
+  const at = reason.startsWith(mark) ? 0 : after < 0 ? -1 : after + 2;
+  if (at >= 0) {
+    const rest = reason.slice(at + mark.length);
+    const end = rest.indexOf(DUPLICATE_END);
+    if (end >= 0 && STARTS_DUPLICATE.test(rest)) return sentence(rest.slice(0, end + DUPLICATE_END.length));
+  } else if (STARTS_DUPLICATE.test(reason)) {
+    return sentence(reason); // one reason for the whole pair
+  }
+  return "Two items in this folder have the same name. Rename one, then sync this folder again. Until then it stays stopped.";
+}
+
 /** The banner of the worst pair. `linking` names a folder that is being set up. */
 function pairBanner(
   pairs: Pair[], progress: Record<string, Progress>, linking: { name: string; waiting: number } | null, now: number,
@@ -119,6 +165,14 @@ function pairBanner(
       : folders.length > 1 ? `${folders.length} folders need you: ${count} would be deleted.`
       : `Your files need you: ${count} would be deleted.`;
     return { kind: "needs-you", tone: "bad", title, detail: "CloudFerry stopped this sync. Nothing has been deleted.", action: "review" };
+  }
+  if (duplicateStopped(p)) {
+    const what = onlyDuplicates(p) ? "two items have the same name" : "";
+    const title = p.state === "attention"
+      ? (what ? `A folder needs you: ${what}.` : "A folder needs you.")
+      : `Syncing stopped: ${what || "a folder needs you"}.`;
+    const web = !!p.web_url && duplicateInCloud(p.reason);
+    return { kind: "needs-you", tone: "bad", title, detail: sentence(p.reason), action: web ? "web" : undefined, pair: p.name };
   }
   if (p.state === "attention" || p.state === "blocked" || p.state === "unlinked") {
     return { kind: "error", tone: "bad", title: p.reason || "A folder needs you.", detail: "Nothing was lost." };

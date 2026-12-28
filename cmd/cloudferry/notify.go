@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -141,8 +142,12 @@ func (r *notifyRules) onStatus(pair string, st syncer.Status) {
 			r.send(pair, kind, notifyInterval, "CloudFerry: sign in again", body,
 				platform.UrgencyCritical)
 		case "folder":
-			r.send(pair, kind, notifyInterval, "CloudFerry: a folder of "+pair+" needs you",
-				clip(st.Reason, 200)+" The other folders keep syncing; nothing was deleted.", platform.UrgencyNormal)
+			after := " The other folders keep syncing; nothing was deleted."
+			// A same-name stop comes after a run that may have applied deletes.
+			if slices.ContainsFunc(st.Blocked, func(u engine.BlockedUnit) bool { return u.Outcome == engine.DuplicateNames }) {
+				after = " The other folders keep syncing."
+			}
+			r.send(pair, kind, notifyInterval, "CloudFerry: a folder of "+pair+" needs you", clip(st.Reason, 200)+after, platform.UrgencyNormal)
 		default:
 			r.send(pair, kind, notifyInterval, "CloudFerry: "+pair+" is blocked",
 				fmt.Sprintf("Pair %s stopped syncing: %s", pair, clip(st.Reason, 200)),

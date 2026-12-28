@@ -11,10 +11,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export type CloudCalls = Pick<Api, "listCloud" | "cloudStartJob" | "cloudJobs" | "cloudCancelJob" | "cloudOpen" | "showLocal" | "pickFolder" |
   "pickFiles" | "cloudMkdir" | "cloudRename" | "cloudMove" | "cloudDeletePreview" | "cloudDelete" | "cloudEdits" | "cloudUploadEdit" | "cloudDiscardEdit" | "onFilesDropped">;
 
-export function mockCloud(fail: () => string | undefined): CloudCalls {
+export function mockCloud(fail: () => string | undefined, provider: () => string | undefined): CloudCalls {
   const iso = (ago: number) => new Date(Date.now() - ago).toISOString();
-  const dir = (name: string, mod = 20 * DAY, over: Partial<CloudEntry> = {}): CloudEntry => ({ name, is_dir: true, size: -1, mod_time: iso(mod), sync: "", locked: "", ...over });
-  const file = (name: string, size: number, mod: number, over: Partial<CloudEntry> = {}): CloudEntry => ({ name, is_dir: false, size, mod_time: iso(mod), sync: "", locked: "", ...over });
+  const dir = (name: string, mod = 20 * DAY, over: Partial<CloudEntry> = {}): CloudEntry => ({ name, is_dir: true, size: -1, mod_time: iso(mod), sync: "", locked: "", google_doc: false, ...over });
+  const file = (name: string, size: number, mod: number, over: Partial<CloudEntry> = {}): CloudEntry => ({ name, is_dir: false, size, mod_time: iso(mod), sync: "", locked: "", google_doc: false, ...over });
+  const gdoc = (name: string, mod: number): CloudEntry => file(name, -1, mod, { locked: "google_doc", google_doc: true });
+  const google = () => provider() === "gdrive";
+  const binName = () => (google() ? "Google Drive bin" : provider() === "onedrive" ? "OneDrive recycle bin" : "iCloud trash (Recently Deleted)");
   const tree = new Map<string, CloudEntry[]>(Object.entries({
     "": [dir(SYNCED, 2 * MIN, { sync: "cloud_folder", locked: "cloud_folder" }), dir("Keynote", 40 * DAY), dir("Shared photos", 9 * DAY), dir("Empty folder", 70 * DAY),
       file("Budget 2026.numbers", 412 * 1024, 3 * DAY), file("Holiday film.mov", 1400 * MB, 20 * DAY), file("Recipe.pdf", 1.8 * MB, 90 * DAY)],
@@ -76,7 +79,7 @@ export function mockCloud(fail: () => string | undefined): CloudCalls {
     } else {
       out.files++;
       out.bytes += Math.max(0, e.size);
-      if (localDir(parentPath(path))) out.local_files++;
+      if (!e.google_doc && localDir(parentPath(path))) out.local_files++;
     }
   };
 
@@ -84,9 +87,12 @@ export function mockCloud(fail: () => string | undefined): CloudCalls {
     async listCloud(_p, path) {
       await check();
       const inside = path === SYNCED || path.startsWith(`${SYNCED}/`);
+      // Google documents exist in Google Drive only.
+      if (google() && path === "" && !find("Trip plan")) tree.get("")!.push(gdoc("Trip plan", 2 * DAY), gdoc("Household budget", 6 * DAY));
+      if (google() && path === SYNCED && !find(`${SYNCED}/Meeting notes`)) tree.get(SYNCED)!.push(gdoc("Meeting notes", DAY));
       const sorted = [...entries(path)].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name));
       return {
-        path, cloud_folder: SYNCED, inside_cloud_folder: inside, local_dir: localDir(path), bin: "iCloud trash (Recently Deleted)",
+        path, cloud_folder: SYNCED, inside_cloud_folder: inside, local_dir: localDir(path), bin: binName(),
         entries: sorted.map((e) => ({ ...e })),
       };
     },
@@ -159,7 +165,7 @@ export function mockCloud(fail: () => string | undefined): CloudCalls {
       for (const p of paths) count(p, find(p)!, out);
       doomed = paths;
       token = `t${++seq}`;
-      return { ...out, bin: "iCloud trash (Recently Deleted)", token };
+      return { ...out, bin: binName(), token };
     },
     async cloudDelete(_p, t) {
       await check(500);

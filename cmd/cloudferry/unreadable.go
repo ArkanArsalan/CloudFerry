@@ -34,6 +34,10 @@ func setAsideUnreadable(path string) (string, error) {
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
+	// First, so that no state still counts on what was in the old config.
+	if err := writeFileAtomic(path+configGenSuffix, []byte(filepath.Base(to))); err != nil {
+		return "", err
+	}
 	if err := os.Rename(path, to); err != nil {
 		return "", err
 	}
@@ -45,6 +49,22 @@ func setAsideUnreadable(path string) (string, error) {
 // config is set aside and setAside is true: the caller goes on with no config.
 // In every other failure it returns today's error and the file is untouched.
 func (o loginOpts) openConfigForEdit(ctx context.Context) (setAside bool, err error) {
+	lost, err := o.decryptConfig(ctx)
+	if !lost {
+		return false, err
+	}
+	to, serr := setAsideUnreadable(o.Config)
+	if serr != nil {
+		return false, fmt.Errorf("%w; it could not be put aside either: %v", err, serr)
+	}
+	slog.Warn("the key of the rclone config is missing from the keyring: the config was put aside", "to", to)
+	return true, nil
+}
+
+// decryptConfig decrypts the own config if it is encrypted. lost means that
+// cannot work any more because its key is really missing; err says why the
+// config stayed as it was, which it does in every failure.
+func (o loginOpts) decryptConfig(ctx context.Context) (lost bool, err error) {
 	if o.Crypt == nil {
 		return false, nil
 	}
@@ -59,15 +79,7 @@ func (o loginOpts) openConfigForEdit(ctx context.Context) (setAside bool, err er
 	if rclonecmd.CheckKey(ctx, o.Crypt.Store, rclonecmd.KeyNameFor(o.Config)) == rclonecmd.KeyLocked {
 		return false, &engine.AuthError{Outcome: engine.KeyUnavailable, Msg: rerr.Error()}
 	}
-	if !allMissing(ctx, o.Crypt.Store, []string{rclonecmd.KeyNameFor(o.Config), rclonecmd.KeyName}) {
-		return false, rerr
-	}
-	to, err := setAsideUnreadable(o.Config)
-	if err != nil {
-		return false, fmt.Errorf("%w; it could not be put aside either: %v", rerr, err)
-	}
-	slog.Warn("the key of the rclone config is missing from the keyring: the config was put aside", "to", to)
-	return true, nil
+	return allMissing(ctx, o.Crypt.Store, []string{rclonecmd.KeyNameFor(o.Config), rclonecmd.KeyName}), rerr
 }
 
 // purgeUnreadableConfigs removes set-aside configs in dir whose name

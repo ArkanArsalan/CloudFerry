@@ -182,11 +182,11 @@ func (r Result) Reason() string {
 	return out
 }
 
-// BlockedUnit is a folder unit stopped by the delete guard or a failed access
-// check. Folder is "" for the top folder's own files.
+// BlockedUnit is a folder unit stopped by the delete guard, a failed access
+// check or two items with one name. Folder is "" for the top folder's own files.
 type BlockedUnit struct {
 	Folder  string
-	Outcome Outcome // DeleteGuard or AccessCheckFailed
+	Outcome Outcome // DeleteGuard, AccessCheckFailed or DuplicateNames
 	Reason  string
 }
 
@@ -304,10 +304,14 @@ const (
 	// config is gone (checked with a probe, see rclonecmd.CheckKey). Only a new
 	// sign-in helps; nothing ran and nothing was deleted.
 	KeyMissing
+	// DuplicateNames: a folder holds two items with the same name (Google
+	// Drive allows that) and rclone acts on only one of them. The folder stops
+	// until the user renames one; what the run did before stays done.
+	DuplicateNames
 )
 
 var outcomeNames = [...]string{"OK", "Retryable", "Offline", "AuthRequired", "DeleteGuard",
-	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "KeyUnavailable", "PartlyBlocked", "KeyMissing"}
+	"LockHeld", "AccessCheckFailed", "NotLinked", "NeedsRepair", "NeedsRelink", "Fatal", "KeyUnavailable", "PartlyBlocked", "KeyMissing", "DuplicateNames"}
 
 func (o Outcome) String() string {
 	if o >= 0 && int(o) < len(outcomeNames) {

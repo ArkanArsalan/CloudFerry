@@ -46,8 +46,16 @@ interface World {
   browserHangs?: boolean;
   /** The browser sign-in ends with this error. */
   browserFail?: string;
-  /** The keyring is locked: sign-in and sign-out fail. */
+  /** The keyring is locked: sign-in, sign-out and saving a Google key fail. */
   keyringLocked?: boolean;
+  /** Saving a Google key fails with this message of the daemon. */
+  keyFail?: string;
+  /** Google does not accept the saved key, until another one is saved. */
+  keyRefused?: boolean;
+  /** The saved config cannot be opened any more, so the key is gone too (the pair still says `own_key`). */
+  keyLost?: boolean;
+  /** The guide cannot be opened in a browser. */
+  guideFail?: boolean;
 }
 
 function pair(over: Partial<Pair> = {}): Pair {
@@ -64,11 +72,34 @@ const ONEDRIVE: Partial<Pair> = {
   web_url: "https://onedrive.live.com/", auth_age_days: null,
 };
 const onedrive = (over: Partial<Pair> = {}) => pair({ ...ONEDRIVE, ...over });
+const GDRIVE: Partial<Pair> = {
+  name: "gdrive", provider: "gdrive", provider_label: "Google Drive", auth_flow: "browser", remote: "cf-gdrive.drive:Fedora Link",
+  web_url: "https://drive.google.com/", auth_age_days: null, own_key: true,
+};
+const gdrive = (over: Partial<Pair> = {}) => pair({ ...GDRIVE, ...over });
+const byProvider = (id?: string) => (id === "gdrive" ? gdrive : id === "onedrive" ? onedrive : pair);
+/** Setup at the sign-in of a new Google Drive pair, which has no key yet. */
+function keyStep(w: World) {
+  w.folders = folders(false);
+  w.root = root(false);
+  w.pairs = [gdrive({ ...unlinked, own_key: false })];
+  w.start = { step: "signin", provider: "gdrive" };
+}
+/** Documents holds two items of one name: the daemon stops that folder only (spec #10). */
+function sameName(w: World, message: string) {
+  w.pairs = [gdrive({ state: "attention", outcome: "PartlyBlocked", reason: `folder Documents needs you: ${message}` })];
+  w.folders = w.folders.map((f) => (f.name === "Documents" ? { ...f, outcome: "DuplicateNames" } : f));
+}
+const THEN = "then sync or check this folder again. Until then it stays stopped.";
 const unlinked = { linked: false, state: "unlinked" } as const;
 const expired = { state: "auth-required", outcome: "AuthRequired", reason: "The cloud asked for a new sign-in.", auth_age_days: 31 } as const;
 const signedOut = { state: "auth-required", outcome: "", paused: true, signed_out: true, reason: "Signed out. Your files are still here." } as const;
 const AUTH_URL = "http://127.0.0.1:53682/auth?state=mock-state";
 const KEYRING_LOCKED = "Your keyring is locked. Unlock it, then try again. Nothing was changed.";
+// The daemon's texts (cmd/cloudferry/loginerr.go, unreadable.go).
+const KEY_REQUIRED = "Google Drive needs your own Google key. Add it first, then sign in.";
+const KEY_REFUSED = "Google did not accept your Google key. Check the client ID and secret, then try again. Nothing was changed.";
+const SET_ASIDE = "Your saved sign-in could not be opened, so it was put aside. You are signed out.";
 
 const folder = (name: string, size: number, on: boolean, over: Partial<HomeFolderInfo> = {}): HomeFolderInfo => ({
   name, state: on ? "on" : "off", reason: "", outcome: on ? "OK" : "", where: "local", size_bytes: size,
@@ -322,10 +353,10 @@ export const STATES: Record<string, StateDef> = {
   settings: { label: "Settings", build: (w) => { w.start = { tab: "settings" }; } },
   "settings-onedrive": { label: "Settings: OneDrive", build: (w) => { w.pairs = [onedrive()]; w.start = { tab: "settings" }; } },
   "settings-expired": { label: "Settings: sign-in expired", build: (w) => { w.pairs = [onedrive(expired)]; w.start = { tab: "settings" }; } },
-  "switch-confirm": { label: "Settings: switch cloud (confirm)", build: (w) => { w.start = { tab: "settings", switchDialog: true }; } },
+  "switch-confirm": { label: "Settings: switch cloud (confirm)", build: (w) => { w.start = { tab: "settings", switchDialog: "onedrive" }; } },
   "switch-busy": {
     label: "Settings: switch refused",
-    build: (w) => { w.switchFail = "A folder check is running. Switch the cloud when it is done."; w.start = { tab: "settings", switchDialog: true }; },
+    build: (w) => { w.switchFail = "A folder check is running. Switch the cloud when it is done."; w.start = { tab: "settings", switchDialog: "onedrive" }; },
   },
   "startup-unmanaged": {
     label: "Settings: startup, not the service",
@@ -363,6 +394,56 @@ export const STATES: Record<string, StateDef> = {
     label: "Status: OneDrive sign in again (dialog)",
     build: (w) => { w.pairs = [onedrive(expired)]; w.start = { signInDialog: true }; },
   },
+  "gdrive-folder": { label: "Setup: Google Drive folder", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = []; w.start = { step: "cloud", provider: "gdrive" }; } },
+  "gdrive-signin": { label: "Setup: Google Drive sign in", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [gdrive(unlinked)]; w.start = { step: "signin", provider: "gdrive" }; } },
+  "gdrive-waiting": {
+    label: "Setup: Google, waiting for the browser",
+    build: (w) => { w.browserHangs = true; w.folders = folders(false); w.root = root(false); w.pairs = [gdrive(unlinked)]; w.start = { step: "signin", provider: "gdrive", browser: { waiting: true } }; },
+  },
+  "gdrive-denied": {
+    label: "Setup: Google Drive refused",
+    build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [gdrive(unlinked)]; w.start = { step: "signin", provider: "gdrive", browser: { error: "The sign-in was refused in the browser. Nothing was changed." } }; },
+  },
+  "gdrive-key": { label: "Setup: Google key", build: (w) => { keyStep(w); } },
+  "gdrive-key-error": {
+    label: "Setup: Google key, saving fails",
+    build: (w) => { keyStep(w); w.keyFail = "the client ID and the client secret must not start with a quote mark"; },
+  },
+  "gdrive-key-refused": {
+    label: "Setup: Google refuses the key",
+    build: (w) => { w.keyRefused = true; w.folders = folders(false); w.root = root(false); w.pairs = [gdrive(unlinked)]; w.start = { step: "signin", provider: "gdrive", browser: { waiting: true } }; },
+  },
+  "gdrive-key-keyring": { label: "Setup: Google key, keyring locked", build: (w) => { keyStep(w); w.keyringLocked = true; } },
+  "gdrive-key-noguide": { label: "Setup: Google key, guide does not open", build: (w) => { keyStep(w); w.guideFail = true; } },
+  "gdrive-key-dialog": {
+    label: "Sign-in dialog: no Google key",
+    build: (w) => { w.pairs = [gdrive({ ...expired, own_key: false })]; w.start = { signInDialog: true }; },
+  },
+  "gdrive-key-lost": {
+    label: "Sign-in dialog: Google key lost, config put aside",
+    build: (w) => { w.keyLost = true; w.pairs = [gdrive(expired)]; w.start = { signInDialog: true }; },
+  },
+  "gdrive-choose": { label: "Setup: Google Drive folders", build: (w) => { w.folders = folders(false); w.root = root(false); w.pairs = [gdrive()]; w.start = { step: "choose", provider: "gdrive" }; } },
+  "gdrive-ok": { label: "Status: Google Drive up to date", build: (w) => { w.pairs = [gdrive()]; } },
+  "gdrive-expired": { label: "Status: Google Drive sign-in expired", build: (w) => { w.pairs = [gdrive(expired)]; } },
+  "gdrive-duplicate": {
+    label: "Status: two items with one name (Drive)",
+    build: (w) => { sameName(w, `two items named "Report.pdf" are in the same Google Drive folder. Rename one there, ${THEN}`); },
+  },
+  "gdrive-duplicate-computer": {
+    label: "Status: two items with one name (computer)",
+    build: (w) => { sameName(w, `two items with the same name, "Résumé.odt", are in the same folder on this computer (the names may differ only in how accents are stored). Rename one, ${THEN}`); },
+  },
+  "gdrive-cloud": { label: "Cloud: Google Drive with Google files", build: (w) => { w.pairs = [gdrive()]; w.start = { tab: "cloud" }; } },
+  "settings-gdrive": { label: "Settings: Google Drive", build: (w) => { w.pairs = [gdrive()]; w.start = { tab: "settings" }; } },
+  "settings-gdrive-key": { label: "Settings: no Google key", build: (w) => { w.pairs = [gdrive({ ...signedOut, own_key: false })]; w.start = { tab: "settings", keyForm: true }; } },
+  "settings-gdrive-own-key": { label: "Settings: Google key in use", build: (w) => { w.pairs = [gdrive()]; w.start = { tab: "settings", keyForm: true }; } },
+  "settings-gdrive-keyring": {
+    label: "Settings: Google key, keyring locked",
+    build: (w) => { w.keyringLocked = true; w.pairs = [gdrive({ own_key: false })]; w.start = { tab: "settings", keyForm: true }; },
+  },
+  "switch-gdrive": { label: "Settings: switch to Google Drive", build: (w) => { w.start = { tab: "settings", switchDialog: "gdrive" }; } },
+  "switch-from-gdrive": { label: "Settings: switch from Google Drive", build: (w) => { w.pairs = [gdrive()]; w.start = { tab: "settings", switchDialog: "onedrive" }; } },
   empty: { label: "Status: no folders yet", build: (w) => { w.folders = []; w.root = { ...root(false), count: 0, size_bytes: 0 }; w.history = []; } },
   "daemon-down": { label: "CloudFerry is not running", build: (w) => { w.up = false; w.pairs = []; } },
   loading: { label: "Loading skeletons", build: (w) => { w.loading = true; } },
@@ -381,6 +462,13 @@ export function mockApi(initial: string): Api {
     current = id;
     w = base();
     STATES[id].build(w);
+    // The sample history and notes are written for iCloud: under another cloud they name that one.
+    const p = w.pairs[0];
+    if (p?.provider_label && p.provider !== "icloud") {
+      const named = (s: string) => s.replace(/iCloud/g, p.provider_label!);
+      w.history = w.history.map((e) => ({ ...e, pair: p.name, message: named(e.message) }));
+      w.folders = w.folders.map((f) => (f.note ? { ...f, note: named(f.note) } : f));
+    }
   };
   load(current);
 
@@ -499,8 +587,20 @@ export function mockApi(initial: string): Api {
     async switchProvider(_p, provider) {
       await sleep(500);
       if (w.switchFail) throw new Error(w.switchFail);
-      const next = provider === "onedrive" ? onedrive(signedOut) : pair(signedOut);
+      const next = byProvider(provider)(provider === "gdrive" ? { ...signedOut, own_key: false } : signedOut);
       w.pairs = [{ ...next, name: home().name }];
+      pushState();
+      return { ...home() };
+    },
+    async setProviderKey(_p, clientID, clientSecret) {
+      await sleep(500);
+      if (w.keyringLocked) throw new Error(KEYRING_LOCKED);
+      if (w.keyFail) throw new Error(w.keyFail);
+      if (!clientID !== !clientSecret) throw new Error("give both the client ID and the client secret, or neither to remove your own key");
+      if (!clientID && !home().own_key) return { ...home() };
+      // Only that there is a key is kept: the values go nowhere.
+      Object.assign(home(), signedOut, { own_key: !!clientID, reason: w.keyLost ? SET_ASIDE : "Signed out of Google Drive. Your files are still here." });
+      w.keyRefused = w.keyLost = false;
       pushState();
       return { ...home() };
     },
@@ -515,6 +615,9 @@ export function mockApi(initial: string): Api {
       if (w.startupMode === "fail-save") throw new Error("The settings folder could not be written.");
       w.startup = { ...w.startup, start_at_login: on, enabled: w.startup.managed && on, note: w.startup.managed ? "" : w.startup.note };
       return { ...w.startup };
+    },
+    async openGoogleKeyGuide() {
+      if (w.guideFail) throw new Error("xdg-open failed");
     },
     async openAuthURL(url) {
       if (url !== AUTH_URL) throw new Error("Only the local sign-in page can be opened.");
@@ -591,7 +694,7 @@ export function mockApi(initial: string): Api {
       const page = all.slice(0, limit);
       return { entries: page, next_before: all.length > limit ? page[page.length - 1].id : 0 };
     },
-    ...mockCloud(() => w.cloudFail),
+    ...mockCloud(() => w.cloudFail, () => w.pairs[0]?.provider),
     async listTrash() { await sleep(250); return w.trash.map((t) => ({ ...t })); },
     async restoreTrash(_p, runId, path) {
       await sleep(400);
@@ -601,8 +704,9 @@ export function mockApi(initial: string): Api {
     async getConfig() { await sleep(100); return JSON.parse(JSON.stringify(w.config)); },
     async addPair(r) {
       await sleep(300);
-      const add = r.provider === "onedrive" ? onedrive : pair;
-      w.pairs = [add({ name: r.name, remote: `${r.provider === "onedrive" ? "cf-onedrive.onedrive" : "icloud"}:${r.remote_path}`, state: "idle" })];
+      const remote = r.provider === "gdrive" ? "cf-gdrive.drive" : r.provider === "onedrive" ? "cf-onedrive.onedrive" : "icloud";
+      const keyless = r.provider === "gdrive" ? { own_key: false } : {};
+      w.pairs = [byProvider(r.provider)({ name: r.name, remote: `${remote}:${r.remote_path}`, state: "idle", ...keyless })];
       w.config.pairs![0].remote = `icloud:${r.remote_path}`;
       return { ...w.pairs[0] };
     },
@@ -612,6 +716,7 @@ export function mockApi(initial: string): Api {
         throw new Error("CloudFerry is setting up folders right now. Sign in again when that is done, or cancel the folders that are still working.");
       }
       if (w.keyringLocked) throw new Error(KEYRING_LOCKED);
+      if (home()?.provider === "gdrive" && (!home().own_key || w.keyLost)) throw new Error(KEY_REQUIRED);
       if (home()?.auth_flow === "browser") {
         if (w.browserFail) throw new Error(w.browserFail);
         return browserStep();
@@ -625,6 +730,7 @@ export function mockApi(initial: string): Api {
           const t = w.browserHangs ? 0 : window.setTimeout(done, 2500);
           cancelBrowser = () => { clearTimeout(t); fail(new Error("Sign-in was cancelled.")); };
         });
+        if (w.keyRefused) throw new Error(KEY_REFUSED);
         signedIn();
         return { done: true } as LoginStep;
       }

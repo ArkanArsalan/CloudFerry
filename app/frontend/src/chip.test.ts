@@ -27,3 +27,12 @@ test("retrying and error kinds are not Synced", () => {
 test("off folders stay Off while degraded", () => {
   assert.equal(chipFor({ ...on, state: "off" }, home, false, "", "offline")!.label, "Off");
 });
+
+test("a folder stopped for two items of one name needs you; the others stay quiet", () => {
+  const home: any = { state: "attention", paused: false };
+  const on = (over: object) => ({ name: "A", state: "on", outcome: "OK", ...over });
+  assert.deepEqual(chipFor(on({ outcome: "DuplicateNames" }), home, false, "", "needs-you"), { tone: "bad", label: "Needs you", icon: "alert" });
+  assert.deepEqual(chipFor(on({ outcome: "AccessCheckFailed" }), home, false, "", "needs-you"), { tone: "bad", label: "Needs you", icon: "alert" });
+  assert.equal(chipFor(on({}), home, false, "", "needs-you"), null);
+  assert.equal(chipFor(on({ state: "off", outcome: "DuplicateNames" }), home, false, "", "needs-you")!.label, "Off");
+});

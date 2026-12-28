@@ -52,6 +52,12 @@ type logState struct {
 	seq        int
 	first      [numSignals]int // 1-based sequence of first matching line, 0 = never
 
+	// The first sigDuplicate line: the name, whether it is on this computer,
+	// and what the cloud folder is called.
+	duplicate, cloudFolder string
+	duplicateLocal         bool
+	resync                 bool // the log is a resync's: set before the first line
+
 	copied, deleted, renamed int
 	statsTransfers           int // highest transfer count seen in a stats line
 	statsDeletes             int // from the latest stats line; covers moves into the backup dir
@@ -73,7 +79,7 @@ type logState struct {
 }
 
 func newLogState(onProgress func(engine.Progress)) *logState {
-	return &logState{onProgress: onProgress, seenConflict: map[string]bool{}, seenErrPath: map[string]bool{}, copyOf: map[string]int{}, winner: map[string]string{}}
+	return &logState{onProgress: onProgress, cloudFolder: anyCloudFolder, seenConflict: map[string]bool{}, seenErrPath: map[string]bool{}, copyOf: map[string]int{}, winner: map[string]string{}}
 }
 
 // readLines feeds every line of r to st. Lines longer than maxLine are cut.
@@ -148,7 +154,7 @@ func (st *logState) add(raw string) {
 			}
 			hay = lowNoObj
 		}
-		if p.sig == sigOffline || p.sig == sigAuth {
+		if p.sig == sigOffline || p.sig == sigAuth || p.sig == sigRate {
 			hay = errText
 		}
 		if st.first[p.sig] != 0 || !strings.Contains(hay, p.text) {
@@ -158,6 +164,12 @@ func (st *logState) add(raw string) {
 			continue
 		}
 		st.first[p.sig] = st.seq
+	}
+	if st.first[sigDuplicate] == 0 && duplicateRe.MatchString(ll.Msg) {
+		st.first[sigDuplicate], st.duplicate = st.seq, ll.Object
+		// A check and a bisync list this computer as "source". A resync lists
+		// each side as both, so there the object's type alone decides.
+		st.duplicateLocal = strings.HasPrefix(ll.ObjType, "*local.") && (st.resync || strings.Contains(ll.Msg, " in source "))
 	}
 	switch {
 	case ll.Stats != nil:
@@ -221,6 +233,10 @@ func (st *logState) add(raw string) {
 	if prog != nil && cb != nil {
 		cb(*prog)
 	}
+}
+
+func (st *logState) duplicateMessage() string {
+	return DuplicateNamesMessage(st.duplicate, st.cloudFolder, st.duplicateLocal)
 }
 
 // noteErrPath records the file of an error line. rclone reports object relative

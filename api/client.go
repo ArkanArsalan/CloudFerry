@@ -168,6 +168,15 @@ func (c *Client) SwitchProvider(name, provider string) (Pair, error) {
 	return p, err
 }
 
+// SetProviderKey saves the user's own Google key for a Google Drive pair, or
+// removes it (both empty). A change signs the pair out. Nothing is deleted.
+func (c *Client) SetProviderKey(name, clientID, clientSecret string) (Pair, error) {
+	var p Pair
+	err := c.doBodyT(5*time.Minute, "PUT", pairPath(name, "provider-key"),
+		ProviderKeyRequest{ClientID: clientID, ClientSecret: clientSecret}, &p)
+	return p, err
+}
+
 // LinkPreview shows what the first link of an unlinked pair would do. Nothing
 // is changed except the small marker file on both sides.
 func (c *Client) LinkPreview(name string) (LinkPreview, error) {

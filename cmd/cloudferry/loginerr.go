@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,10 @@ const (
 	codeBrowserDenied  = "browser_denied"
 	codePortBusy       = "port_busy"
 	codeCancelled      = "cancelled"
+
+	// The user's own Google key (D-077).
+	codeGoogleKeyRequired = "google_key_required"
+	codeGoogleKeyRefused  = "google_key_refused"
 )
 
 // loginFailure is a sign-in that did not work: Msg is plain text for the user
@@ -29,9 +34,13 @@ type loginFailure struct {
 	Code string
 	Msg  string
 	Raw  string
+	// notPutBack: the previous sign-in could not be restored (errNotPutBack).
+	notPutBack bool
 }
 
 func (e *loginFailure) Error() string { return e.Msg }
+
+func (e *loginFailure) Is(target error) bool { return e.notPutBack && target == errNotPutBack }
 
 // fixable reports whether the user can correct it (the API answers 400).
 func (e *loginFailure) fixable() bool {
@@ -56,6 +65,15 @@ var codeMsgs = map[string]string{
 	codeOffline:     "CloudFerry could not reach Apple. Check your internet connection and try again.",
 	codeADP:         "This account uses Advanced Data Protection, which CloudFerry cannot use yet.",
 }
+
+// googleKeyRequired refuses a Google sign-in without the user's own key.
+func googleKeyRequired() *loginFailure {
+	return &loginFailure{Code: codeGoogleKeyRequired, Raw: "no own Google key in the config",
+		Msg: "Google Drive needs your own Google key. Add it first, then sign in."}
+}
+
+// googleKeyRefusals are how Google says it does not accept a client ID or secret.
+var googleKeyRefusals = []string{"invalid_client", "unauthorized_client", "deleted_client", "the oauth client was not found"}
 
 // scrubSecrets replaces every non-empty secret in s with "***".
 func scrubSecrets(s string, secrets ...string) string {
@@ -131,27 +149,34 @@ func classifyLogin(raw string, answering bool) *loginFailure {
 }
 
 // browserMsgs are the messages of a browser sign-in; rclone's text never
-// reaches the user.
+// reaches the user. {company} is who runs the sign-in page.
 var browserMsgs = map[string]string{
-	codeBrowserTimeout: "The sign-in was not finished in the browser in time. Nothing was changed. Try again.",
-	codeBrowserDenied:  "The sign-in was not approved in the browser. Nothing was changed.",
-	codePortBusy:       "Another program is using the sign-in port (53682), perhaps another sign-in. Close it and try again. Nothing was changed.",
-	codeCancelled:      "The sign-in was cancelled. Nothing was changed.",
-	codeOffline:        "CloudFerry could not reach Microsoft. Check your internet connection and try again.",
-	codeOther:          "The sign-in with Microsoft did not finish. Nothing was changed. Try again.",
+	codeBrowserTimeout:   "The sign-in was not finished in the browser in time. Nothing was changed. Try again.",
+	codeBrowserDenied:    "The sign-in was not approved in the browser. Nothing was changed.",
+	codePortBusy:         "Another program is using the sign-in port (53682), perhaps another sign-in. Close it and try again. Nothing was changed.",
+	codeCancelled:        "The sign-in was cancelled. Nothing was changed.",
+	codeGoogleKeyRefused: "Google did not accept your Google key. Check the client ID and secret, then try again. Nothing was changed.",
+	codeOffline:          "CloudFerry could not reach {company}. Check your internet connection and try again.",
+	codeOther:            "The sign-in with {company} did not finish. Nothing was changed. Try again.",
 }
 
-func browserFailure(code, raw string) *loginFailure {
-	return &loginFailure{Code: code, Msg: browserMsgs[code], Raw: scrubTokens(raw)}
+// browserFailure builds the failure of a browser sign-in with the cloud of the
+// provider name. The cancelled and timeout messages name no cloud.
+func browserFailure(cloud, code, raw string) *loginFailure {
+	company := "Microsoft"
+	if cloud == "gdrive" {
+		company = "Google"
+	}
+	return &loginFailure{Code: code, Msg: strings.ReplaceAll(browserMsgs[code], "{company}", company), Raw: scrubTokens(raw)}
 }
 
-var tokenRe = regexp.MustCompile(`(?i)((?:access_token|refresh_token|id_token|[?&]code)"?\s*[:=]\s*"?)[^"&\s,}]+`)
+var tokenRe = regexp.MustCompile(`(?i)((?:access_token|refresh_token|id_token|client_secret|[?&]code)"?\s*[:=]\s*"?)[^"&\s,}]+`)
 
 // scrubTokens removes OAuth tokens and codes from rclone's text.
 func scrubTokens(s string) string { return tokenRe.ReplaceAllString(s, "${1}***") }
 
 // classifyBrowser turns rclone's failure text of a browser sign-in into a code.
-func classifyBrowser(raw string) *loginFailure {
+func classifyBrowser(cloud, raw string) *loginFailure {
 	low := strings.ToLower(raw)
 	code := codeOther
 	switch {
@@ -166,5 +191,18 @@ func classifyBrowser(raw string) *loginFailure {
 			}
 		}
 	}
-	return browserFailure(code, raw)
+	return browserFailure(cloud, code, raw)
+}
+
+// classifyStep is classifyBrowser for one of rclone's configuration steps, the
+// only place where Google's refusal of the key is looked for: the listing of the
+// root logs file names, and the key was accepted just before it.
+func classifyStep(cloud, raw string) *loginFailure {
+	lf := classifyBrowser(cloud, raw)
+	low := strings.ToLower(raw)
+	if cloud == "gdrive" && (lf.Code == codeOther || lf.Code == codeOffline) &&
+		slices.ContainsFunc(googleKeyRefusals, func(s string) bool { return strings.Contains(low, s) }) {
+		return browserFailure(cloud, codeGoogleKeyRefused, raw)
+	}
+	return lf
 }

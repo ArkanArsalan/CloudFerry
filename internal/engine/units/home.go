@@ -117,7 +117,7 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 	}
 	if st.HomeMode && !dry && m.HomeDir != "" {
 		if _, lerr := os.Lstat(filepath.Join(m.HomeDir, name)); errors.Is(lerr, fs.ErrNotExist) {
-			cloud, cerr := m.cloudDirs(ctx, pr.Dest, ignoreMatcher(pairFilters))
+			cloud, _, cerr := m.cloudDirs(ctx, pr.Dest, ignoreMatcher(pairFilters))
 			switch {
 			case cerr != nil:
 				return engine.LinkRequest{}, fmt.Errorf("cannot list the folders in the cloud: %w", cerr)
@@ -125,6 +125,9 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 				return engine.LinkRequest{}, refuse("there is no folder %s in your home folder or in the cloud", name)
 			case !create:
 				return engine.LinkRequest{}, refuse("folder %s does not exist on this computer yet; preview it first", name)
+			}
+			if err := m.refuseTwinPath(ctx, joinDest(pr.Dest, name)); err != nil {
+				return engine.LinkRequest{}, err
 			}
 			if err := os.Mkdir(filepath.Join(m.HomeDir, name), 0o755); err != nil {
 				return engine.LinkRequest{}, err
@@ -270,7 +273,7 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 		}
 	}
 	out.Root.On, out.Root.Outcome = st.Root.On && st.Root.Linked, st.Root.LastOutcome
-	cloud, cerr := m.cloudDirs(ctx, pr.Dest, func(n string) bool { return ignored(n) || strings.HasPrefix(n, ".") })
+	cloud, _, cerr := m.cloudDirs(ctx, pr.Dest, func(n string) bool { return ignored(n) || strings.HasPrefix(n, ".") })
 	if errors.Is(cerr, engine.ErrAuth) || errors.Is(cerr, engine.ErrKeyLocked) {
 		return out, cerr // the user has to act: do not show an empty cloud
 	}
@@ -440,26 +443,27 @@ func (m *Manager) RootOff(pr engine.LinkRequest) (OffResult, error) {
 // folder yet is created there and switched on through the usual preview and
 // first link, if that shows nothing to upload or compare. A folder with that
 // name already in the home folder stays off (the user decides); a folder made
-// in the home folder is never switched on here. Full runs only.
-func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State) {
+// in the home folder is never switched on here. Full runs only. The result
+// holds the reason to stop for each folder the cloud has twice.
+func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State) (twins map[string]string) {
 	if e.HomeDir == "" {
-		return
+		return nil
 	}
 	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile, KeepBoth: req.KeepBoth}
 	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck, HomeDir: e.HomeDir}
 	filters, err := os.ReadFile(req.FiltersFile)
 	if err != nil {
-		return
+		return nil
 	}
-	cloud, err := m.cloudDirs(ctx, req.Dest, func(n string) bool { return ignoreMatcher(filters)(n) || strings.HasPrefix(n, ".") })
+	cloud, twins, err := m.cloudDirs(ctx, req.Dest, func(n string) bool { return ignoreMatcher(filters)(n) || strings.HasPrefix(n, ".") })
 	if err != nil {
-		return
+		return nil
 	}
 	store := Store{req.WorkDir}
 	if !st.Baselined {
 		st.Baselined, st.Seen = true, sortedNames(cloud)
 		_ = store.Save(*st)
-		return
+		return twins
 	}
 	// Every look records everything it sees, so only a folder that appeared
 	// after the previous look is new, and a folder the user switched off (or
@@ -491,7 +495,7 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 		fresh = nil
 	}
 	for _, n := range fresh {
-		if isMount(filepath.Join(e.HomeDir, n)) {
+		if twins[n] != "" || isMount(filepath.Join(e.HomeDir, n)) {
 			hold(n)
 			continue
 		}
@@ -524,6 +528,7 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 	if ns, err := store.Load(); err == nil {
 		*st = ns
 	}
+	return twins
 }
 
 // maxAutoNew is how many new cloud folders one look may switch on by itself.

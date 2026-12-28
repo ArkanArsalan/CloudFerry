@@ -28,7 +28,7 @@ func (b *daemonBackend) SwitchProvider(ctx context.Context, name, cloud string) 
 		return api.Pair{}, fmt.Errorf("%w: this daemon cannot change the cloud", api.ErrUnavailable)
 	}
 	if pr, ok := provider.Get(cloud); !ok || pr.AuthFlow() == "" {
-		return api.Pair{}, badRequest("unknown provider %q (icloud or onedrive)", cloud)
+		return api.Pair{}, badRequest("unknown provider %q (icloud, onedrive or gdrive)", cloud)
 	}
 	b.onb.addMu.Lock() // one writer of the config file
 	defer b.onb.addMu.Unlock()

@@ -504,6 +504,9 @@ func (b *daemonBackend) CloudFolderRename(ctx context.Context, name, newName str
 	} else if there {
 		return api.Pair{}, conflictErr("something named %q (or the same name in other capitals) already exists in "+cl+". Choose another name, or use \"Use another folder\" to merge with it", newPath)
 	}
+	if err := a.checkNoDocNamed(ctx, d.pairSnap(), newPath); err != nil {
+		return api.Pair{}, err
+	}
 	var res moveRecordsResult
 	err = b.pauseIdle(ctx, d, func() (bool, error) {
 		var clean bool
@@ -589,6 +592,9 @@ func (b *daemonBackend) CloudFolderSwitch(ctx context.Context, name, newName str
 	if !exact {
 		if fold, err := a.cloudHas(ctx, remote, newPath, true); err == nil && fold {
 			return api.Pair{}, conflictErr("a folder that differs from %q only in capitals exists in "+cl+"; type its name exactly", newPath)
+		}
+		if err := a.checkNoDocNamed(ctx, d.pairSnap(), newPath); err != nil {
+			return api.Pair{}, err
 		}
 	}
 	var res moveRecordsResult

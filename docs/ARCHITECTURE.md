@@ -63,6 +63,7 @@ flowchart TB
 
     ICLOUD[provider/icloud]
     ONED[provider/onedrive]
+    GDRV[provider/gdrive]
     GEN[provider/rclone]
     RCMD[engine/rclonecmd]
     LINUX[platform/linux]
@@ -109,7 +110,8 @@ Rule: code above a seam never names what is below it. A test enforces the import
 flowchart LR
   SYNCER[Syncer] --> P{{Provider}}
   P --> ICLOUD[icloud] --> GEN[generic rclone provider]
-  P -.future.-> GD[gdrive, onedrive, …<br/>= generic provider + config]
+  P --> OD[onedrive] --> GEN
+  P --> GD[gdrive] --> GEN
   GEN --> E{{Engine}}
   E --> RCMD[rclone subprocess]
   E -.future.-> LIB[embedded librclone]
@@ -123,7 +125,7 @@ flowchart LR
 ```go
 // What a cloud is (internal/provider). Moving bytes is the Engine's job.
 type Provider interface {
-    Name() string                          // "icloud", "onedrive", "rclone"
+    Name() string                          // "icloud", "onedrive", "gdrive", "rclone"
     Dest(remote, remotePath string) string // "remote:path"
     WebURL(remotePath string) string       // "Open in cloud (web)"; "" if none
     AuthHelp() string                      // how to log in again when AuthRequired
@@ -231,7 +233,11 @@ stateDiagram-v2
 
 ## 6. Dedicated cloud folder and folder toggles
 
-**Sign-in and accounts (FR-43, FR-44).** The Apple ID flow and the browser flow (rclone serves OAuth on 127.0.0.1:53682, one per daemon) end in the same account check: the sync records belong to one account (a hash in the pair state). Before another or unknown account may sync, folder pairs are switched off and checked again and whole pairs are linked again; records are moved aside, never deleted. While a sign-in may have changed the account the pair is marked `account_unchecked` and nothing syncs, also after a crash. Switching the cloud of the home pair signs out, rewrites only the `provider` line of the config and uses a remote of its own (`cf-<pair>.onedrive`).
+**Sign-in and accounts (FR-43, FR-44).** The Apple ID flow and the browser flow (rclone serves OAuth on 127.0.0.1:53682, one per daemon) end in the same account check: the sync records belong to one account (a hash in the pair state). Before another or unknown account may sync, folder pairs are switched off and checked again and whole pairs are linked again; records are moved aside, never deleted. While a sign-in may have changed the account the pair is marked `account_unchecked` and nothing syncs, also after a crash. Switching the cloud of the home pair signs out, rewrites only the `provider` line of the config and uses a remote of its own (`cf-<pair>.onedrive`, `cf-<pair>.drive`).
+
+**Google Drive (FR-46, D-074, D-076).** The provider is `gdrive`, rclone's backend type is `drive`, and it only works with CloudFerry's own sign-in. That sign-in writes `skip_gdocs`, `use_trash`, `skip_shortcuts` (My Drive only: a shortcut can lead into other people's folders) and `root_folder_id` into the remote's section. rclone already gets the first three with its first `config create` or `config update` call, so a saved token never lies in a section without them. `root_folder_id` is the account key. It comes from the line rclone logs when it looks up the My Drive root. The Cloud tab alone lists with `--drive-skip-gdocs=false` (`cmd/cloudferry/cloudgdocs.go`), so Google documents show up there and nowhere else. The user's own Google key lives in the same section (`cmd/cloudferry/providerkey.go`). Only a flag is kept in the pair state. The file `rclone.conf.generation` changes whenever the config is set aside (D-064), so that flag cannot outlive the key. A folder's own run cannot see a sibling with its name, so before a check, a first link or a switch-on the runner lists one level per part of the cloud path (`rclonecmd/twin.go`), and a full folder-mode sync compares the names in the top-level listing it already makes. iCloud and OneDrive pairs get neither.
+
+**Two items with the same name.** rclone logs a line when it meets them and then acts on one. The engine turns that line into the outcome `DuplicateNames`, for syncs, checks and first links, only on clouds that allow such names. The folder stops as after a delete-guard stop. The outcome ranks below every other failure, so a passing network error in another folder keeps its retry.
 
 **Dedicated folder (FR-38).** A pair's remote path is one folder in iCloud Drive, default `Fedora Link`. `cloudferry link` creates it if missing (`Provider.EnsureRoot`). An empty remote path (whole drive) is rejected unless the config sets `allow_drive_root = true`.
 

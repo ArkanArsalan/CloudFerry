@@ -31,6 +31,8 @@ import (
 // already in the trash) leaves the conflict copy where it is, as plain
 // keep-both would. Only a run that ended OK is processed.
 func (r *Runner) trashLosers(req engine.Request, res *engine.Result) {
+	// Only after a clean run: with two items of one name (DuplicateNames) no
+	// cloud copy is removed, and both versions of a conflict stay.
 	if req.KeepBoth || res.Outcome != engine.OK || res.TrashDir == "" {
 		return
 	}

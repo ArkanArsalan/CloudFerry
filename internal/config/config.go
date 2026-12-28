@@ -38,10 +38,13 @@ type Env struct {
 	CheckSyncDir func(path string) error
 	// ProviderIgnores are the names a provider cannot store (optional).
 	ProviderIgnores map[string][]string
-	// SuffixedRemotes are the providers whose own-config remote is
-	// "cf-<pair>.<provider>", so the sync listings of two clouds never mix.
-	// The others use "cf-<pair>" (optional).
-	SuffixedRemotes map[string]bool
+	// RemoteSuffixes maps a provider to the suffix of its own-config remote,
+	// "cf-<pair>.<suffix>", so the sync listings of two clouds never mix.
+	// Providers without one use "cf-<pair>" (optional).
+	RemoteSuffixes map[string]string
+	// OwnSignIn maps a provider that works only with CloudFerry's own sign-in,
+	// and so takes no remote, to the name of that sign-in (optional).
+	OwnSignIn map[string]string
 }
 
 // validate reports a programming error: an Env that is not fully set up.
@@ -519,14 +522,19 @@ func validatePair(i int, rp rawPair, env Env, d Daemon) (Pair, []error) {
 	}
 
 	// remote
+	signIn := env.OwnSignIn[rp.Provider]
 	switch {
+	case signIn != "" && rp.Remote != "":
+		fail("remote", "provider %q uses CloudFerry's own %s sign-in: remove remote, or use provider \"rclone\" for a remote of your own", rp.Provider, signIn)
+	case signIn != "" && !d.OwnConfig:
+		fail("remote", "provider %q uses CloudFerry's own %s sign-in, which does not work with daemon.rclone_config: remove rclone_config, or use provider \"rclone\"", rp.Provider, signIn)
 	case rp.Remote == "" && !d.OwnConfig:
 		fail("remote", "is required when daemon.rclone_config is set")
 	case rp.Remote == "":
 		// Own-config mode: the remote is CloudFerry's own.
 		p.Remote, p.OwnRemote = ownRemotePrefix+rp.Name, true
-		if env.SuffixedRemotes[rp.Provider] {
-			p.Remote += "." + rp.Provider
+		if s := env.RemoteSuffixes[rp.Provider]; s != "" {
+			p.Remote += "." + s
 		}
 	case d.OwnConfig:
 		fail("remote", "pairs with and without a remote cannot be mixed yet (a pair without one uses CloudFerry's own rclone config, the others use rclone's config); give every pair a remote, or none")

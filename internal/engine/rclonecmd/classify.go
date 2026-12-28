@@ -1,6 +1,7 @@
 package rclonecmd
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -18,11 +19,13 @@ const (
 	sigRepair
 	sigOffline
 	sigAuth
+	sigRate
 	sigListingErr
 	sigInterrupted
 	sigCritical
 	sigKey
 	sigKeyMissing
+	sigDuplicate // not in patterns: matched as a whole message (duplicateRe)
 	numSignals
 )
 
@@ -99,16 +102,26 @@ var patterns = []pattern{
 	{sig: sigAuth, text: "failed to authenticate", skipInfo: true},
 	{sig: sigAuth, text: "two-factor", skipInfo: true},
 	// UNVERIFIED (auth, FR-44). A bare 403 is deliberately not auth.
-	{sig: sigAuth, text: "maybe token expired", skipInfo: true},
+	{sig: sigAuth, text: "token expired", skipInfo: true},
 	{sig: sigAuth, text: "empty token found", skipInfo: true},
 	{sig: sigAuth, text: "invalid_grant", skipInfo: true},
+	{sig: sigAuth, text: "unauthorized_client", skipInfo: true},
+	{sig: sigAuth, text: "invalid_client", skipInfo: true},
 	{sig: sigAuth, text: "couldn't fetch token", skipInfo: true},
 	{sig: sigAuth, text: "invalidauthenticationtoken", skipInfo: true},
 	{sig: sigAuth, text: "aadsts", skipInfo: true},
 	{sig: sigAuth, text: "didn't find section in config file", skipInfo: true},
 	{sig: sigAuth, text: "status code 421", skipInfo: true},
 	{sig: sigAuth, text: "421 misdirected", skipInfo: true},
+	// UNVERIFIED (Google rate limit); also matches userRateLimitExceeded.
+	{sig: sigRate, text: "ratelimitexceeded", skipInfo: true},
 }
+
+// duplicateRe is rclone's message (fs/march) for two entries with one name in a
+// folder; bisync, resync and check all list through it. It has to be the whole
+// message, so a file named like it never matches; the name is in "object".
+// Which side it is on: see logState.add.
+var duplicateRe = regexp.MustCompile(`^Duplicate (object|directory) found in (source|destination) - ignoring$`)
 
 // Parts of a lower-cased log line that carry file and folder names.
 var (
@@ -121,8 +134,8 @@ var (
 	urlRe       = regexp.MustCompile(`https?://[^\s"]+`)
 )
 
-// errorText is the part of a lower-cased log line the auth and offline
-// patterns may match: a file or folder name must never look like a sign-in
+// errorText is the part of a lower-cased log line the auth, offline and rate
+// limit patterns may match: a file or folder name must never look like a sign-in
 // or network problem. Bisync's "- Path1 ... - name" reports are not errors.
 func errorText(low string) string {
 	if strings.HasPrefix(strings.TrimSpace(low), "- ") {
@@ -139,6 +152,20 @@ const KeyUnavailableMessage = "CloudFerry's rclone config is encrypted and its k
 
 // KeyMissingMessage is the reason shown when the key of the config was removed from a working keyring.
 const KeyMissingMessage = "CloudFerry's saved sign-in can no longer be opened because its key was removed from your keyring. Sign in again to continue. Nothing was changed or deleted"
+
+// DuplicateNamesMessage is the reason shown when a folder holds two items with
+// one name: on this computer, or in the cloud (cloudFolder names that folder).
+// It must stay true after a run that applied ordinary deletes.
+func DuplicateNamesMessage(file, cloudFolder string, onComputer bool) string {
+	const then = "then sync or check this folder again. Until then it stays stopped."
+	if onComputer {
+		return fmt.Sprintf("two items with the same name, %q, are in the same folder on this computer (the names may differ only in how accents are stored). Rename one, %s", file, then)
+	}
+	return fmt.Sprintf("two items named %q are in the same %s. Rename one there, %s", file, cloudFolder, then)
+}
+
+// anyCloudFolder is the name used when the cloud of a run is not known.
+const anyCloudFolder = "cloud folder"
 
 // AuthRequiredMessage is the reason shown when the cloud rejects the sign-in.
 const AuthRequiredMessage = "authentication with the cloud failed: sign in again"
@@ -193,6 +220,9 @@ func classifyLog(exit int, st *logState) (engine.Outcome, string) {
 	seen := func(s sigKind) bool { return st.first[s] > 0 }
 	switch {
 	case exit == 0:
+		if seen(sigDuplicate) {
+			return engine.DuplicateNames, st.duplicateMessage()
+		}
 		return engine.OK, "sync completed"
 	case seen(sigKeyMissing):
 		return engine.KeyMissing, KeyMissingMessage
@@ -214,7 +244,13 @@ func classifyLog(exit int, st *logState) (engine.Outcome, string) {
 	case seen(sigOffline):
 		return engine.Offline, "the cloud is not reachable"
 	case seen(sigRepair) || seen(sigNoListings):
+		// Before DuplicateNames: bisync set its listings aside, and only the
+		// repair brings them back; a rename alone would not.
 		return engine.NeedsRepair, "bisync needs repair after an error (must run --resync to recover)"
+	case seen(sigDuplicate):
+		return engine.DuplicateNames, st.duplicateMessage()
+	case seen(sigRate):
+		return engine.Retryable, "Google is slowing things down; will retry"
 	case seen(sigListingErr):
 		return engine.Retryable, "errors while building listings; will retry"
 	}

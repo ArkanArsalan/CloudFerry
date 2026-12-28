@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, LoginStep, MockStart, Pair } from "./api";
-import { CopyHelp, Dialog, Spinner, errText } from "./ui";
-import { accountName, authFlow, browserSignIn, cloudLabel, isKeyringError, shortCloud, signInState } from "./cloud";
+import { CopyHelp, Dialog, Notice, Spinner, errText } from "./ui";
+import { accountName, authFlow, browserSignIn, cloudLabel, googleKeyProblem, isKeyringError, needsGoogleKey, shortCloud, signInState, signOutNote } from "./cloud";
 import { Icon } from "./icons";
+import { KeyStep } from "./OwnKey";
 
 export type SignInPhase = "signin" | "twofa";
 
@@ -21,14 +22,53 @@ interface SignInProps {
   hideTitle?: boolean;
 }
 
-/** The sign-in of the pair's cloud: in the browser (OneDrive) or with the Apple ID form (iCloud). */
-export function SignIn(props: SignInProps & {
+/** What the Google key step needs on top of a sign-in. */
+interface GoogleProps {
+  /** The pair as it is when the sign-in opens. */
+  info?: Pair;
+  /** The pair after its key was saved. */
+  onPair?: (p: Pair) => void;
+  /** The key step is shown (true) or left (false). */
+  onKeyStep?: (shown: boolean) => void;
+}
+
+/** The sign-in of the pair's cloud: in the browser (OneDrive, Google Drive) or with the Apple ID form (iCloud). */
+export function SignIn(props: SignInProps & GoogleProps & {
   flow: "apple_id" | "browser";
   label: string;
   /** Mock states only: show an error, the code step or the waiting screen straight away. */
   preset?: Pick<MockStart, "signinError" | "twofaError" | "browser">;
 }) {
-  return props.flow === "browser" ? <BrowserSignIn {...props} /> : <AppleSignIn {...props} />;
+  if (props.flow !== "browser") return <AppleSignIn {...props} />;
+  return props.label === "Google Drive" ? <GoogleSignIn {...props} /> : <BrowserSignIn {...props} />;
+}
+
+/** Google Drive: the user's own key first (D-077), then the sign-in in the browser. */
+function GoogleSignIn(props: SignInProps & GoogleProps & { label: string; preset?: Pick<MockStart, "browser"> }) {
+  const [keyStep, setKeyStep] = useState(() => needsGoogleKey(props.info));
+  const [keyError, setKeyError] = useState("");
+  const [note, setNote] = useState(() => signOutNote(props.info));
+  const [preset, setPreset] = useState(props.preset);
+  const { onKeyStep } = props;
+  useEffect(() => { onKeyStep?.(keyStep); }, [keyStep, onKeyStep]);
+
+  if (keyStep) {
+    return (
+      <KeyStep pair={props.pair} error={keyError} note={note} hideTitle={props.hideTitle} cancelLabel={props.cancelLabel ?? "Not now"} onCancel={props.onCancel}
+        onSaved={(after) => {
+          setNote(signOutNote(after)); // for example: the old sign-in was put aside
+          setKeyStep(false);
+          props.onPair?.(after);
+        }} />
+    );
+  }
+  return (
+    <BrowserSignIn {...props} preset={preset} note={note} onKey={(message) => {
+      setPreset(undefined); // a mock state shows its first screen once
+      setKeyError(message);
+      setKeyStep(true);
+    }} />
+  );
 }
 
 /**
@@ -131,10 +171,16 @@ function AppleSignIn(props: SignInProps & { preset?: { signinError?: string; two
 }
 
 /**
- * OneDrive: the sign-in happens in the web browser, run by the daemon. The app opens the page,
+ * OneDrive and Google Drive: the sign-in happens in the web browser, run by the daemon. The app opens the page,
  * waits, and cancels the sign-in when the user leaves this screen.
  */
-function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockStart, "browser"> }) {
+function BrowserSignIn(props: SignInProps & {
+  label: string;
+  preset?: Pick<MockStart, "browser">;
+  note?: string;
+  /** Google Drive only: go to the key step. `message` is the daemon's reason, "" when the user asked. */
+  onKey?: (message: string) => void;
+}) {
   const { pair, label, onDone, onCancel, preset } = props;
   const account = accountName(label);
   const [phase, setPhase] = useState<"idle" | "starting" | "waiting">(preset?.browser?.waiting ? "waiting" : "idle");
@@ -174,6 +220,7 @@ function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockS
     } catch (x) {
       if (run.current !== mine) return;
       active.current = false;
+      if (props.onKey && googleKeyProblem(errText(x))) return props.onKey(errText(x));
       setErr(errText(x));
       setPhase("idle");
     }
@@ -192,12 +239,19 @@ function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockS
     setInfo("Sign-in cancelled. Nothing was changed.");
   };
 
+  // A wrong client ID is refused in the browser only and never comes back here: the user has to get to the key.
+  const changeKey = props.onKey && (
+    <button type="button" className="link-btn" onClick={() => { stop(); props.onKey!(""); }}>Change Google key</button>
+  );
+
   return (
     <div className="browser-signin" ref={box} tabIndex={-1}>
       {!props.hideTitle && <h2>Sign in to {shortCloud(label)}</h2>}
       {phase === "idle" ? (
         <>
+          {props.note && <Notice tone="warn">{props.note}</Notice>}
           <p>Sign in with your {account} account in your web browser. CloudFerry never sees your password.</p>
+          {account === "Google" && <p>Google will warn you that the app is "unverified". This is normal for your own key.</p>}
           {info && <p className="muted" role="status">{info}</p>}
           {err && <p className="field-error" role="alert"><Icon name="alert" size={16} /> {err}</p>}
           <div className="buttons">
@@ -205,6 +259,7 @@ function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockS
               <Icon name="external" size={16} /> {err ? "Try again" : `Sign in with ${account}`}
             </button>
             <button type="button" className="quiet" onClick={onCancel}>{props.cancelLabel ?? "Not now"}</button>
+            {changeKey}
           </div>
         </>
       ) : (
@@ -213,6 +268,7 @@ function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockS
             <Spinner /> {phase === "starting" ? "Getting the sign-in page ready…" : `Waiting for you to sign in with ${account}…`}
           </p>
           {phase === "waiting" && <p className="muted">Finish signing in in your browser, then come back here. This screen waits for up to 10 minutes.</p>}
+          {phase === "waiting" && changeKey && <p className="muted">A warning that the app is "unverified" is normal for your own key. If Google says that the client was not found or is invalid, change your key.</p>}
           {openErr && (
             <>
               <p className="field-error" role="alert"><Icon name="alert" size={16} /> The browser did not open: {openErr}</p>
@@ -222,6 +278,7 @@ function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockS
           <div className="buttons">
             {phase === "waiting" && <button type="button" disabled={!url} onClick={() => open(url)}><Icon name="external" size={16} /> Open the page again</button>}
             <button type="button" className="quiet" onClick={cancel}>Cancel</button>
+            {changeKey}
           </div>
         </>
       )}
@@ -233,6 +290,7 @@ function BrowserSignIn(props: SignInProps & { label: string; preset?: Pick<MockS
 export function SignInDialog(props: { pair: Pair; note?: string; onClose: () => void; onSignedIn: () => void; preset?: MockStart["browser"] }) {
   const [phase, setPhase] = useState<SignInPhase>("signin");
   const [done, setDone] = useState(false);
+  const [keyStep, setKeyStep] = useState(() => needsGoogleKey(props.pair));
   // Fixed when the dialog opens: the pair changes while the sign-in finishes.
   const [{ label, flow, title }] = useState(() => ({
     label: cloudLabel(props.pair),
@@ -240,7 +298,7 @@ export function SignInDialog(props: { pair: Pair; note?: string; onClose: () => 
     title: signInState(props.pair) === "signed-out" ? `Sign in to ${shortCloud(cloudLabel(props.pair))}` : "Sign in again",
   }));
   return (
-    <Dialog title={done ? "Signed in" : title} onClose={props.onClose} keepOnBackdrop={!done}>
+    <Dialog title={done ? "Signed in" : keyStep ? "Add your Google key" : title} onClose={props.onClose} keepOnBackdrop={!done}>
       {done ? (
         <>
           <p>You are signed in. {props.note ?? "CloudFerry will sync again now."}</p>
@@ -248,7 +306,7 @@ export function SignInDialog(props: { pair: Pair; note?: string; onClose: () => 
         </>
       ) : (
         <SignIn pair={props.pair.name} flow={flow} label={label} phase={phase} onPhase={setPhase} onDone={() => setDone(true)}
-          onCancel={props.onClose} cancelLabel="Not now" hideTitle preset={props.preset ? { browser: props.preset } : undefined} />
+          onCancel={props.onClose} cancelLabel="Not now" hideTitle info={props.pair} onKeyStep={setKeyStep} preset={props.preset ? { browser: props.preset } : undefined} />
       )}
     </Dialog>
   );

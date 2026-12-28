@@ -128,6 +128,11 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 	if err := r.linkPrecheck(req); err != nil {
 		return engine.Preview{}, err
 	}
+	if why, err := r.TwinPath(ctx, req.Dest); err != nil {
+		return engine.Preview{}, err
+	} else if why != "" {
+		return engine.Preview{}, errors.New(why)
+	}
 	var p engine.Preview
 	// Cloud folder: lsf exits 3 when the directory does not exist.
 	_, errOut, exit, err := r.rcloneRun(ctx, "lsf", "--max-depth", "1", req.Dest)
@@ -179,6 +184,11 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine.Preview) (engine.Result, error) {
 	if err := r.linkPrecheck(req); err != nil {
 		return engine.Result{}, err
+	}
+	if why, err := r.TwinPath(ctx, req.Dest); err != nil {
+		return engine.Result{}, err
+	} else if why != "" {
+		return engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why}, nil
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
@@ -248,7 +258,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		return fail(res, err)
 	}
 	res.LocalRenamed = done
-	if res.Outcome == engine.OK {
+	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both: the resync ran to its end
 		for _, rp := range now.Replaced {
 			res.Transfers = append(res.Transfers, engine.Transfer{Op: engine.OpReplaced, Path: rp.Path, Winner: rp.Newer})
 		}
@@ -305,7 +315,7 @@ func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest) (engine
 		return engine.Result{}, err
 	}
 	defer os.Remove(trash)
-	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), trash, req.OnProgress)
+	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), true, req.Dest, trash, req.OnProgress)
 }
 
 // compareResult is the parsed `rclone check --combined` output.
@@ -491,6 +501,10 @@ func (r *Runner) checkCompare(ctx context.Context, req engine.LinkRequest) (comp
 		if bad != "" {
 			return compareResult{}, false, signInOr(max(exit, 1), errOut, fmt.Errorf("rclonecmd: check reported an error: %s", bad))
 		}
+		// check compared only one of the two: the result is not the folder.
+		if err := r.duplicateError(req.Dest, errOut); err != nil {
+			return compareResult{}, false, err
+		}
 		c, err := parseCombined(out)
 		t.mu.Lock()
 		t.total = max(t.total, t.checked)
@@ -563,7 +577,7 @@ func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (comp
 	}
 	var times map[string]fileTimes
 	list := func(dir string) (map[string]entry, error) {
-		out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--files-only", "--no-mimetype", "--filter-from", req.FiltersFile, dir)
+		out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--no-mimetype", "--filter-from", req.FiltersFile, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -574,13 +588,28 @@ func (r *Runner) quickCompare(ctx context.Context, req engine.LinkRequest) (comp
 			Path    string
 			Size    int64
 			ModTime time.Time
+			IsDir   bool
 		}
 		if err := json.Unmarshal([]byte(out), &items); err != nil {
 			return nil, fmt.Errorf("rclonecmd: reading the listing of %s: %w", dir, err)
 		}
 		m := make(map[string]entry, len(items))
+		type key struct {
+			path  string
+			isDir bool
+		}
+		seen := map[key]bool{}
 		for _, it := range items {
-			if it.Path != MarkerName {
+			// lsjson does not go through march: two cloud entries of one name
+			// show up here as two items.
+			k := key{it.Path, it.IsDir}
+			if seen[k] && dir == req.Dest {
+				if place := r.duplicatePlace(req.Dest); place != "" {
+					return nil, errors.New(DuplicateNamesMessage(it.Path, place, false))
+				}
+			}
+			seen[k] = true
+			if !it.IsDir && it.Path != MarkerName {
 				m[it.Path] = entry{it.Size, it.ModTime}
 			}
 		}

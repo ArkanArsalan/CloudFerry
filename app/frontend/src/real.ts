@@ -55,6 +55,8 @@ export function realApi(): Api {
     loginCancel: (p) => S.LoginCancel(p),
     openAuthURL: (url) => S.OpenAuthURL(url),
     switchProvider: (p, provider) => S.SwitchProvider(p, provider),
+    setProviderKey: (p, id, secret) => S.SetProviderKey(p, id, secret),
+    openGoogleKeyGuide: () => S.OpenGoogleKeyGuide(),
     getStartup: () => S.GetStartup(),
     setStartup: (on) => S.SetStartup(on),
     loginStart: (p, r) => S.LoginStart(p, r),

@@ -359,14 +359,14 @@ func removeLeftoverParts(records string) {
 }
 
 // localTaken are the folded names in a folder of this computer.
-func localTaken(dir string) (map[string]bool, error) {
+func localTaken(dir string) (takenNames, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	taken := map[string]bool{}
+	taken := takenNames{}
 	for _, e := range ents {
-		taken[foldName(e.Name())] = true
+		taken[foldName(e.Name())] = false
 	}
 	return taken, nil
 }

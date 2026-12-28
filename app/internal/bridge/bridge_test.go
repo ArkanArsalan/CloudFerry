@@ -379,3 +379,35 @@ func TestOpenAuthURLOnlyOpensTheLocalSignInPage(t *testing.T) {
 		t.Errorf("opened %v, err %v", opened, err)
 	}
 }
+
+func TestSetProviderKeyReachesTheDaemon(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		var b api.ProviderKeyRequest
+		json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		got = r.Method + " " + r.URL.Path + " " + b.ClientID + " " + b.ClientSecret
+		mu.Unlock()
+		w.Write([]byte(`{"signed_out":true,"own_key":true}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	p, err := New(sock, &rec{}).SetProviderKey("p", "id", "secret")
+	if err != nil || !p.OwnKey || !p.SignedOut {
+		t.Fatalf("pair: %+v %v", p, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got != "PUT /v1/pairs/p/provider-key id secret" {
+		t.Fatalf("got %q", got)
+	}
+}

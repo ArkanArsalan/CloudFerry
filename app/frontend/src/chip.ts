@@ -22,7 +22,9 @@ export function degradedChip(kind: BannerKind): Chip | null {
 /** The healthy "on" state has no chip (null): a quiet list says "all is well". The switch carries an sr-only "Synced".
  * `bannerKind` is the kind from bannerFor (view.ts), so the chip and the banner never disagree. */
 export function chipFor(f: FolderLike, home: Pair, needsYou: boolean, file: string, bannerKind: BannerKind): Chip | null {
-  if (needsYou) return { tone: "bad", label: "Needs you", icon: "alert" };
+  // A folder the daemon stopped on its own (two items of one name, a missing marker) waits for the user.
+  const stopped = f.state === "on" && (f.outcome === "DuplicateNames" || (home.state === "attention" && f.outcome === "AccessCheckFailed"));
+  if (needsYou || stopped) return { tone: "bad", label: "Needs you", icon: "alert" };
   if (f.state === "check_queued") return { tone: "warn", label: "Waiting", icon: "clock" };
   if (f.state === "checking") return { tone: "info", label: "Checking", icon: "search" };
   if (f.state === "checked") return { tone: "warn", label: "Checked", icon: "check" };

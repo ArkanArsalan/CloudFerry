@@ -80,3 +80,25 @@ File layout inside the packages, exact UI copy beyond what is quoted, how the du
 - rclone's built-in key can be slow on large Drives; documented, own-key escape hatch.
 - The duplicate and identity lines come from rclone's log text; a future rclone could change them (rclone is bundled and pinned).
 - The real-account check is Arkan's.
+
+## Settled while building (2026-12-28, D-076)
+These points replace the text above where they differ.
+- Signing out keeps the own Google key; only "Remove" clears it. Saving the same key again, or removing when there is none, changes nothing and does not sign out.
+- `gdrive` takes no `remote` of the user; that is a config error that points to `provider = "rclone"`.
+- `skip_gdocs`, `use_trash` and `root_folder_id` are written into the remote's section at sign-in instead of being passed on every call. The Cloud tab's listings override the first with `--drive-skip-gdocs=false`.
+- With an own key the sign-in uses `config update`, because rclone 1.75.2 `config create` wipes an existing section.
+- `DuplicateNames` ranks below the other failures and also stops checks and first links. Its text does not promise that nothing was deleted.
+- "Open in Google Drive" opens the Google Drive home page: the API has no link per file.
+- More for the real-account check: delete a folder that holds a Google Doc and find all of it in the Drive bin; rename, edit and delete a real `Plan.docx` that lies next to a Google Doc "Plan"; sign in once with an own key.
+- `skip_shortcuts` joins the settings above: My Drive only, and a shortcut can lead into other people's folders. Shortcuts are neither synced nor shown. rclone gets all three settings with its first call of the sign-in, before there is a token.
+- Two folders of one name at or above a synced folder stop it too. A check, a first link and a switch-on list one level per part of the cloud path and refuse before anything is written. A full sync of a folder-mode pair stops a switched-on folder that its top-level listing shows twice. Targeted runs, confirmed forced runs and whole-pair syncs add no listing. For a remote of the user's own, a level that cannot be listed stays unchecked.
+
+## Own Google key required (2026-12-28, D-077)
+This replaces approach A, "Decided" item 6 and every sentence above that treats the key as optional.
+- **Why:** https://rclone.org/drive/ (read 2026-12-28): the shared client ID "is being retired and will stop working during 2026", and an own one "is now required rather than merely recommended".
+- **Sign-in:** a Google Drive pair without an own key cannot start a sign-in. `POST /v1/pairs/{name}/login/start` answers `400` with code `google_key_required` and changes nothing. If rclone still asks for its shared key, the sign-in fails with a clear message; the answer is never "use it".
+- **Key:** `PUT /v1/pairs/{name}/provider-key` works for every Google Drive pair. Removing the key signs out; the next sign-in needs a new key.
+- **CLI:** `cloudferry login <pair>` asks for the client ID and, hidden, the secret when no key is set. `--new-key` asks again to replace a key. Values never go through arguments or the environment.
+- **App:** the key step comes before "Sign in with Google" in setup, after a cloud switch and in the sign-in dialog, whenever the pair has no key. Settings can replace or remove the key.
+- **Guide:** the user follows rclone's guide (about 11 steps at Google). The app says two things itself: choose "Desktop app", and publish the app at Google, because in "Testing" the sign-in ends after a week.
+- **Wrong key:** when Google refuses the key, the message says so and points to the key, not to the account.

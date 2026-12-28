@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 	"github.com/ArkanArsalan/CloudFerry/internal/history"
 )
@@ -25,11 +26,16 @@ func (s *eventSink) reportLinkFailure(pair, folder string, le *units.LinkError) 
 	if le.Err == nil {
 		outcome = le.Result.Outcome.String()
 	}
-	reason := le.Result.Reason()
+	reason, warning := le.Result.Reason(), "first link failed; no file was deleted"
 	if reason == "" && le.Err != nil {
 		reason = le.Err.Error()
 	}
-	s.log.Warn("first link failed; no file was deleted", "pair", pair, "folder", what, "outcome", outcome,
+	// After two equal names the run may have moved files to the trash; the
+	// reason is CloudFerry's own message.
+	if le.Err == nil && le.Result.Outcome == engine.DuplicateNames {
+		reason, warning = le.Result.Message, "first link failed"
+	}
+	s.log.Warn(warning, "pair", pair, "folder", what, "outcome", outcome,
 		"rclone", reason, "log", le.LogFile())
 	msg := fmt.Sprintf("switching on %s failed (%s)", what, outcome)
 	if reason != "" {

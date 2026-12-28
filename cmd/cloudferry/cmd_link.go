@@ -112,9 +112,10 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "cloudferry link: the link failed: %v\n", err)
 		} else {
-			fmt.Fprintf(stderr, "cloudferry link: the link failed: %s\n", describeOutcome(res.Outcome, p.Name, p.MaxDeletePercent))
-			if res.Message != "" {
-				fmt.Fprintf(stderr, "  rclone said: %s\n", res.Message)
+			what, said := failureText(res, p.Name, p.MaxDeletePercent)
+			fmt.Fprintf(stderr, "cloudferry link: the link failed: %s\n", what)
+			if said != "" {
+				fmt.Fprintf(stderr, "  rclone said: %s\n", said)
 			}
 		}
 		if len(res.LocalRenamed) > 0 {
@@ -126,7 +127,10 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		if res.LinkStateKept != "" {
 			fmt.Fprintf(stderr, "Running link again is safe; the incomplete link state was kept in %s\n", res.LinkStateKept)
 		}
-		fmt.Fprintf(stderr, "No file was deleted. Running \"cloudferry link %s\" again is safe.\n", p.Name)
+		if res.Outcome != engine.DuplicateNames { // that run may have moved files to the trash
+			fmt.Fprint(stderr, "No file was deleted. ")
+		}
+		fmt.Fprintf(stderr, "Running \"cloudferry link %s\" again is safe.\n", p.Name)
 		return 1
 	}
 	now := time.Now()

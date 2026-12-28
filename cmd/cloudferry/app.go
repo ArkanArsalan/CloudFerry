@@ -79,7 +79,7 @@ func cmdFlags(name string) (*flag.FlagSet, *string) {
 }
 
 const missingConfigHelp = `
-Open the CloudFerry app (cloudferry-app) to connect iCloud or OneDrive and choose the
+Open the CloudFerry app (cloudferry-app) to connect iCloud, OneDrive or Google Drive and choose the
 folder (default "Fedora Link"), or run "cloudferry login".
 
 To set it up by hand, create the config file with something like this:
@@ -307,7 +307,9 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 			resolved.Pairs[i].Local = real
 		}
 	}
-	return &app{setup: s, runner: r, rcloneConfig: rcCheck, resolvedCfg: &resolved}, nil
+	a := &app{setup: s, runner: r, rcloneConfig: rcCheck, resolvedCfg: &resolved}
+	r.DuplicatePlace = a.duplicatePlace
+	return a, nil
 }
 
 // checkPair is the runtime safety check (T-0.1.3 C3/C4/b1/b6): at link, at
@@ -525,6 +527,40 @@ func authHelp(p config.Pair) string {
 	return ""
 }
 
+// failureText is what to say about a run that did not end OK, and what rclone
+// said about it. The reason of a DuplicateNames stop is CloudFerry's own
+// message: it stands alone, without its last period so that more can follow.
+func failureText(res engine.Result, pair string, maxDelete int) (what, rcloneSaid string) {
+	if res.Outcome == engine.DuplicateNames && res.Message != "" {
+		return strings.TrimSuffix(res.Message, "."), ""
+	}
+	return describeOutcome(res.Outcome, pair, maxDelete), res.Message
+}
+
+// duplicatePlace names the cloud folder of dest for the message about two
+// items with one name (rclonecmd.Runner.DuplicatePlace): "" for a pair on a
+// cloud that does not allow them. Any other dest stops on a duplicate.
+func (a *app) duplicatePlace(dest string) string {
+	cfg := a.resolved()
+	if cfg == nil {
+		cfg = a.cfg
+	}
+	remote, _, _ := strings.Cut(dest, ":")
+	for _, p := range cfg.Pairs {
+		if p.Remote != remote {
+			continue
+		}
+		switch p.Provider {
+		case "icloud", "onedrive":
+			return ""
+		case "gdrive":
+			return "Google Drive folder"
+		}
+		break
+	}
+	return "cloud folder"
+}
+
 // eng is the engine every pair is synced through: the rclone runner wrapped
 // by the sync-units engine, which passes whole-pair mode through unchanged.
 func (a *app) eng() engine.Engine {
@@ -629,7 +665,9 @@ func describeOutcome(o engine.Outcome, pair string, maxDelete int) string {
 	case engine.DeleteGuard:
 		return fmt.Sprintf("blocked: this sync would delete more than %d%% of the files. Nothing was deleted. If the deletions are intended, run \"cloudferry sync --confirm-deletes %s\"", maxDelete, pair)
 	case engine.PartlyBlocked:
-		return "some folders need you (stopped by the delete guard or missing); the other folders were synced. Nothing was deleted there"
+		return "some folders need you (stopped by the delete guard, missing, or two files with one name); the other folders were synced"
+	case engine.DuplicateNames:
+		return "two items in one folder have the same name. Rename one, then sync or check this folder again. Until then it stays stopped"
 	case engine.LockHeld:
 		return "rclone's own lock is held (another sync is running, or an earlier one crashed); it can be tried again later"
 	case engine.AccessCheckFailed:

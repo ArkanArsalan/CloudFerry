@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 )
 
@@ -159,10 +160,11 @@ func (b *daemonBackend) CloudRename(ctx context.Context, name string, req api.Cl
 		if err != nil {
 			return err
 		}
-		for _, e := range ents {
-			if e.Name != src.name && foldName(e.Name) == foldName(req.NewName) {
-				return fmt.Errorf("%w: %q already exists there", api.ErrExists, req.NewName)
-			}
+		others := slices.DeleteFunc(ents, func(e rclonecmd.Entry) bool {
+			return e.Name == src.name && !isGoogleDoc(s.p.Provider, e)
+		})
+		if doc, used := takenBy(s.p.Provider, others)[foldName(req.NewName)]; used {
+			return takenErr(req.NewName, doc)
 		}
 		if src.isDir {
 			if err := b.canDirMove(ctx, s); err != nil {
@@ -320,11 +322,11 @@ func (b *daemonBackend) binProvider(ctx context.Context, s cloudScope) (provider
 func (b *daemonBackend) inspectDelete(ctx context.Context, s cloudScope, srcs []cloudSource) (api.CloudDeletePreview, string, error) {
 	var pv api.CloudDeletePreview
 	var lines []string
-	file := func(rel string, size int64, mod time.Time) {
+	file := func(rel string, size int64, mod time.Time, doc bool) { // a document is never on the computer
 		pv.Files++
 		pv.Bytes += max(size, 0)
 		lines = append(lines, fmt.Sprintf("f %q %d %d", rel, size, mod.UnixNano()))
-		if slices.ContainsFunc(s.all(), func(x cloudScope) bool { return syncedCopy(x, rel) != "" }) {
+		if !doc && slices.ContainsFunc(s.all(), func(x cloudScope) bool { return syncedCopy(x, rel) != "" }) {
 			pv.LocalFiles++
 		}
 	}
@@ -334,11 +336,11 @@ func (b *daemonBackend) inspectDelete(ctx context.Context, s cloudScope, srcs []
 	}
 	for _, src := range srcs {
 		if !src.isDir {
-			file(src.rel, src.size, src.modTime)
+			file(src.rel, src.size, src.modTime, false)
 			continue
 		}
 		folder(src.rel)
-		ents, err := b.onb.a.runner.ListTree(ctx, s.p.Remote+":"+src.rel)
+		ents, err := b.onb.a.runner.ListTree(ctx, s.p.Remote+":"+src.rel, docListArgs(s.p.Provider)...)
 		if err != nil {
 			return pv, "", err
 		}
@@ -346,7 +348,7 @@ func (b *daemonBackend) inspectDelete(ctx context.Context, s cloudScope, srcs []
 			if e.IsDir {
 				folder(src.rel + "/" + e.Name)
 			} else {
-				file(src.rel+"/"+e.Name, e.Size, e.ModTime)
+				file(src.rel+"/"+e.Name, e.Size, e.ModTime, isGoogleDoc(s.p.Provider, e))
 			}
 		}
 	}

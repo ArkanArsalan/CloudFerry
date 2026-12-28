@@ -113,8 +113,11 @@ func newQAODRig(t *testing.T, cloud, conf string) *qaODRig {
 	root := t.TempDir()
 	env := qaEnv(root)
 	remote := "cf-t"
-	if cloud == "onedrive" {
+	switch cloud {
+	case "onedrive":
 		remote = "cf-t.onedrive"
+	case "gdrive":
+		remote = "cf-t.drive"
 	}
 	r := &qaODRig{fakeDir: t.TempDir(), cfgPath: filepath.Join(root, "config.toml"),
 		conf: filepath.Join(root, "own", "rclone.conf"), logs: &lockedBuf{}}

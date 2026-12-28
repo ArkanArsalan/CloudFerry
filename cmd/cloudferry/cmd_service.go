@@ -66,7 +66,7 @@ func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 		return code
 	}
 	if len(s.cfg.Pairs) == 0 {
-		fmt.Fprintln(stdout, "No folders set up yet: open the CloudFerry app (cloudferry-app) to connect iCloud or OneDrive.")
+		fmt.Fprintln(stdout, "No folders set up yet: open the CloudFerry app (cloudferry-app) to connect iCloud, OneDrive or Google Drive.")
 	}
 	linked := false
 	for _, p := range s.cfg.Pairs {

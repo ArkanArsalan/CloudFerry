@@ -235,7 +235,8 @@ func (b *daemonBackend) loginFailed(d *pairDaemon, err error, secret string) err
 		b.onb.sink.store(history.Entry{Time: time.Now(), Pair: d.pair.Name, Kind: history.KindError, Op: "login", Message: clip(raw, 2000)})
 	}
 	status := map[string]int{codeBrowserTimeout: http.StatusInternalServerError, codeBrowserDenied: http.StatusBadRequest,
-		codePortBusy: http.StatusConflict, codeCancelled: http.StatusConflict}[lf.Code]
+		codePortBusy: http.StatusConflict, codeCancelled: http.StatusConflict,
+		codeGoogleKeyRequired: http.StatusBadRequest, codeGoogleKeyRefused: http.StatusBadRequest}[lf.Code]
 	switch {
 	case status != 0:
 		return &api.APIError{HTTPStatus: status, Code: lf.Code, Message: lf.Msg}
@@ -385,6 +386,17 @@ func (b *daemonBackend) browserRequest(d *pairDaemon, o loginOpts, pr provider.P
 	var reset, stopped bool
 	return browserRequest{Pair: d.pair.Name, Provider: pr, Opts: o,
 		Idle: func(ctx context.Context, fn func() error) error {
+			// A sign-in without the own Google key cancels no check or first sync
+			// (holdForBrowser refuses it when there is none to cancel).
+			if pr.Name() == "gdrive" && len(d.jobKeys()) > 0 {
+				if err := whileIdle(ctx, d, func() error {
+					b.onb.loginMu.Lock()
+					defer b.onb.loginMu.Unlock()
+					return o.requireGoogleKey(ctx, pr)
+				}); err != nil {
+					return err
+				}
+			}
 			if err := b.stopJobs(ctx, d); err != nil {
 				return err
 			}
@@ -396,7 +408,7 @@ func (b *daemonBackend) browserRequest(d *pairDaemon, o loginOpts, pr provider.P
 				defer d.signingIn.Store(false)
 				var release func()
 				if release, ferr = b.holdForBrowser(ctx, d, o, pr); ferr == nil {
-					if ferr = fn(); ferr != nil {
+					if ferr = fn(); ferr != nil && !errors.Is(ferr, errNotPutBack) {
 						release()
 					}
 				}
@@ -436,12 +448,16 @@ func (b *daemonBackend) browserRequest(d *pairDaemon, o loginOpts, pr provider.P
 
 // holdForBrowser marks the pair before rclone changes the config, so a crash
 // cannot leave a new account syncing with the old records. release undoes the
-// hold after a failed sign-in.
+// hold after a failed sign-in. A Google pair without an own key is refused
+// here, before anything is changed.
 func (b *daemonBackend) holdForBrowser(ctx context.Context, d *pairDaemon, o loginOpts, pr provider.Provider) (release func(), err error) {
 	d.sw.mu.Lock()
 	before := d.sw.st
 	d.sw.mu.Unlock()
 	prev := before.previousAccount()
+	if err := o.requireGoogleKey(ctx, pr); err != nil {
+		return nil, err
+	}
 	// Read first, also with a known account: a config that cannot be opened
 	// (locked keyring) fails here and must not leave the pair held.
 	cur, err := o.configAccount(ctx, pr.Name())

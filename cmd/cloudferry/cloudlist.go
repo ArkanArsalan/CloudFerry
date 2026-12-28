@@ -34,7 +34,7 @@ func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (_ api.
 		return api.CloudListing{}, fmt.Errorf("%w: this daemon cannot list the cloud", api.ErrUnavailable)
 	}
 	p := d.pairSnap()
-	ents, err := b.onb.a.runner.ListEntries(ctx, p.Remote+":"+rel)
+	ents, err := b.onb.a.runner.ListEntries(ctx, p.Remote+":"+rel, docListArgs(p.Provider)...)
 	if errors.Is(err, rclonecmd.ErrNotFound) {
 		return api.CloudListing{}, fmt.Errorf("%w: the %s folder %q does not exist", api.ErrNotFound, cloudName(p.Provider), rel)
 	}
@@ -61,8 +61,11 @@ func (b *daemonBackend) CloudList(ctx context.Context, name, rel string) (_ api.
 		out.Bin = pr.Bin()
 	}
 	for _, e := range ents {
-		ce := api.CloudEntry{Name: e.Name, IsDir: e.IsDir, Size: e.Size, ModTime: e.ModTime,
+		ce := api.CloudEntry{Name: shownName(p.Provider, e), IsDir: e.IsDir, Size: e.Size, ModTime: e.ModTime,
 			Locked: scope.locked(joinCloud(rel, e.Name), e.IsDir)}
+		if isGoogleDoc(p.Provider, e) {
+			ce.GoogleDoc, ce.Locked = true, api.LockedGoogleDoc
+		}
 		switch {
 		case cf != "" && rel == parent && e.IsDir && e.Name == base:
 			ce.Sync = "cloud_folder"

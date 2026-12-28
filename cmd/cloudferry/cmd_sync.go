@@ -229,22 +229,34 @@ func syncOne(ctx context.Context, a *app, p config.Pair, named, confirm bool, st
 		fmt.Fprintf(stderr, "cloudferry sync: pair %q: the sync could not run: %v\n", p.Name, err)
 		return syncFailed
 	case res.Outcome != engine.OK:
-		fmt.Fprintf(stderr, "cloudferry sync: pair %q: %s\n", p.Name, describeOutcome(res.Outcome, p.Name, p.MaxDeletePercent))
-		if res.Message != "" {
-			fmt.Fprintf(stderr, "  rclone said: %s\n", res.Message)
+		what, said := failureText(res, p.Name, p.MaxDeletePercent)
+		fmt.Fprintf(stderr, "cloudferry sync: pair %q: %s\n", p.Name, what)
+		if said != "" {
+			fmt.Fprintf(stderr, "  rclone said: %s\n", said)
+		}
+		if res.Outcome == engine.DuplicateNames { // the run did its work before it stopped
+			printFileNotes(stdout, res)
+			for _, s := range res.Skipped {
+				fmt.Fprintf(stdout, "  skipped: %s\n", s)
+			}
 		}
 		return syncFailed
 	}
 	fmt.Fprintf(stdout, "pair %q is in sync: %d copied, %d deleted (moved to the trash), %d renamed.\n", p.Name, res.Copied, res.Deleted, res.Renamed)
+	printFileNotes(stdout, res)
+	return syncOK
+}
+
+// printFileNotes lists the files a run replaced and the conflicts it kept.
+func printFileNotes(w io.Writer, res engine.Result) {
 	for _, t := range res.Transfers {
 		if t.Op == engine.OpReplaced {
-			fmt.Fprintf(stdout, "  replaced by the newer version %s: %s (the older one is in the trash)\n", sideName(t.Winner), t.Path)
+			fmt.Fprintf(w, "  replaced by the newer version %s: %s (the older one is in the trash)\n", sideName(t.Winner), t.Path)
 		}
 	}
 	for _, c := range res.Conflicts {
-		fmt.Fprintf(stdout, "  conflict (both versions kept): %s\n", c)
+		fmt.Fprintf(w, "  conflict (both versions kept): %s\n", c)
 	}
-	return syncOK
 }
 
 // oneShotStatus turns the result of a direct run into the status recorded in
@@ -273,14 +285,16 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 	if res.Outcome == engine.DeleteGuard || res.Outcome == engine.PartlyBlocked {
 		st.WouldDelete = append([]string(nil), res.WouldDelete...)
 	}
-	switch res.Outcome {
-	case engine.OK:
-		st.State, st.Reason, st.LastSync, st.NextRetry = syncer.StateIdle, "", now, time.Time{}
+	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both did their work
 		st.Skipped = append([]string(nil), res.Skipped...)
 		st.Conflicts = append(st.Conflicts, res.Conflicts...)
 		if n := len(st.Conflicts); n > 100 {
 			st.Conflicts = append([]string(nil), st.Conflicts[n-100:]...)
 		}
+	}
+	switch res.Outcome {
+	case engine.OK:
+		st.State, st.Reason, st.LastSync, st.NextRetry = syncer.StateIdle, "", now, time.Time{}
 	case engine.Retryable, engine.LockHeld, engine.Fatal, engine.KeyUnavailable:
 		st.State = syncer.StateBackoff
 	case engine.Offline:

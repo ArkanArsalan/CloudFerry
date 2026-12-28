@@ -4,12 +4,13 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestRegistry(t *testing.T) {
-	if got := Names(); !reflect.DeepEqual(got, []string{"icloud", "onedrive", "rclone"}) {
+	if got := Names(); !reflect.DeepEqual(got, []string{"gdrive", "icloud", "onedrive", "rclone"}) {
 		t.Fatalf("Names = %v", got)
 	}
 	ic, ok := Get("icloud")
@@ -41,5 +42,23 @@ func TestSignInProperties(t *testing.T) {
 		if !slices.ContainsFunc(od.ExtraIgnores(), func(p string) bool { ok, _ := path.Match(p, n); return ok }) {
 			t.Errorf("onedrive does not ignore %s", n)
 		}
+	}
+}
+
+func TestGdriveProvider(t *testing.T) {
+	g, ok := Get("gdrive")
+	if !ok {
+		t.Fatal("gdrive is not registered")
+	}
+	if g.Name() != "gdrive" || g.Label() != "Google Drive" || g.AuthFlow() != AuthBrowser || g.BackendType() != "drive" ||
+		g.WebURL("x") != "https://drive.google.com/" || g.SessionMaxAge() != 0 || g.AccountKey() != "root_folder_id" ||
+		len(g.ExtraIgnores()) != 0 || g.Bin() != "Google Drive bin" || g.Dest("r", "CF") != "r:CF" {
+		t.Fatal("gdrive properties wrong")
+	}
+	if !slices.Equal(g.DeleteArgs(), []string{"--drive-use-trash=true"}) {
+		t.Errorf("DeleteArgs = %v", g.DeleteArgs())
+	}
+	if h := g.AuthHelp(); !strings.Contains(h, "Google Drive") || !strings.Contains(h, "rclone config reconnect") {
+		t.Errorf("AuthHelp = %q", h)
 	}
 }

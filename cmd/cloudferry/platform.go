@@ -18,19 +18,23 @@ func platformEnv() (config.Env, func(string) ([]string, error), error) {
 	if err != nil {
 		return config.Env{}, nil, err
 	}
-	ignores, suffixed := map[string][]string{}, map[string]bool{}
+	ignores, suffixes := map[string][]string{}, map[string]string{}
 	for _, name := range provider.Names() {
 		pr, _ := provider.Get(name)
 		ignores[name] = pr.ExtraIgnores()
 		// iCloud and the generic provider keep the remote name they always had.
-		suffixed[name] = pr.AuthFlow() == provider.AuthBrowser
+		if pr.AuthFlow() == provider.AuthBrowser {
+			suffixes[name] = pr.BackendType()
+		}
 	}
 	return config.Env{
 		ProviderIgnores: ignores,
-		SuffixedRemotes: suffixed,
-		Dirs:            config.Dirs{Home: d.Home, Config: d.Config, State: d.State, Data: d.Data, Runtime: d.Runtime},
-		Providers:       provider.Names(),
-		CheckSyncDir:    p.CheckSyncDir,
+		RemoteSuffixes:  suffixes,
+		// skip_gdocs, use_trash and the account are written by this sign-in.
+		OwnSignIn:    map[string]string{"gdrive": "Google"},
+		Dirs:         config.Dirs{Home: d.Home, Config: d.Config, State: d.State, Data: d.Data, Runtime: d.Runtime},
+		Providers:    provider.Names(),
+		CheckSyncDir: p.CheckSyncDir,
 	}, p.InnerMounts, nil
 }
 

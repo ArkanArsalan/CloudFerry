@@ -17,7 +17,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 )
 
-const loginSynopsis = "cloudferry login [--config file] <pair>"
+const loginSynopsis = "cloudferry login [--config file] [--new-key] <pair>"
 
 // maxLoginQuestions stops a loop in which rclone keeps asking.
 const maxLoginQuestions = 5

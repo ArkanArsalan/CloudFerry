@@ -103,8 +103,8 @@ func (b *daemonBackend) AddPair(ctx context.Context, req api.AddPairRequest) (ap
 	if cloud == "" {
 		cloud = "icloud"
 	}
-	if cloud != "icloud" && cloud != "onedrive" {
-		return api.Pair{}, badRequest("unknown provider %q (icloud or onedrive)", cloud)
+	if cloud != "icloud" && cloud != "onedrive" && cloud != "gdrive" {
+		return api.Pair{}, badRequest("unknown provider %q (icloud, onedrive or gdrive)", cloud)
 	}
 	if o.ctx.Err() != nil {
 		return api.Pair{}, fmt.Errorf("%w: the daemon is stopping", api.ErrUnavailable)
@@ -377,6 +377,7 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (_ ap
 		}
 		_ = b.signInError(d, signIn) // flag the pair; the message below names the renamed files
 	}
+	b.noteReplaced(name, "", res) // res names a replaced file only if it was replaced
 	switch {
 	case errors.Is(aerr, engine.ErrPreviewStale):
 		return api.Pair{}, conflictErr("the folders changed since the preview, or the preview was not the last one; look at the preview again. Nothing was changed")
@@ -387,9 +388,10 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (_ ap
 		if aerr != nil {
 			msg += ": " + aerr.Error()
 		} else {
-			msg += ": " + describeOutcome(res.Outcome, name, d.pair.MaxDeletePercent)
-			if res.Message != "" {
-				msg += " (rclone said: " + res.Message + ")"
+			what, said := failureText(res, name, d.pair.MaxDeletePercent)
+			msg += ": " + what
+			if said != "" {
+				msg += " (rclone said: " + said + ")"
 			}
 		}
 		if len(res.LocalRenamed) > 0 {
@@ -398,9 +400,11 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (_ ap
 		if res.LinkStateKept != "" {
 			msg += ". The incomplete link state was kept in " + res.LinkStateKept + "; trying again is safe"
 		}
-		return api.Pair{}, errors.New(msg + ". No file was deleted")
+		if res.Outcome != engine.DuplicateNames { // that run may have moved files to the trash
+			msg += ". No file was deleted"
+		}
+		return api.Pair{}, errors.New(msg)
 	}
-	b.noteReplaced(name, "", res)
 	return b.pair(d), nil
 }
 

@@ -372,6 +372,13 @@ export function OpenFolder(pair: string): $CancellablePromise<void> {
 }
 
 /**
+ * OpenGoogleKeyGuide opens rclone's guide for making one's own Google key.
+ */
+export function OpenGoogleKeyGuide(): $CancellablePromise<void> {
+    return $Call.ByID(228568584);
+}
+
+/**
  * OpenInCloud opens the pair's web page of the cloud (https only).
  */
 export function OpenInCloud(pair: string): $CancellablePromise<void> {
@@ -439,6 +446,14 @@ export function Resume(pair: string): $CancellablePromise<api$0.Pair> {
  */
 export function ResumeAll(): $CancellablePromise<void> {
     return $Call.ByID(1148646660);
+}
+
+/**
+ * SetProviderKey saves the user's own Google key (both empty removes it) and
+ * signs the pair out if it changed; nothing is deleted.
+ */
+export function SetProviderKey(pair: string, clientID: string, clientSecret: string): $CancellablePromise<api$0.Pair> {
+    return $Call.ByID(2510344350, pair, clientID, clientSecret);
 }
 
 /**

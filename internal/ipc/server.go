@@ -58,6 +58,8 @@ type Onboarding interface {
 	LoginCancel(ctx context.Context, name string) (api.Pair, error)
 	// SwitchProvider signs the pair out and changes its cloud (FR-43).
 	SwitchProvider(ctx context.Context, name, provider string) (api.Pair, error)
+	// SetProviderKey saves or removes the user's own Google key (FR-46).
+	SetProviderKey(ctx context.Context, name string, req api.ProviderKeyRequest) (api.Pair, error)
 	LinkPreview(ctx context.Context, name string) (api.LinkPreview, error)
 	// LinkApply is the only API path to a first link (invariant I1): it needs the token of a preview.
 	LinkApply(ctx context.Context, name, token string) (api.Pair, error)
@@ -380,8 +382,8 @@ func newHandler(b Backend, started time.Time) http.Handler {
 // a password: they are never logged.
 func onboarding(mux *http.ServeMux, b Backend) {
 	ob, ok := b.(Onboarding)
-	post := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) {
-		mux.HandleFunc("POST "+pattern, func(w http.ResponseWriter, r *http.Request) {
+	handle := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				writeError(w, http.StatusNotImplemented, api.CodeUnavailable, "this daemon cannot set up folders")
 				return
@@ -389,6 +391,7 @@ func onboarding(mux *http.ServeMux, b Backend) {
 			f(w, r)
 		})
 	}
+	post := func(pattern string, f func(w http.ResponseWriter, r *http.Request)) { handle("POST "+pattern, f) }
 	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(v); err != nil {
 			writeError(w, http.StatusBadRequest, api.CodeBadRequest, "the body is not valid JSON of the expected shape")
@@ -457,6 +460,19 @@ func onboarding(mux *http.ServeMux, b Backend) {
 			return
 		}
 		p, err := ob.SwitchProvider(r.Context(), r.PathValue("name"), req.Provider)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		p.Normalize()
+		writeJSON(w, http.StatusOK, p)
+	})
+	handle("PUT /v1/pairs/{name}/provider-key", func(w http.ResponseWriter, r *http.Request) {
+		var req api.ProviderKeyRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		p, err := ob.SetProviderKey(r.Context(), r.PathValue("name"), req)
 		if err != nil {
 			writeErr(w, err)
 			return

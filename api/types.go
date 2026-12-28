@@ -43,6 +43,9 @@ type Pair struct {
 	AuthAgeDays *int `json:"auth_age_days"`
 	// SignedOut: the user signed out of iCloud (D-053); State is then "auth-required".
 	SignedOut bool `json:"signed_out,omitempty"`
+	// OwnKey: a Google Drive pair uses the user's own Google key. The key
+	// itself is never returned.
+	OwnKey bool `json:"own_key,omitempty"`
 	// ProviderLabel is the cloud's name ("iCloud Drive", "OneDrive"); AuthFlow
 	// is its in-app sign-in: "apple_id", "browser" or "" (FR-43).
 	ProviderLabel string `json:"provider_label,omitempty"`
@@ -273,13 +276,20 @@ type AddPairRequest struct {
 	// must be empty. Folders are switched on one by one (home-folders), files
 	// directly in the home folder through home-files.
 	HomeMode bool `json:"home_mode,omitempty"`
-	// Provider is "icloud" (default) or "onedrive".
+	// Provider is "icloud" (default), "onedrive" or "gdrive".
 	Provider string `json:"provider,omitempty"`
 }
 
 // ProviderRequest is the body of POST /v1/pairs/{name}/provider (switch cloud).
 type ProviderRequest struct {
 	Provider string `json:"provider"`
+}
+
+// ProviderKeyRequest is the body of PUT /v1/pairs/{name}/provider-key: the
+// user's own Google key. Both empty removes it.
+type ProviderKeyRequest struct {
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
 }
 
 // LoginStartRequest is the body of POST /v1/pairs/{name}/login/start. The
@@ -546,7 +556,14 @@ const (
 	CodeBrowserDenied  = "browser_denied"
 	CodePortBusy       = "port_busy"
 	CodeCancelled      = "cancelled"
+	// Google Drive needs the user's own Google key (D-077), both 400: there is
+	// none, or Google did not accept it.
+	CodeGoogleKeyRequired = "google_key_required"
+	CodeGoogleKeyRefused  = "google_key_refused"
 )
+
+// GoogleKeyGuideURL is rclone's guide for making one's own Google key.
+const GoogleKeyGuideURL = "https://rclone.org/drive/#making-your-own-client-id"
 
 // Sentinel errors a Backend returns (wrapped with %w and a plain-English
 // message); the server maps them to API codes.
@@ -632,8 +649,11 @@ type CloudEntry struct {
 	// "" everywhere else.
 	Sync string `json:"sync"`
 	// Locked says why the entry cannot be renamed, moved or deleted:
-	// LockedCloudFolder, LockedSyncedFolder, LockedMarker or "".
+	// LockedCloudFolder, LockedSyncedFolder, LockedMarker, LockedGoogleDoc or "".
 	Locked string `json:"locked"`
+	// GoogleDoc: a Google Docs, Sheets or Slides file. It exists only in Google
+	// Drive; Name is without the export extension and Size is -1.
+	GoogleDoc bool `json:"google_doc"`
 }
 
 // CloudPathMax is the longest cloud path the API accepts.

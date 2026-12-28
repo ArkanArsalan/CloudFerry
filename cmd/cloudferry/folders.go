@@ -159,9 +159,9 @@ func (b *daemonBackend) syncHeldOK(d *pairDaemon, name, after string) func(conte
 			if ae := engine.AuthFailure(r.Outcome, r.Message); ae != nil {
 				return ae
 			}
-			msg := describeOutcome(r.Outcome, name, d.pair.MaxDeletePercent)
-			if r.Message != "" {
-				msg += " (rclone said: " + r.Message + ")"
+			msg, said := failureText(r, name, d.pair.MaxDeletePercent)
+			if said != "" {
+				msg += " (rclone said: " + said + ")"
 			}
 			return conflictErr("the normal sync before the change did not finish OK: %s. %s", msg, after)
 		}
@@ -230,9 +230,7 @@ func (b *daemonBackend) FolderApply(ctx context.Context, name, folder, token str
 	}
 	err = b.idle(ctx, d, func(c context.Context) error {
 		res, err := m.SwitchOnApply(c, pr, folder, token)
-		if err == nil {
-			b.noteReplaced(name, folder, res)
-		}
+		b.noteReplaced(name, folder, res) // res names a replaced file only if it was replaced
 		return err
 	})
 	b.noteLinkFailure(name, folder, err)

@@ -43,8 +43,10 @@ func sessionKey(k string) bool {
 
 // removeSession deletes the session keys of section [name] in the rclone
 // config at path, line-based. The section itself, its type and apple_id, every
-// other key and every other section stay as they are. It returns the account
-// key of the section (Apple ID or drive id, "" if there is none).
+// other key and every other section stay as they are. A Google Drive section
+// also keeps client_secret: with client_id it is the user's own key, a setting
+// (FR-46). It returns the account key of the section (Apple ID, drive id or
+// Google root folder, "" if there is none).
 func removeSession(path, name string) (account string, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -53,6 +55,11 @@ func removeSession(path, name string) (account string, err error) {
 	if err != nil {
 		return "", err
 	}
+	section, err := readSection(path, name)
+	if err != nil {
+		return "", err
+	}
+	google := sectionValue(section, "type") == "drive"
 	lines := strings.Split(string(b), "\n")
 	out := make([]string, 0, len(lines))
 	in := false
@@ -63,10 +70,10 @@ func removeSession(path, name string) (account string, err error) {
 		} else if in {
 			k, v, _ := strings.Cut(t, "=")
 			k = strings.TrimSpace(k)
-			if k == "apple_id" || k == "drive_id" {
+			if k == "apple_id" || k == "drive_id" || (google && k == "root_folder_id") {
 				account = strings.TrimSpace(v)
 			}
-			if sessionKey(k) {
+			if sessionKey(k) && !(google && k == "client_secret") {
 				continue
 			}
 		}
