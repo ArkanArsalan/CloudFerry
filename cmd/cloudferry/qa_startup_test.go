@@ -157,8 +157,11 @@ func TestQAServiceRefresh(t *testing.T) {
 	if err := writeFileAtomic(unit, []byte("[Service]\n")); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := refresh(); code != 1 || !strings.Contains(out, "not written by CloudFerry") || len(calls) != 0 {
+	if code, out := refresh(); code != 0 || !strings.Contains(out, "left as it is") || strings.Count(out, "\n") != 1 || len(calls) != 0 {
 		t.Errorf("foreign unit: %d %q %v", code, out, calls)
+	}
+	if b, _ := os.ReadFile(unit); string(b) != "[Service]\n" {
+		t.Errorf("foreign unit changed: %q", b)
 	}
 
 	packaged := systemUnitPaths
@@ -326,5 +329,83 @@ func TestQAInstallScriptAutostart(t *testing.T) {
 		if left, _ := os.ReadDir(dir); len(left) != 0 {
 			t.Errorf("%s: files left: %v", c.name, left)
 		}
+	}
+}
+
+// An update shows only the last line of a failed install.sh, so that line has
+// to say what is missing. And "cloudferry" is copied last of the programs: the
+// app reads its version to tell whether the update is installed.
+func TestQAInstallScriptUpdateFailures(t *testing.T) {
+	rel := t.TempDir()
+	calls := filepath.Join(rel, "calls")
+	put := func(name, text string) {
+		t.Helper()
+		p := filepath.Join(rel, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"scripts/install.sh", "packaging/desktop/cloudferry-app.desktop",
+		"packaging/desktop/cloudferry-autostart.desktop"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(name, string(b))
+	}
+	fake := "#!/bin/sh\necho \"$0 $@\" >> '" + calls + "'\n"
+	put("bin/cloudferry", fake)
+	put("app/build/bin/cloudferry-app", "#!/bin/sh\n")
+	put("app/build/appicon.svg", "<svg/>")
+	put("lib/cloudferry/rclone", "#!/bin/sh\n")
+	put("fake/dnf", fake) // only looked up, never run
+	install := func(home, update string) (string, error) {
+		cmd := exec.Command("bash", filepath.Join(rel, "scripts", "install.sh"), "--no-nautilus")
+		cmd.Env = []string{"PATH=" + filepath.Join(rel, "fake") + ":/usr/bin:/bin", "HOME=" + home,
+			"CLOUDFERRY_UPDATE=" + update}
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+
+	put("fake/ldconfig", "#!/bin/sh\n") // no library is there
+	for update, want := range map[string]string{
+		"1": "Missing: gtk4 webkitgtk6.0. Install them with: sudo dnf install gtk4 webkitgtk6.0\n",
+		"": "Missing: gtk4 webkitgtk6.0\nInstall them with:  sudo dnf install gtk4 webkitgtk6.0\n" +
+			"(or run this script again with --deps)\n",
+	} {
+		home := t.TempDir()
+		out, err := install(home, update)
+		if err == nil || out != want {
+			t.Errorf("CLOUDFERRY_UPDATE=%q: %v, output %q, want %q", update, err, out, want)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".local")); !os.IsNotExist(err) {
+			t.Errorf("CLOUDFERRY_UPDATE=%q installed something: %v", update, err)
+		}
+	}
+
+	put("fake/ldconfig", "#!/bin/sh\necho libgtk-4.so.1 libwebkitgtk-6.0.so.4\n")
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the folder of rclone must be: the script stops there.
+	if err := os.WriteFile(filepath.Join(home, ".local", "lib"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := install(home, "1"); err == nil {
+		t.Fatalf("no failure: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "cloudferry-app")); err != nil {
+		t.Errorf("app not copied: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "cloudferry")); !os.IsNotExist(err) {
+		t.Errorf("cloudferry copied before rclone: %v", err)
+	}
+	if b, _ := os.ReadFile(calls); len(b) != 0 {
+		t.Errorf("ran %q", b)
 	}
 }

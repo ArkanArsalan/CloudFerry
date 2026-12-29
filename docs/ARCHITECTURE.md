@@ -101,6 +101,7 @@ flowchart TB
 | Platform | `internal/platform/...` | OS services: autostart, notifications, secrets, paths, file-manager install | the OS |
 | IPC | `internal/ipc` | The one API for all clients | Core |
 | Config | `internal/config` | Load, validate, defaults | — |
+| App updater | `app/internal/update` | In the app, not in the daemon: finds a newer GitHub release, downloads and checks it, has the package manager install it, restarts service and app (D-078) | GitHub, package managers |
 
 ## 3. The three seams
 
@@ -324,6 +325,8 @@ internal/platform/linux/   systemd, D-Bus notify, libsecret, XDG
 internal/ipc/              API types, server, client
 extensions/nautilus/       cloudferry.py + icons
 app/                       Wails desktop app (v0.5)
+app/internal/bridge/       what the frontend can call; talks to the daemon
+app/internal/update/       finds, downloads and installs new versions (v1.1.0)
 packaging/                 systemd unit, RPM spec, Flatpak manifest
 docs/                      PRD, ARCHITECTURE, TASKS, DECISIONS, CHANGELOG, API, reports/, spikes/
 ```

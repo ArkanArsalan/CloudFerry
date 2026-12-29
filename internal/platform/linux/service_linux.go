@@ -128,15 +128,15 @@ func (s *Service) Install(binary string) error {
 }
 
 // Refresh rewrites CloudFerry's own unit for binary and reloads systemd. It
-// enables and starts nothing. Without a unit file it does nothing and returns
-// false.
+// enables and starts nothing. Without a unit file of CloudFerry's own it does
+// nothing and returns false: an update must not fail because of someone else's.
 func (s *Service) Refresh(binary string) (bool, error) {
 	path := s.unitPath()
-	exists, _, err := managed(path)
+	_, marked, err := managed(path)
 	if err != nil {
 		return false, fmt.Errorf("cannot read %s: %w", path, err)
 	}
-	if !exists {
+	if !marked {
 		return false, nil
 	}
 	if err := s.writeUnit(binary); err != nil {

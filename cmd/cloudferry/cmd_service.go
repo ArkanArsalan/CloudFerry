@@ -124,7 +124,7 @@ func serviceRefresh(svc serviceOps, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if !written {
-		fmt.Fprintln(stdout, "Nothing to do: the background service is not installed.")
+		fmt.Fprintln(stdout, "Nothing to do: there is no cloudferry.service unit written by CloudFerry; any other unit file is left as it is.")
 		return 0
 	}
 	fmt.Fprintf(stdout, "Updated the unit file of cloudferry.service (%s run).\n", exe)

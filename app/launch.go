@@ -16,7 +16,8 @@ type Launch struct {
 }
 
 // views the command line may ask for.
-var launchViews = map[string]bool{"conflicts": true, "signin": true}
+// "update" is the tray's update item, "updated" the start after an update.
+var launchViews = map[string]bool{"conflicts": true, "signin": true, "update": true, "updated": true}
 
 // parseLaunch reads `--view <name> [--path <abs>]` (also `--view=name`) from
 // args, which start with the program name. Anything unknown is ignored, an

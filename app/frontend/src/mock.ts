@@ -3,7 +3,7 @@
 // so toggles, Sync now, Pause, Cancel, conflicts and Restore behave like the real thing.
 // No network, no files.
 import type {
-  Api, Handlers, MockStart,
+  Api, Handlers, MockStart, UpdateState,
 } from "./api";
 import type {
   CheckInfo, Config, Conflict, HistoryEntry, HomeFolderInfo, HomeFolderList, HomeRootFiles, LinkPreview, TrashItem,
@@ -56,6 +56,21 @@ interface World {
   keyLost?: boolean;
   /** The guide cannot be opened in a browser. */
   guideFail?: boolean;
+  /** The app's own update (FR-48); `current` is also the version of the daemon. */
+  update: UpdateState;
+  /** States sent right after the app subscribed (a frozen step of an update). */
+  updateThen?: Partial<UpdateState>[];
+  /** A running update has to wait for a sync. */
+  updateBusy?: boolean;
+  /** A running update fails at the install with this message. */
+  updateFail?: string;
+  /** "Check for updates" finds a release, `checkManual`: one that only the download page can install. */
+  checkFinds?: boolean;
+  checkManual?: boolean;
+  /** "Check for updates" fails with this message. */
+  checkFail?: string;
+  /** StartUpdate is refused with this message. */
+  startFail?: string;
 }
 
 function pair(over: Partial<Pair> = {}): Pair {
@@ -167,10 +182,24 @@ const config = (): Config => ({
   pairs: [{ name: "icloud", local: "/home/arkan", remote: "icloud:Fedora Link", provider: "icloud", debounce: 5, max_wait: 60, poll_interval: 300, max_delete_percent: 25, trash_retention: "30d", ignore: [], conflicts: "newest" }],
 } as Config);
 
+const RELEASE = "https://github.com/ArkanArsalan/CloudFerry/releases/tag/v1.2.0";
+const SOURCE_BUILD = "This copy was built from source and does not update itself.";
+const noUpdate: UpdateState = {
+  phase: "idle", current: "1.0.0-mock", version: "", page_url: "", manual: false, done: 0, total: 0, error: "", partial: false, checked_at: null,
+};
+const found: Partial<UpdateState> = { phase: "available", current: "v1.1.0", version: "1.2.0", page_url: RELEASE };
+const update = (w: World, over: Partial<UpdateState> = {}) => { w.update = { ...noUpdate, ...found, ...over } as UpdateState; };
+const downloading: Partial<UpdateState> = { phase: "downloading", done: 19 * MB, total: 42 * MB };
+/** An update that already runs: its window opens at the start. */
+function updating(w: World, ...then: Partial<UpdateState>[]) {
+  update(w, downloading);
+  w.updateThen = then;
+}
+
 function base(): World {
   return {
     up: true, pairs: [pair()], folders: folders(true), root: root(true), conflicts: [], history: makeHistory(), trash: makeTrash(),
-    config: config(), frozen: false, loading: false, start: {},
+    config: config(), frozen: false, loading: false, start: {}, update: { ...noUpdate },
     startup: { start_at_login: true, enabled: true, managed: true, note: "" },
   };
 }
@@ -445,6 +474,35 @@ export const STATES: Record<string, StateDef> = {
   "switch-gdrive": { label: "Settings: switch to Google Drive", build: (w) => { w.start = { tab: "settings", switchDialog: "gdrive" }; } },
   "switch-from-gdrive": { label: "Settings: switch from Google Drive", build: (w) => { w.pairs = [gdrive()]; w.start = { tab: "settings", switchDialog: "onedrive" }; } },
   empty: { label: "Status: no folders yet", build: (w) => { w.folders = []; w.root = { ...root(false), count: 0, size_bytes: 0 }; w.history = []; } },
+  "update-available": { label: "Update: banner", build: (w) => { update(w); } },
+  "update-manual": { label: "Update: banner, download page only", build: (w) => { update(w, { manual: true }); } },
+  "update-ask": { label: "Update: window from the tray", build: (w) => { update(w); w.start = { view: "update" }; } },
+  "update-ask-manual": { label: "Update: window, download page only", build: (w) => { update(w, { manual: true }); w.start = { view: "update" }; } },
+  "update-run": { label: "Update: try it (waits, then restarts)", build: (w) => { update(w); w.updateBusy = true; } },
+  "update-run-fail": { label: "Update: try it (password cancelled)", build: (w) => { update(w); w.updateFail = "You cancelled the password."; } },
+  "update-start-error": { label: "Update: start refused", build: (w) => { update(w); w.startFail = "An update is already running."; w.start = { view: "update" }; } },
+  "update-downloading": { label: "Update: downloading", build: (w) => { updating(w); } },
+  "update-downloading-unknown": { label: "Update: downloading, size unknown", build: (w) => { updating(w, { done: 0, total: 0 }); } },
+  "update-hidden": { label: "Update: runs with the window closed", build: (w) => { update(w); w.updateThen = [downloading]; } },
+  "update-waiting": { label: "Update: waiting for a sync", build: (w) => { updating(w, { phase: "waiting" }); w.pairs = [pair({ state: "syncing", pending: 4 })]; } },
+  "update-installing": { label: "Update: installing", build: (w) => { updating(w, { phase: "waiting" }, { phase: "installing" }); } },
+  "update-restarting": { label: "Update: restarting", build: (w) => { updating(w, { phase: "restarting" }); w.up = false; w.pairs = []; } },
+  "update-failed": { label: "Update: password cancelled", build: (w) => { updating(w, { phase: "failed", error: "You cancelled the password." }); } },
+  "update-failed-long": {
+    label: "Update: a long error of the installer",
+    build: (w) => { updating(w, { phase: "failed", error: `E:/var/cache/apt/archives/${"cloudferry_1.2.0_amd64.deb:trying-to-overwrite;".repeat(6)}`.slice(0, 300) }); },
+  },
+  "update-partial": { label: "Update: partly installed", build: (w) => { updating(w, { phase: "failed", partial: true, error: "The update was only partly installed. Try again." }); } },
+  "update-installed": { label: "Update: installed, no restart", build: (w) => { update(w, { phase: "installed" }); } },
+  "update-updated": { label: "Update: after the restart (toast)", build: (w) => { update(w, { phase: "idle", current: "v1.2.0", version: "" }); w.start = { view: "updated" }; } },
+  // Right after its start the app does not know its own version yet; the event brings it.
+  "update-updated-late": { label: "Update: after the restart, version known late", build: (w) => { update(w, { phase: "idle", current: "", version: "" }); w.updateThen = [{ current: "v1.2.0" }]; w.start = { view: "updated" }; } },
+  "update-ask-late": { label: "Update: window from the tray, state known late", build: (w) => { update(w, { phase: "idle", current: "", version: "" }); w.updateThen = [found]; w.start = { view: "update" }; } },
+  "update-setup": { label: "Update: during the first setup", build: (w) => { updating(w); w.folders = folders(false); w.root = root(false); w.pairs = []; w.start = { step: "welcome" }; } },
+  "settings-update-found": { label: "Settings: check finds an update", build: (w) => { update(w, { phase: "idle", version: "" }); w.checkFinds = true; w.start = { tab: "settings" }; } },
+  "settings-update-manual": { label: "Settings: check finds an update, download page only", build: (w) => { update(w, { phase: "idle", version: "" }); w.checkFinds = true; w.checkManual = true; w.start = { tab: "settings" }; } },
+  "settings-update-error": { label: "Settings: check fails", build: (w) => { update(w, { phase: "idle", version: "" }); w.checkFail = "Could not check for updates. Try again later."; w.start = { tab: "settings" }; } },
+  "settings-update-source": { label: "Settings: built from source", build: (w) => { update(w, { phase: "idle", current: "v1.1.0-5-gabc123", version: "" }); w.checkFail = SOURCE_BUILD; w.start = { tab: "settings" }; } },
   "daemon-down": { label: "CloudFerry is not running", build: (w) => { w.up = false; w.pairs = []; } },
   loading: { label: "Loading skeletons", build: (w) => { w.loading = true; } },
 };
@@ -456,9 +514,13 @@ export function mockApi(initial: string): Api {
   let seq = 1000;
   const timers = new Set<number>();
 
+  /** A newer run (or another mock state) ends the one before. */
+  let updateRun = 0;
+  let skipWait = false;
   const load = (id: string) => {
     timers.forEach((t) => clearInterval(t));
     timers.clear();
+    updateRun++;
     current = id;
     w = base();
     STATES[id].build(w);
@@ -474,6 +536,46 @@ export function mockApi(initial: string): Api {
 
   const emit = (ev: Omit<DaemonEvent, "seq" | "time">) => hs.forEach((h) => h.onEvent({ ...ev, seq: ++seq, time: new Date().toISOString() }));
   const home = () => w.pairs[0];
+  const setUpdate = (over: Partial<UpdateState>) => {
+    w.update = { ...w.update, ...over };
+    hs.forEach((h) => h.onUpdate({ ...w.update }));
+  };
+  const playUpdate = () => {
+    (w.updateThen ?? []).forEach((over, i) => timers.add(window.setTimeout(() => setUpdate(over), 80 * (i + 1))));
+  };
+  /** Download, wait, install, restart, as the app does it. */
+  const runUpdate = async () => {
+    const mine = ++updateRun;
+    const gone = () => updateRun !== mine;
+    skipWait = false;
+    const total = 42 * MB;
+    const version = w.update.version;
+    setUpdate({ phase: "downloading", done: 0, total, error: "", partial: false });
+    for (let i = 1; i <= 5; i++) {
+      await sleep(500);
+      if (gone()) return;
+      setUpdate({ done: (total * i) / 5 });
+    }
+    if (w.updateBusy) {
+      setUpdate({ phase: "waiting" });
+      for (let i = 0; i < 12 && !skipWait; i++) {
+        await sleep(500);
+        if (gone()) return;
+      }
+    }
+    setUpdate({ phase: "installing" });
+    await sleep(2500);
+    if (gone()) return;
+    if (w.updateFail) return setUpdate({ phase: "failed", error: w.updateFail });
+    setUpdate({ phase: "restarting" });
+    w.up = false;
+    hs.forEach((h) => h.onDaemon(false));
+    await sleep(2000);
+    if (gone()) return;
+    w.up = true;
+    setUpdate({ phase: "idle", current: `v${version}`, version: "", done: 0, total: 0 });
+    hs.forEach((h) => { h.onDaemon(true); h.onNavigate("updated", ""); });
+  };
   /** Ends the waiting browser sign-in with "cancelled". */
   let cancelBrowser: (() => void) | undefined;
   const signedIn = () => {
@@ -547,7 +649,7 @@ export function mockApi(initial: string): Api {
     timers.add(t);
   };
 
-  const reset = () => hs.forEach((h) => h.onReset());
+  const reset = () => { hs.forEach((h) => h.onReset()); playUpdate(); };
   const afterLogin = async (): Promise<LoginStep> => { await sleep(500); return { done: true } as LoginStep; };
   const browserStep = () => ({ done: false, state: "browser", waiting: true, browser_url: AUTH_URL }) as LoginStep;
 
@@ -557,7 +659,7 @@ export function mockApi(initial: string): Api {
       if (w.loading) await new Promise(() => {});
       await sleep(120);
       if (!w.up) throw new Error("CloudFerry is not running");
-      return { daemon: { version: "1.0.0-mock", pid: 4242, started: iso(3 * HOUR) }, pairs: w.pairs.map((p) => ({ ...p })), setup_needed: w.pairs.length === 0 } as any;
+      return { daemon: { version: w.update.current, pid: 4242, started: iso(3 * HOUR) }, pairs: w.pairs.map((p) => ({ ...p })), setup_needed: w.pairs.length === 0 } as any;
     },
     async syncNow() {
       if (!home() || home().state === "syncing") return;
@@ -745,12 +847,34 @@ export function mockApi(initial: string): Api {
     async openInCloud() {},
     async openConfigFile() {},
     async openProjectPage() {},
+    async updateState() { return { ...w.update }; },
+    async checkUpdate() {
+      await sleep(900);
+      if (w.checkFail) throw new Error(w.checkFail);
+      if (["downloading", "waiting", "installing", "restarting", "installed"].includes(w.update.phase)) return { ...w.update };
+      const checked_at = new Date().toISOString();
+      setUpdate(w.checkFinds ? { ...found, manual: !!w.checkManual, checked_at } : { checked_at });
+      return { ...w.update };
+    },
+    async startUpdate() {
+      await sleep(200);
+      if (w.startFail) throw new Error(w.startFail);
+      runUpdate();
+    },
+    async updateNow() { skipWait = true; },
+    async cancelUpdate() {
+      if (w.update.phase !== "downloading" && w.update.phase !== "waiting") return;
+      updateRun++;
+      setUpdate({ phase: "available", done: 0, total: 0 });
+    },
+    async openUpdatePage() {},
     subscribe(h) {
       hs.add(h);
       const t = window.setTimeout(() => {
         if (w.progress && home()) h.onEvent({ seq: ++seq, time: new Date().toISOString(), pair: home().name, kind: "progress", data: { ...w.progress } });
         h.onDaemon(w.up);
         runChecks();
+        playUpdate();
       }, 0);
       return () => { clearTimeout(t); hs.delete(h); };
     },

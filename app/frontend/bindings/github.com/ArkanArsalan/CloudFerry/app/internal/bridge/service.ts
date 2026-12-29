@@ -14,6 +14,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as api$0 from "../../../api/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as update$0 from "../update/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -24,6 +27,20 @@ import * as $models from "./models.js";
  */
 export function AddPair(r: api$0.AddPairRequest): $CancellablePromise<api$0.Pair> {
     return $Call.ByID(4014397677, r);
+}
+
+/**
+ * CancelUpdate stops the update while it downloads or waits.
+ */
+export function CancelUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(29563481);
+}
+
+/**
+ * CheckUpdate looks for a newer release now.
+ */
+export function CheckUpdate(): $CancellablePromise<update$0.State> {
+    return $Call.ByID(3733313363);
 }
 
 /**
@@ -393,6 +410,13 @@ export function OpenProjectPage(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenUpdatePage opens the page of the newer release in the browser.
+ */
+export function OpenUpdatePage(): $CancellablePromise<void> {
+    return $Call.ByID(185949440);
+}
+
+/**
  * Pause pauses a pair.
  */
 export function Pause(pair: string): $CancellablePromise<api$0.Pair> {
@@ -480,6 +504,13 @@ export function SignOut(pair: string): $CancellablePromise<api$0.Pair> {
 }
 
 /**
+ * StartUpdate downloads and installs the available release in the background.
+ */
+export function StartUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(1748370795);
+}
+
+/**
  * SwitchProvider signs the pair out and makes it use another cloud; nothing is deleted.
  */
 export function SwitchProvider(pair: string, provider: string): $CancellablePromise<api$0.Pair> {
@@ -498,4 +529,18 @@ export function SyncAll(): $CancellablePromise<void> {
  */
 export function SyncNow(pair: string): $CancellablePromise<void> {
     return $Call.ByID(1915144659, pair);
+}
+
+/**
+ * UpdateNow stops waiting for running work.
+ */
+export function UpdateNow(): $CancellablePromise<void> {
+    return $Call.ByID(3224131597);
+}
+
+/**
+ * UpdateState returns where an update stands.
+ */
+export function UpdateState(): $CancellablePromise<update$0.State> {
+    return $Call.ByID(2026515668);
 }

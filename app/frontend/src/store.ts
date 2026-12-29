@@ -1,12 +1,13 @@
 // App state: what the daemon says (status, folders, conflicts, recent activity) kept fresh by events.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, Config, Conflict, HomeFolderList, Pair } from "./api";
+import { api, Config, Conflict, HomeFolderList, Pair, UpdateState } from "./api";
 import { DaemonEvent, Progress, ROOT_KEY } from "./model";
 import { Act, actFromEvent, actFromHistory } from "./view";
 import { errText } from "./ui";
 import { cloudLabel, shortCloud } from "./cloud";
 import { moving } from "./Stages";
 import { capToasts, toastTtl } from "./toast";
+import { eventOrder, running, takeView, trackWaited, updatedToast, versionText, windowMove } from "./update";
 
 export const RECENT = 10;
 
@@ -16,7 +17,26 @@ export interface Toast { id: number; tone: "ok" | "info" | "bad"; text: string }
 /** The "Sign in again" dialog that is open: for which pair, and what to do after it. */
 export interface SignInAsk { pair: string; after?: () => void; note?: string }
 
+/** The app's own update (FR-48): its state, and whether its window is open. */
+export interface Updates {
+  /** null until the app answered. */
+  state: UpdateState | null;
+  /** This run of the update had to wait for a sync. */
+  waited: boolean;
+  open: boolean;
+  /** Why StartUpdate was refused, "" otherwise. */
+  error: string;
+  /** StartUpdate is on its way. */
+  starting: boolean;
+  /** Opens the window on the current state. */
+  show: () => void;
+  close: () => void;
+  /** Starts (or starts again) the update and opens its window. */
+  start: () => Promise<void>;
+}
+
 export interface Store {
+  updates: Updates;
   up: boolean | null;
   loaded: boolean;
   pairs: Pair[];
@@ -95,6 +115,7 @@ export function useStore(): Store {
     if (ttl !== null) window.setTimeout(() => dismissToast(id), ttl);
   }, [dismissToast]);
   const userStopped = useCallback((key: string) => { stopped.current.add(key); }, []);
+  const { updates, onUpdate, loadUpdate, showView, resetUpdate } = useUpdates(toast);
 
   const reloadConflicts = useCallback(async () => {
     try { setConflicts(await api.listConflicts()); } catch (e) { setError(errText(e)); }
@@ -153,7 +174,9 @@ export function useStore(): Store {
           if (a) setRecent((cur) => [a, ...cur].slice(0, RECENT));
         }
       },
+      onUpdate,
       onNavigate(view, path) {
+        showView(view);
         setError("");
         setNav((n) => ({ view, path, n: n.n + 1 }));
         refresh();
@@ -172,13 +195,20 @@ export function useStore(): Store {
         setSignIn(null);
         prevStates.current = null;
         setEpoch((n) => n + 1);
+        resetUpdate();
+        showView(api.dev!.start().view ?? "");
+        loadUpdate();
         refresh();
       },
     });
+    // The view the app was started with (`/?view=…`); mock states name theirs.
+    showView(api.dev?.start().view ?? new URLSearchParams(window.location.search).get("view") ?? "");
+    // After subscribe: the event that follows the look-up of the version must not be missed.
+    loadUpdate();
     refresh();
     const tick = setInterval(() => setNow(Date.now()), 15000);
     return () => { off(); clearInterval(tick); };
-  }, [refresh, cloudOf]);
+  }, [refresh, cloudOf, onUpdate, loadUpdate, showView, resetUpdate]);
 
   // The folder list follows the home pair: read it again when the pair changes state or finishes a sync.
   const key = home ? `${home.name}|${home.state}|${home.last_sync}` : "";
@@ -236,6 +266,106 @@ export function useStore(): Store {
   return {
     up, loaded, pairs, home, legacy, version, progress, recent, conflicts, list, listErr, config, now, epoch, error, setError,
     notice, setNotice, busy, toasts, toast, dismissToast, userStopped, nav, refresh, reloadFolders, reloadConflicts, act,
-    signIn, openSignIn, closeSignIn,
+    signIn, openSignIn, closeSignIn, updates,
+  };
+}
+
+/** Set once the "updated" toast was shown: a reload of the window keeps it, the next start does not. */
+const TOASTED = "cloudferry-updated-toast";
+
+function useUpdates(toast: Store["toast"]) {
+  const [state, setState] = useState<UpdateState | null>(null);
+  const [waited, setWaited] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const last = useRef<UpdateState | null>(null);
+  const [order] = useState(eventOrder);
+  const wantWindow = useRef(false);
+  const wantToast = useRef(false);
+
+  const say = useCallback((s: UpdateState | null) => {
+    const text = updatedToast(wantToast.current, s, sessionStorage.getItem(TOASTED));
+    if (!text) return;
+    wantToast.current = false;
+    sessionStorage.setItem(TOASTED, versionText(s!.current));
+    toast(text);
+  }, [toast]);
+
+  const openWanted = useCallback((s: UpdateState | null) => {
+    const view = takeView(wantWindow.current, s);
+    wantWindow.current = view.wanted;
+    if (view.open) setOpen(true);
+  }, []);
+
+  const apply = useCallback((next: UpdateState) => {
+    const prev = last.current;
+    last.current = next;
+    setState(next);
+    setWaited((w) => trackWaited(w, next.phase));
+    if (next.phase !== prev?.phase) setError("");
+    const move = windowMove(prev, next);
+    if (move) setOpen(move === "open");
+    openWanted(next);
+    say(next);
+  }, [say, openWanted]);
+
+  const onUpdate = useCallback((s: UpdateState) => { order.event(); apply(s); }, [apply, order]);
+
+  const load = useCallback(() => {
+    const newest = order.ask();
+    api.updateState().then((s) => { if (newest()) apply(s); }, () => {});
+  }, [apply, order]);
+
+  const showView = useCallback((view: string) => {
+    if (view === "updated") {
+      wantToast.current = true;
+      say(last.current);
+    } else if (view === "update") {
+      wantWindow.current = true;
+      openWanted(last.current);
+    }
+  }, [say, openWanted]);
+
+  const reset = useCallback(() => {
+    last.current = null;
+    wantWindow.current = false;
+    wantToast.current = false;
+    sessionStorage.removeItem(TOASTED); // only the mock starts over
+    setState(null);
+    setWaited(false);
+    setOpen(false);
+    setError("");
+    setStarting(false);
+  }, []);
+
+  // The window of the app is shown again (tray, second launch) while an update runs.
+  useEffect(() => {
+    const shown = () => {
+      if (document.visibilityState === "visible" && last.current && running(last.current.phase)) setOpen(true);
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, []);
+
+  const start = useCallback(async () => {
+    setOpen(true);
+    setError("");
+    setStarting(true);
+    try {
+      await api.startUpdate();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setStarting(false);
+    }
+  }, []);
+
+  const show = useCallback(() => setOpen(true), []);
+  const close = useCallback(() => { setOpen(false); setError(""); }, []);
+
+  return {
+    updates: { state, waited, open, error, starting, show, close, start } as Updates,
+    onUpdate, loadUpdate: load, showView, resetUpdate: reset,
   };
 }

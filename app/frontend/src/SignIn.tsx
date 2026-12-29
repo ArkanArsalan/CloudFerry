@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, LoginStep, MockStart, Pair } from "./api";
 import { CopyHelp, Dialog, Notice, Spinner, errText } from "./ui";
-import { accountName, authFlow, browserSignIn, cloudLabel, googleKeyProblem, isKeyringError, needsGoogleKey, shortCloud, signInState, signOutNote } from "./cloud";
+import { accountName, authFlow, browserSignIn, cloudLabel, googleKeyProblem, isKeyringError, needsGoogleKey, shortCloud, signInAttempt, signInState, signOutNote } from "./cloud";
 import { Icon } from "./icons";
 import { KeyStep } from "./OwnKey";
 
@@ -84,8 +84,12 @@ function AppleSignIn(props: SignInProps & { preset?: { signinError?: string; two
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(phase === "signin" ? preset?.signinError ?? "" : preset?.twofaError ?? "");
   const [info, setInfo] = useState("");
+  const [attempt] = useState(() => signInAttempt(pair, () => api.loginCancel(pair)));
+  // "Not now" and closing the dialog both remove this form.
+  useEffect(() => { attempt.enter(); return () => attempt.leave(); }, [attempt]);
 
   const after = (st: LoginStep) => {
+    attempt.answered(!!st.done);
     setLogin(st);
     setCode(st.question?.default ?? "");
     if (st.done) return onDone();
@@ -100,9 +104,11 @@ function AppleSignIn(props: SignInProps & { preset?: { signinError?: string; two
     setInfo("");
     const pw = password;
     setPassword("");
+    attempt.sent();
     try {
       after(await api.loginStart(pair, { apple_id: appleId.trim(), password: pw }));
     } catch (x) {
+      attempt.answered(false);
       setErr(errText(x));
     } finally {
       setBusy(false);
@@ -113,9 +119,11 @@ function AppleSignIn(props: SignInProps & { preset?: { signinError?: string; two
     e.preventDefault();
     setBusy(true);
     setErr("");
+    attempt.sent();
     try {
       after(await api.loginContinue(pair, { state: login?.state ?? "", answer: code.trim() }));
     } catch (x) {
+      attempt.answered(false);
       setErr(errText(x));
     } finally {
       setBusy(false);

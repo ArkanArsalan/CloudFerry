@@ -1,6 +1,6 @@
 # Update Button Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task, with the project's own agents (CLAUDE.md "Dispatch rules"). Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task, with the project's own agents (CLAUDE.md "Dispatch rules"). Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** An Update button that downloads, checks and installs a newer release and restarts CloudFerry (#12).
 
@@ -46,11 +46,11 @@ type Release struct{ Version Version; Tag, PageURL, FileURL, FileName, SumsURL s
 type Finder struct{ Client *http.Client; URL string }
 func (f Finder) Newer(ctx context.Context, cur Version, k Kind) (*Release, error) // nil, nil: none
 ```
-- [ ] Step 1: `TestParseVersion`, `TestVersionLess`: the forms above; false for `dev`, ``, `v1.2.0-5-gabc123`, `v1.2.0-rc1-3-gabc`, `1.2`, `v1.2.0-dirty`.
-- [ ] Step 2: `TestNewer`: highest newer version wins regardless of order; drafts ignored; a final version is offered only finals, a pre-release also pre-releases; a release without `SHA256SUMS` or without the file for `k` is skipped; `FileName` contains no `/` and the URLs start with the release prefix, else skipped; for kind "" the release is returned with an empty `FileURL`; HTTP 403, 500, broken JSON and an answer over 1 MB are errors.
-- [ ] Step 3: file per kind: `deb` `cloudferry_*_amd64.deb`; `dnf`/`zypper` `cloudferry-*.x86_64.rpm`; `pacman` `cloudferry-*-x86_64.pkg.tar.zst`; `tarball` `cloudferry-*-linux-x86_64.tar.gz`. Test with the names of v1.0.0 and of an rc release.
-- [ ] Step 4: `TestDetect` with a fake runner: `dpkg-query -S <path>` answers `cloudferry: <path>`; `rpm -qf --qf %{NAME} <path>` answers `cloudferry` and `dnf` or `zypper` exists (dnf first); `pacman -Qqo <path>` answers `cloudferry`; path `<home>/.local/bin/cloudferry-app` is `tarball`; another package name, a missing `pkexec` for a package kind, or any other path is "". Only on `GOARCH` amd64, else "".
-- [ ] Step 5: FAIL, implement, PASS; app checks; commit `feat(ui): find newer cloudferry releases`.
+- [x] Step 1: `TestParseVersion`, `TestVersionLess`: the forms above; false for `dev`, ``, `v1.2.0-5-gabc123`, `v1.2.0-rc1-3-gabc`, `1.2`, `v1.2.0-dirty`.
+- [x] Step 2: `TestNewer`: highest newer version wins regardless of order; drafts ignored; a final version is offered only finals, a pre-release also pre-releases; a release without `SHA256SUMS` or without the file for `k` is skipped; `FileName` contains no `/` and the URLs start with the release prefix, else skipped; for kind "" the release is returned with an empty `FileURL`; HTTP 403, 500, broken JSON and an answer over 1 MB are errors.
+- [x] Step 3: file per kind: `deb` `cloudferry_*_amd64.deb`; `dnf`/`zypper` `cloudferry-*.x86_64.rpm`; `pacman` `cloudferry-*-x86_64.pkg.tar.zst`; `tarball` `cloudferry-*-linux-x86_64.tar.gz`. Test with the names of v1.0.0 and of an rc release.
+- [x] Step 4: `TestDetect` with a fake runner: `dpkg-query -S <path>` answers `cloudferry: <path>`; `rpm -qf --qf %{NAME} <path>` answers `cloudferry` and `dnf` or `zypper` exists (dnf first); `pacman -Qqo <path>` answers `cloudferry`; path `<home>/.local/bin/cloudferry-app` is `tarball`; another package name, a missing `pkexec` for a package kind, or any other path is "". Only on `GOARCH` amd64, else "".
+- [x] Step 5: FAIL, implement, PASS; app checks; commit `feat(ui): find newer cloudferry releases`.
 
 ### Task 2: Download, check, install  `backend`, not small
 **Files:**
@@ -77,11 +77,11 @@ func (u *Updater) Start() error // runs in the background; error if one runs or 
 func (u *Updater) Now()         // skip waiting
 func (u *Updater) Cancel()      // while downloading or waiting only
 ```
-- [ ] Step 1: tests, download: right file and sum; wrong sum, name missing in `SHA256SUMS`, more bytes than 200 MB or than announced, HTTP error, broken connection, redirect to `http://`: phase `failed`, no install command, folder removed. The checksum is computed from the file on disk after it is closed.
-- [ ] Step 2: tests, commands: exact argv per kind: `pkexec apt-get install -y -o DPkg::Lock::Timeout=60 <file>`, `pkexec dnf install -y <file>`, `pkexec zypper --non-interactive install --allow-unsigned-rpm <file>`, `pkexec pacman -U --noconfirm <file>`; tarball: unpacked with `archive/tar` into the private folder (no absolute path, no `..`, no links that leave it, at most 500 MB), then `env CLOUDFERRY_UPDATE=1 <dir>/install.sh --no-nautilus`. Exit 126: "You cancelled the password." 127: "You are not allowed to install programs on this computer." Any other failure: the last line of the output, at most 300 characters.
-- [ ] Step 3: tests, result: success is decided only by `<dir of AppPath>/cloudferry version` printing the expected version, whatever the exit code (zypper 102/103/106); then `systemctl --user daemon-reload` and `systemctl --user restart cloudferry.service`, then `Relaunch`. A failed restart: phase `installed` with the error, no `Relaunch`.
-- [ ] Step 4: tests, flow: busy: `waiting`, polled every 2 s (injectable) until free or `Now()`; `Cancel` while downloading and waiting goes back to `available` and removes the folder; `Cancel` while installing does nothing; a second `Start` is refused; after `failed`, `Start` works again; a context that ends (window closed) does not stop an install; `Check` during an update changes nothing. An unparsable `Current`: `Check` returns "This copy was built from source and does not update itself.", `Follow` returns at once.
-- [ ] Step 5: FAIL, implement, PASS, also with `-race`; commit `feat(ui): download and install updates`.
+- [x] Step 1: tests, download: right file and sum; wrong sum, name missing in `SHA256SUMS`, more bytes than 200 MB or than announced, HTTP error, broken connection, redirect to `http://`: phase `failed`, no install command, folder removed. The checksum is computed from the file on disk after it is closed.
+- [x] Step 2: tests, commands: exact argv per kind: `pkexec apt-get install -y -o DPkg::Lock::Timeout=60 <file>`, `pkexec dnf install -y <file>`, `pkexec zypper --non-interactive install --allow-unsigned-rpm <file>`, `pkexec pacman -U --noconfirm <file>`; tarball: unpacked with `archive/tar` into the private folder (no absolute path, no `..`, no links that leave it, at most 500 MB), then `env CLOUDFERRY_UPDATE=1 <dir>/install.sh --no-nautilus`. Exit 126: "You cancelled the password." 127: "You are not allowed to install programs on this computer." Any other failure: the last line of the output, at most 300 characters.
+- [x] Step 3: tests, result: success is decided only by `<dir of AppPath>/cloudferry version` printing the expected version, whatever the exit code (zypper 102/103/106); then `systemctl --user daemon-reload` and `systemctl --user restart cloudferry.service`, then `Relaunch`. A failed restart: phase `installed` with the error, no `Relaunch`.
+- [x] Step 4: tests, flow: busy: `waiting`, polled every 2 s (injectable) until free or `Now()`; `Cancel` while downloading and waiting goes back to `available` and removes the folder; `Cancel` while installing does nothing; a second `Start` is refused; after `failed`, `Start` works again; a context that ends (window closed) does not stop an install; `Check` during an update changes nothing. An unparsable `Current`: `Check` returns "This copy was built from source and does not update itself.", `Follow` returns at once.
+- [x] Step 5: FAIL, implement, PASS, also with `-race`; commit `feat(ui): download and install updates`.
 
 ### Task 3: Wire it into the app  `backend`, not small
 **Files:**
@@ -92,11 +92,11 @@ func (u *Updater) Cancel()      // while downloading or waiting only
 - Consumes: Task 2, `background()` of #11.
 - Produces: bridge methods `UpdateState() update.State`, `CheckUpdate() (update.State, error)`, `StartUpdate() error`, `UpdateNow()`, `CancelUpdate()`, `OpenUpdatePage() error` (opens only a page below `https://github.com/ArkanArsalan/CloudFerry/releases/`); event `cloudferry:update` (data `update.State`); launch view `update` (tray item) and `updated` (after the restart).
 
-- [ ] Step 1: tests: `Busy` is true when a pair or folder is syncing or being checked, or a Cloud tab job is running; false when the daemon does not answer. `OpenUpdatePage` refuses another address. The current version comes from `cloudferry version` next to the app. `parseLaunch` accepts `update` and `updated`.
-- [ ] Step 2: dev copies (`devMode()`) get a fake: version 1.0.0, an update to 9.9.9 is available, `Start` walks through all phases in about 6 seconds, runs no command and does not restart. `CLOUDFERRY_APP_DEV_UPDATE=fail` ends in `failed`.
-- [ ] Step 3: tray item `Update to <version>…` after "Sign in again…", visible only in phase `available` or `failed`; it shows the window with view `update`.
-- [ ] Step 4: restart: `Relaunch` stores the version and calls `app.Quit()`; after `app.Run()` returns, `main` replaces itself with `syscall.Exec(<app path taken at start>, {"cloudferry-app", "--view=updated"}, os.Environ())`. The path is read at start, because Linux marks a replaced program as deleted. The window's "hide instead of close" hook must not stop this quit.
-- [ ] Step 5: bindings regenerated; all app checks; `make app` builds; commit `feat(ui): connect updates to the app`.
+- [x] Step 1: tests: `Busy` is true when a pair or folder is syncing or being checked, or a Cloud tab job is running; false when the daemon does not answer. `OpenUpdatePage` refuses another address. The current version comes from `cloudferry version` next to the app. `parseLaunch` accepts `update` and `updated`.
+- [x] Step 2: dev copies (`devMode()`) get a fake: version 1.0.0, an update to 9.9.9 is available, `Start` walks through all phases in about 6 seconds, runs no command and does not restart. `CLOUDFERRY_APP_DEV_UPDATE=fail` ends in `failed`.
+- [x] Step 3: tray item `Update to <version>…` after "Sign in again…", visible only in phase `available` or `failed`; it shows the window with view `update`.
+- [x] Step 4: restart: `Relaunch` stores the version and calls `app.Quit()`; after `app.Run()` returns, `main` replaces itself with `syscall.Exec(<app path taken at start>, {"cloudferry-app", "--view=updated"}, os.Environ())`. The path is read at start, because Linux marks a replaced program as deleted. The window's "hide instead of close" hook must not stop this quit.
+- [x] Step 5: bindings regenerated; all app checks; `make app` builds; commit `feat(ui): connect updates to the app`.
 
 ### Task 4: Banner, window and Settings  `frontend`, not small
 **Files:**
@@ -105,8 +105,8 @@ func (u *Updater) Cancel()      // while downloading or waiting only
 
 **Interfaces:** Consumes the methods and event of Task 3.
 
-- [ ] Step 1: `update.test.ts` for `updateSteps(state)` (three or four steps with `done`/`now`/`todo`; the waiting step only when it was reached), `percent(state)`, `canCancel(state)`, and the banner rule: shown in `available` and `failed`, hidden during setup.
-- [ ] Step 2: the texts of the spec, word for word: banner "CloudFerry 1.2.0 is available." with "What's new" and "Update"; window "Updating to CloudFerry 1.2.0" with "Downloaded and checked", "Waiting for the current sync to finish" and "Update now", "Installing… (your computer may ask for your password)", "Restarting", "Your files are safe. Syncing continues after the restart."; failure "The update was not installed. <reason>", "CloudFerry 1.1.0 is still running.", "Try again", "Open the download page", "Close"; phase `installed`: "The update is installed, but CloudFerry could not restart. Log out and in again to finish."; after the restart the toast "CloudFerry was updated to 1.2.0.". With `manual`, the banner has "Open the download page" in place of "Update".
-- [ ] Step 3: Settings, About: "Check for updates" with the results "You have the newest version.", "CloudFerry 1.2.0 is available." and the error text.
-- [ ] Step 4: the window cannot be dismissed while installing or restarting; focus moves to it and returns; progress is announced; reduced motion respected.
-- [ ] Step 5: mock scenarios for every phase; looked at in light and dark; `npm test`, `npm run build`; README: the "Update" point and the privacy line of the spec; commit `feat(ui): add the update button`.
+- [x] Step 1: `update.test.ts` for `updateSteps(state)` (three or four steps with `done`/`now`/`todo`; the waiting step only when it was reached), `percent(state)`, `canCancel(state)`, and the banner rule: shown in `available` and `failed`, hidden during setup.
+- [x] Step 2: the texts of the spec, word for word: banner "CloudFerry 1.2.0 is available." with "What's new" and "Update"; window "Updating to CloudFerry 1.2.0" with "Downloaded and checked", "Waiting for the current sync to finish" and "Update now", "Installing… (your computer may ask for your password)", "Restarting", "Your files are safe. Syncing continues after the restart."; failure "The update was not installed. <reason>", "CloudFerry 1.1.0 is still running.", "Try again", "Open the download page", "Close"; phase `installed`: "The update is installed, but CloudFerry could not restart. Log out and in again to finish."; after the restart the toast "CloudFerry was updated to 1.2.0.". With `manual`, the banner has "Open the download page" in place of "Update".
+- [x] Step 3: Settings, About: "Check for updates" with the results "You have the newest version.", "CloudFerry 1.2.0 is available." and the error text.
+- [x] Step 4: the window cannot be dismissed while installing or restarting; focus moves to it and returns; progress is announced; reduced motion respected.
+- [x] Step 5: mock scenarios for every phase; looked at in light and dark; `npm test`, `npm run build`; README: the "Update" point and the privacy line of the spec; commit `feat(ui): add the update button`.

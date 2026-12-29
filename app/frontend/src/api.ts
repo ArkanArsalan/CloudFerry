@@ -10,10 +10,11 @@ import type { AddPairRequest, DaemonEvent, LoginStep, Pair, Startup } from "./mo
 import { realApi } from "./real";
 import { mockApi } from "./mock";
 import type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind } from "./explorer";
+import type { UpdateState } from "./update";
 
 export type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind };
 
-export type { CloudEntry };
+export type { CloudEntry, UpdateState };
 /** `local_dir`: the folder here that mirrors this one ("" = none); `bin`: where deletes go ("" = no delete). */
 export type CloudListing = Omit<Listed, "entries"> & { entries: CloudEntry[] };
 
@@ -35,6 +36,8 @@ export interface Handlers {
   onDaemon(up: boolean): void;
   /** One event of the daemon's stream. */
   onEvent(ev: DaemonEvent): void;
+  /** Where the app's own update stands (FR-48). */
+  onUpdate(state: UpdateState): void;
   /** The command line or the file manager asked for a view (for example conflicts). */
   onNavigate(view: string, path: string): void;
   /** Mock only: the developer switched the state, load everything again. */
@@ -62,6 +65,8 @@ export interface MockStart {
   keyForm?: boolean;
   /** Opens a dialog on a folder row at first paint (screenshots). */
   dialog?: { kind: "quick" | "review"; key: string };
+  /** The view the app was started with (`--view`). */
+  view?: "update" | "updated";
 }
 
 export interface Api {
@@ -137,6 +142,17 @@ export interface Api {
   openInCloud(pair: string): Promise<void>;
   openConfigFile(): Promise<void>;
   openProjectPage(): Promise<void>;
+  /* The update button (FR-48). checkUpdate and startUpdate reject with a sentence for the user. */
+  updateState(): Promise<UpdateState>;
+  checkUpdate(): Promise<UpdateState>;
+  /** Downloads and installs in the background; the state comes as events. */
+  startUpdate(): Promise<void>;
+  /** Stops waiting for running work. */
+  updateNow(): Promise<void>;
+  /** Stops the update while it downloads or waits. */
+  cancelUpdate(): Promise<void>;
+  /** Opens the release page of the newer version in the browser. */
+  openUpdatePage(): Promise<void>;
   subscribe(h: Handlers): () => void;
   /** Mock only. */
   dev?: {

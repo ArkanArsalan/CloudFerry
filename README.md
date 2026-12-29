@@ -85,7 +85,7 @@ Then open **CloudFerry** from your app menu (press **Super** and type "CloudFerr
 - **Desktop:** made for GNOME. On other desktops the app and syncing work the same; the emblems in the file manager need GNOME Files (Nautilus) with `nautilus-python` (Fedora), `python3-nautilus` (Ubuntu, Debian, openSUSE) or `python-nautilus` (Arch). On GNOME the tray icon needs the AppIndicator extension.
 - **Double-click does not work?** Software centers often refuse downloaded packages ("could not load the .rpm file"). The file is fine: use the command in the table.
 - **Check the download (optional):** download `SHA256SUMS` from the same release and run `sha256sum -c SHA256SUMS --ignore-missing` in the folder.
-- **Update:** download the newer file and install it the same way. Your settings and synced folders stay.
+- **Update:** when a newer release is out, the app offers it at the top of the Status page; **Check for updates** in Settings → About looks right away. **Update** installs it: CloudFerry downloads the file, checks it against `SHA256SUMS`, installs it (a package asks for your password, the `.tar.gz` does not) and starts again. Your settings and synced folders stay. Where the app cannot install it itself, it offers the download page, and installing the newer file by hand still works. From version 1.1.0 on; a copy built from source does not update itself.
 - **Remove:** `sudo dnf remove cloudferry`, `sudo zypper remove cloudferry`, `sudo apt remove cloudferry`, `sudo pacman -R cloudferry`, or `./uninstall.sh` from the unpacked `.tar.gz`. Your files, settings and CloudFerry's trash stay.
 
 ### From COPR (coming soon)
@@ -203,6 +203,7 @@ It stops the service and removes the programs, menu entry and Nautilus extension
 ## Privacy
 
 - **No telemetry.** CloudFerry sends nothing about you or your files anywhere.
+- **Update check.** The app asks GitHub for the newest version shortly after it starts, about once a day while it runs, and when you press **Check for updates**. GitHub sees the computer's IP address, nothing else is sent.
 - Your Apple ID password goes only to Apple's servers. CloudFerry does not store it; only the session that Apple returns is kept.
 - CloudFerry keeps its own rclone configuration, encrypted, in `~/.config/cloudferry/`. The key is in the GNOME keyring (login keyring, entry "CloudFerry"). It never reads or writes your own rclone config.
 - Settings: `~/.config/cloudferry/`. State and history: `~/.local/state/cloudferry/`. Trash: `~/.local/share/cloudferry/trash/`.

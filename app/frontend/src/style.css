@@ -390,6 +390,49 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .note { font-size: 12px; color: var(--warn); }
 .card .frow-link { margin-left: 0; }
 
+/* ---- the update button (FR-48) ---- */
+.update-banner { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
+.update-banner > .icon { color: var(--accent-text); }
+.update-banner > p { flex: 1 1 220px; min-width: 0; font-weight: 700; }
+.update-banner.busy { border-color: color-mix(in srgb, var(--info) 35%, var(--line)); background: color-mix(in srgb, var(--info) 6%, var(--card)); }
+.update-win, .update-outcome { display: grid; gap: 10px; }
+.update-win > p + p, .update-outcome > p + p { margin-top: 0; }
+.update-win > .buttons { margin-top: 6px; }
+.update-win:focus { outline: none; } /* focus target only (tabindex -1) */
+.update-win .field-error { margin-top: 0; }
+/* the last line of a package manager can be 300 characters without a space */
+.update-reason { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); background: color-mix(in srgb, var(--bad) 10%, var(--card)); }
+.update-reason > .icon { color: var(--bad); margin-top: 1px; }
+.update-reason > span, .update-long { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+/* the steps: stops on a route that runs downwards, solid behind the ferry and dashed ahead of it */
+.upsteps { list-style: none; margin: 6px 0; padding: 0; display: grid; }
+.upstep { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding-bottom: 16px; }
+.upstep:last-child { padding-bottom: 0; }
+.upstep::before { content: ""; position: absolute; left: 12px; top: 28px; bottom: 0; width: 4px; border-radius: 2px; }
+.upstep.done::before { background: var(--accent); }
+.upstep.now::before, .upstep.todo::before { background: repeating-linear-gradient(180deg, var(--track) 0 6px, transparent 6px 10px); }
+.upstep:last-child::before { display: none; }
+.upmark { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line-strong); background: var(--card); }
+.upstep.done .upmark { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.upstep.now .upmark { border-color: var(--info); color: var(--info); }
+.upstep.now .upmark .icon { animation: bob 1.8s ease-in-out infinite; }
+.upstep-text { display: grid; gap: 8px; justify-items: start; align-content: start; padding-top: 4px; min-width: 0; font-variant-numeric: tabular-nums; }
+.upstep.now .upstep-label { font-weight: 700; }
+.upstep.todo .upstep-label { color: var(--muted); }
+/* Settings, About */
+.setting.version-row { align-items: center; }
+.version-row .value { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.version-figure { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.version-row button .spinner { width: 12px; height: 12px; }
+.check-line { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; margin-top: 8px; }
+.check-line > .icon { color: var(--accent-text); margin-top: 1px; }
+.check-line.has-action { flex-wrap: wrap; align-items: center; column-gap: 12px; }
+.check-line.has-action > .icon { margin: 0; }
+.check-result + p { margin-top: 8px; }
+.check-result span { min-width: 0; overflow-wrap: anywhere; }
+.check-result button span { overflow-wrap: normal; }
+
 /* ---- narrow windows (480 px) ---- */
 @media (max-width: 560px) {
   main { padding: 12px; }
@@ -421,7 +464,7 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; scroll-behavior: auto !important; }
   .bar.indeterminate > span { width: 100%; margin: 0; opacity: .6; }
-  .route.bob .ferry-mark { animation: none; }
+  .route.bob .ferry-mark, .upstep.now .upmark .icon { animation: none; }
   .ferry-mark { transition: none; }
   /* reduced motion: the wake and the page do not travel; the colour change still marks the tab */
   .tab-wake { transition: none; }

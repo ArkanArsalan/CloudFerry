@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   accountName, afterKeyChange, authFlow, browserSignIn, cloudLabel, cloudTrash, googleKeyProblem, isKeyringError, keyToSend, needsGoogleKey,
-  otherProviders, ownKeyForm, PROVIDERS, shortCloud, signInState, signOutNote, syncNote,
+  otherProviders, ownKeyForm, PROVIDERS, shortCloud, signInAttempt, signInState, signOutNote, syncNote,
 } from "./cloud.ts";
 
 test("names: iCloud users keep reading iCloud, OneDrive is named", () => {
@@ -170,4 +170,65 @@ test("no screen calls the key optional or faster, or mentions a shared key", () 
   for (const file of ["cloud.ts", "OwnKey.tsx", "SignIn.tsx", "Onboarding.tsx", "Settings.tsx"]) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /optional\.|shared key|slow down|faster/i, file);
   }
+});
+
+test("a started sign-in that is left is cancelled, a finished or never started one is not", () => {
+  let cancelled = 0;
+  const attempt = () => signInAttempt("a", async () => { cancelled++; });
+  attempt().leave();
+  assert.equal(cancelled, 0);
+
+  const code = attempt();
+  code.sent();
+  code.answered(false); // the code step
+  code.leave();
+  assert.equal(cancelled, 1);
+
+  const done = attempt();
+  done.sent();
+  done.answered(true);
+  done.leave();
+  assert.equal(cancelled, 1);
+});
+
+test("leaving while the daemon still answers cancels again when the answer comes", () => {
+  let cancelled = 0;
+  const a = signInAttempt("b", async () => { cancelled++; });
+  a.sent();
+  a.leave();
+  a.answered(false);
+  assert.equal(cancelled, 2);
+  // React mounts effects twice in development: coming back clears "left".
+  const b = signInAttempt("b", async () => { cancelled++; });
+  b.leave();
+  b.enter();
+  b.sent();
+  b.answered(false);
+  assert.equal(cancelled, 2);
+});
+
+test("a late answer of a left attempt does not cancel a newer one of the same pair", () => {
+  const cancelled: string[] = [];
+  const attempt = (pair: string, name: string) => signInAttempt(pair, async () => { cancelled.push(name); });
+  const old = attempt("c", "old");
+  old.sent();
+  old.leave(); // the dialog is closed during "Signing in…"
+  const again = attempt("c", "new");
+  again.sent(); // opened again and submitted
+  old.answered(false);
+  assert.deepEqual(cancelled, ["old"]);
+  // An attempt of another pair does not count.
+  const first = attempt("d", "first");
+  first.sent();
+  first.leave();
+  attempt("e", "other").sent();
+  first.answered(false);
+  assert.deepEqual(cancelled, ["old", "first", "first"]);
+});
+
+test("an error of the cancel is ignored", async () => {
+  const a = signInAttempt("f", async () => { throw new Error("daemon gone"); });
+  a.sent();
+  a.leave();
+  await new Promise((r) => setTimeout(r, 0)); // an unhandled rejection would fail the run
 });

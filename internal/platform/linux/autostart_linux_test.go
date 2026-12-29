@@ -237,8 +237,12 @@ func TestRefresh(t *testing.T) {
 
 	calls = nil
 	write(t, unit, "[Service]\n")
-	if written, err := s.Refresh(bin); written || err == nil || len(calls) != 0 {
+	// Someone else's unit is left alone, and an update does not fail because of it.
+	if written, err := s.Refresh(bin); written || err != nil || len(calls) != 0 {
 		t.Fatalf("foreign unit: %v %v %v", written, err, calls)
+	}
+	if err := s.Install(bin); err == nil || len(calls) != 0 {
+		t.Fatalf("install over a foreign unit: %v %v", err, calls)
 	}
 	if b, _ := os.ReadFile(unit); string(b) != "[Service]\n" {
 		t.Errorf("foreign unit changed: %q", b)

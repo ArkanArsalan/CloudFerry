@@ -9,6 +9,9 @@ import (
 	"embed"
 	"log"
 	"os"
+	"os/exec"
+	"sync/atomic"
+	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -89,6 +92,12 @@ func linuxOptions() application.LinuxOptions {
 func main() {
 	em := &emitter{}
 	svc := bridge.New(bridge.SocketPath(runtimeDir()), em)
+	updates := newLaterUpdates()
+	bridge.UseUpdates(svc, updates)
+	// Read at the start: Linux marks a replaced program as deleted.
+	appPath := startPath()
+	// Set by the updater when a new version is installed: start it after the app quit.
+	var relaunch atomic.Bool
 
 	var window *application.WebviewWindow
 	show := func() {
@@ -143,10 +152,15 @@ func main() {
 		e.Cancel()
 	})
 
-	em.tray = newTray(app, svc, icon, show, func() {
-		show()
-		em.Emit(EventNavigate, Launch{View: "signin"})
-	})
+	view := func(name string) func() {
+		return func() {
+			show()
+			em.Emit(EventNavigate, Launch{View: name})
+		}
+	}
+	showUpdate := view("update")
+	quit := func() { quitUnlessInstalling(updates, showUpdate, app.Quit) }
+	em.tray = newTray(app, svc, icon, show, view("signin"), showUpdate, quit)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -155,8 +169,18 @@ func main() {
 			bridge.EnsureDaemon(svc, bridge.ExecRunner)
 			bridge.Follow(ctx, svc)
 		}()
+		go followUpdates(ctx, updates, svc, em, appPath, func(version string) {
+			log.Printf("updated to %s: starting again", version)
+			relaunch.Store(true)
+			app.Quit()
+		})
 	})
-	if err := app.Run(); err != nil {
+	err := app.Run()
+	if relaunch.Load() {
+		// Returns only if the new program could not take over this process.
+		err = restart(appPath, syscall.Exec, (*exec.Cmd).Start)
+	}
+	if err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}

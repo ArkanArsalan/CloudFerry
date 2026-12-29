@@ -14,6 +14,7 @@ import DevSwitcher from "./DevSwitcher";
 import Explorer from "./Explorer";
 import { travel, useTabWake } from "./tabWake";
 import { SignInDialog } from "./SignIn";
+import { UpdateBanner, UpdateWindow } from "./Update";
 import { CloudContext } from "./cloudContext";
 import { cloudLabel, signInState } from "./cloud";
 
@@ -91,25 +92,20 @@ export default function App() {
   });
   const highlight = match ? `${match.pair}/${match.copy}` : "";
 
-  if (up === true && setup) {
-    return (
-      <>
-        <header className="appbar setup-rail">
-          <div className="appbar-in"><span className="app-title"><Icon name="ferry" size={22} /> CloudFerry <TestBadge /></span></div>
-        </header>
-        <main className="wide">
-          <Onboarding key={`${epoch}-${setup.pair}`} pair={setup.pair} info={pairs.find((p) => p.name === setup.pair)} legacy={setup.legacy} existing={pairs.map((p) => p.name)}
-            onClose={closeSetup} onCancel={cancelSetup} refresh={store.refresh} mock={api.mode === "mock" && mockStart.step ? mockStart : undefined} />
-        </main>
-        <DevSwitcher />
-      </>
-    );
-  }
-
   const cloud = cloudLabel(store.home ?? pairs[0]);
   const signInPair = store.signIn ? pairs.find((p) => p.name === store.signIn!.pair) : undefined;
   const ready = up !== null && loaded && !(api.mode === "mock" && mockStart.loading && up !== false);
-  return (
+  const page = up === true && setup ? (
+    <>
+      <header className="appbar setup-rail">
+        <div className="appbar-in"><span className="app-title"><Icon name="ferry" size={22} /> CloudFerry <TestBadge /></span></div>
+      </header>
+      <main className="wide">
+        <Onboarding key={`${epoch}-${setup.pair}`} pair={setup.pair} info={pairs.find((p) => p.name === setup.pair)} legacy={setup.legacy} existing={pairs.map((p) => p.name)}
+          onClose={closeSetup} onCancel={cancelSetup} refresh={store.refresh} mock={api.mode === "mock" && mockStart.step ? mockStart : undefined} />
+      </main>
+    </>
+  ) : (
     <CloudContext.Provider value={cloud}>
       <header className="appbar">
         <div className="appbar-in">
@@ -138,6 +134,7 @@ export default function App() {
           </section>
         )}
         {up !== false && !ready && <><Skeleton rows={1} label="Loading" /><div className="card"><Skeleton rows={4} label="Loading folders" /></div></>}
+        {up === true && ready && tab === "status" && !foldersOf && <UpdateBanner store={store} />}
         {up === true && ready && tab === "status" && (foldersOf
           ? <Folders key={foldersOf} pair={foldersOf} info={pairs.find((p) => p.name === foldersOf)} store={store} onClose={() => setFoldersOf(null)} />
           : <Status store={store} goto={go} openLegacyFolders={setFoldersOf} />)}
@@ -151,8 +148,15 @@ export default function App() {
         <SignInDialog pair={signInPair} note={store.signIn.note} preset={mockStart.browser} onClose={store.closeSignIn}
           onSignedIn={() => { const after = store.signIn?.after; store.closeSignIn(); store.refresh(); after?.(); }} />
       )}
+    </CloudContext.Provider>
+  );
+  // The toasts and the update window are not part of a page: they survive the change from setup to app.
+  return (
+    <>
+      {page}
+      <UpdateWindow store={store} />
       <Toasts items={store.toasts} onDismiss={store.dismissToast} />
       <DevSwitcher />
-    </CloudContext.Provider>
+    </>
   );
 }

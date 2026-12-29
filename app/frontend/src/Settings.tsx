@@ -9,6 +9,7 @@ import { OwnKey } from "./OwnKey";
 import { retentionDays } from "./view";
 import { Store } from "./store";
 import { CloudFolderDialog } from "./CloudFolderDialog";
+import { VersionRow } from "./Update";
 
 function Row(props: { label: string; children: ReactNode }) {
   return <div className="setting"><span>{props.label}</span><span className="value">{props.children}</span></div>;
@@ -110,7 +111,7 @@ export default function Settings(props: { store: Store }) {
 
       <div className="card">
         <h2>About</h2>
-        <Row label="Version">{store.version || "unknown"}</Row>
+        <VersionRow store={store} />
         <p className="muted">Carries your files between your cloud and your desktop, both ways.</p>
         <div className="buttons"><button onClick={() => store.act(() => api.openProjectPage())}><Icon name="external" size={16} /> CloudFerry on GitHub</button></div>
       </div>

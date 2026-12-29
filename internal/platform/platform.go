@@ -55,7 +55,7 @@ type ServiceManager interface {
 	// Managed reports whether this process runs as the background service.
 	Managed() bool
 	// Refresh rewrites the service definition written by Install for binary,
-	// without enabling or starting anything. False: there is none.
+	// without enabling or starting anything. False: there is none of CloudFerry's.
 	Refresh(binary string) (bool, error)
 	// SetTrayAutostart turns the tray icon at login on or off (FR-47).
 	SetTrayAutostart(bool) error

@@ -4,8 +4,8 @@ import { Icon } from "./icons";
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** A modal dialog on the native <dialog> element: focus stays inside, Escape closes it. */
-export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; keepOnBackdrop?: boolean }) {
+/** A modal dialog on the native <dialog> element: focus stays inside, Escape closes it unless `locked`. */
+export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; keepOnBackdrop?: boolean; locked?: boolean; describedBy?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
@@ -14,8 +14,11 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
     return () => { if (d?.open) d.close(); };
   }, []);
   return (
-    <dialog ref={ref} className={props.wide ? "dialog wide" : "dialog"} aria-labelledby={id}
+    <dialog ref={ref} className={props.wide ? "dialog wide" : "dialog"} aria-labelledby={id} aria-describedby={props.describedBy}
       onCancel={(e) => { e.preventDefault(); props.onClose(); }}
+      onKeyDown={(e) => { if (props.locked && e.key === "Escape") e.preventDefault(); }}
+      // Some engines close on a second Escape whatever "cancel" says.
+      onClose={() => { if (props.locked && ref.current && !ref.current.open) ref.current.showModal(); }}
       onClick={(e) => { if (e.target === ref.current && !props.keepOnBackdrop) props.onClose(); }}>
       <div className="dialog-body">
         <h2 id={id}>{props.title}</h2>

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -55,11 +56,20 @@ type Service struct {
 	// open hands a folder, file or https URL to the desktop (xdg-open).
 	open    func(target string) error
 	pickers Pickers // nil: no dialogs (tests)
+	updates Updates
+	// busyWait limits how long Busy waits for the answers about the pairs.
+	busyWait time.Duration
+	now      func() time.Time // for the tests
+
+	mu      sync.Mutex
+	signIns map[string]*signIn   // by pair
+	listing map[string]*question // the open folder list of a pair
 }
 
 // New returns a service that talks to the daemon socket.
 func New(socketPath string, em Emitter) *Service {
-	return &Service{client: &api.Client{SocketPath: socketPath}, em: em, Retry: DefaultRetry, open: xdgOpen}
+	return &Service{client: &api.Client{SocketPath: socketPath}, em: em, Retry: DefaultRetry, open: xdgOpen, busyWait: defaultBusyWait,
+		now: time.Now, signIns: map[string]*signIn{}, listing: map[string]*question{}}
 }
 
 // GetStatus returns the daemon and all pairs.
@@ -169,11 +179,17 @@ func (s *Service) AddPair(r api.AddPairRequest) (api.Pair, error) { return s.cli
 // LoginStart begins the iCloud sign-in. The password goes straight to the
 // daemon (the 0600 socket) and is kept nowhere in the app.
 func (s *Service) LoginStart(pair string, r api.LoginStartRequest) (api.LoginStep, error) {
-	return s.client.LoginStart(pair, r)
+	e := s.openSignIn(pair, true)
+	step, err := s.client.LoginStart(pair, r)
+	s.signInStep(pair, e, stillOpen(step, err, false))
+	return step, err
 }
 
 // LoginCancel stops the browser sign-in of a pair.
-func (s *Service) LoginCancel(pair string) (api.Pair, error) { return s.client.LoginCancel(pair) }
+func (s *Service) LoginCancel(pair string) (api.Pair, error) {
+	s.closeSignIn(pair) // the user has left the sign-in, whatever the answer is
+	return s.client.LoginCancel(pair)
+}
 
 // authURLRe is the only address OpenAuthURL opens: rclone's local sign-in page.
 var authURLRe = regexp.MustCompile(`^http://127\.0\.0\.1:53682/auth\?state=[A-Za-z0-9_-]+$`)
@@ -188,23 +204,35 @@ func (s *Service) OpenAuthURL(url string) error {
 
 // SwitchProvider signs the pair out and makes it use another cloud; nothing is deleted.
 func (s *Service) SwitchProvider(pair, provider string) (api.Pair, error) {
-	return s.client.SwitchProvider(pair, provider)
+	p, err := s.client.SwitchProvider(pair, provider)
+	s.closeSignInUnless(pair, err)
+	return p, err
 }
 
 // SetProviderKey saves the user's own Google key (both empty removes it) and
 // signs the pair out if it changed; nothing is deleted.
 func (s *Service) SetProviderKey(pair, clientID, clientSecret string) (api.Pair, error) {
-	return s.client.SetProviderKey(pair, clientID, clientSecret)
+	p, err := s.client.SetProviderKey(pair, clientID, clientSecret)
+	s.closeSignInUnless(pair, err)
+	return p, err
 }
 
 // LoginContinue answers the question of the previous sign-in step.
 func (s *Service) LoginContinue(pair string, r api.LoginContinueRequest) (api.LoginStep, error) {
-	return s.client.LoginContinue(pair, r)
+	e := s.openSignIn(pair, false)
+	step, err := s.client.LoginContinue(pair, r)
+	// "browser" is the State of a browser sign-in (docs/API.md).
+	s.signInStep(pair, e, stillOpen(step, err, r.State != "browser"))
+	return step, err
 }
 
 // SignOut removes the saved iCloud sign-in of a pair and pauses it. Nothing is
 // deleted: files, folder choices, trash and history stay (D-053).
-func (s *Service) SignOut(pair string) (api.Pair, error) { return s.client.SignOut(pair) }
+func (s *Service) SignOut(pair string) (api.Pair, error) {
+	p, err := s.client.SignOut(pair)
+	s.closeSignInUnless(pair, err)
+	return p, err
+}
 
 // LinkPreview shows what the first link would do.
 func (s *Service) LinkPreview(pair string) (api.LinkPreview, error) {

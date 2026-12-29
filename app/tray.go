@@ -9,40 +9,53 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/app/internal/bridge"
+	"github.com/ArkanArsalan/CloudFerry/app/internal/update"
 )
 
 // tray is the system tray icon (StatusNotifierItem over D-Bus, so GNOME needs
 // the AppIndicator extension). Its menu: Open, "Sign in again…" (only while a
-// pair needs it), Sync now, Pause/Resume all, Quit.
+// pair needs it), "Update to <version>…" (only while one can be installed), Sync
+// now, Pause/Resume all, Quit.
 type tray struct {
 	st     *application.SystemTray
 	toggle *application.MenuItem
-	menu   *application.Menu
 	signIn *application.MenuItem
+	update *application.MenuItem
 
 	mu     sync.Mutex
 	needs  map[string]bool // pair -> needs a sign-in the app can do
 	paused map[string]bool // pair -> paused, from state events
 	up     bool
 
-	label, tip  string // last values shown
-	shownSignIn bool
+	updateState update.State
+	shown       trayView
+	applying    bool                    // a goroutine is in apply
+	show        func(old, new trayView) // set, or a fake in the tests
 }
 
-func newTray(app *application.App, svc *bridge.Service, icon []byte, show, signIn func()) *tray {
+// trayView is what of the tray changes.
+type trayView struct {
+	toggle, tip string
+	signIn      bool
+	update      string // label of the update item, "" hides it
+}
+
+func newTray(app *application.App, svc *bridge.Service, icon []byte, show, signIn, showUpdate, quit func()) *tray {
 	t := &tray{paused: map[string]bool{}, needs: map[string]bool{}}
 	t.st = app.SystemTray.New()
 	t.st.SetIcon(icon)
 	t.st.SetTooltip(appName())
-	t.tip = appName()
-	t.menu = app.NewMenu()
-	t.menu.Add("Open " + appName()).OnClick(func(*application.Context) { show() })
-	t.signIn = t.menu.Add("Sign in again…").OnClick(func(*application.Context) { signIn() })
+	menu := app.NewMenu()
+	menu.Add("Open " + appName()).OnClick(func(*application.Context) { show() })
+	t.signIn = menu.Add("Sign in again…").OnClick(func(*application.Context) { signIn() })
 	t.signIn.SetHidden(true)
-	t.menu.AddSeparator()
-	t.menu.Add("Sync now").OnClick(func(*application.Context) { logErr(svc.SyncAll()) })
-	t.label = "Pause all"
-	t.toggle = t.menu.Add("Pause all").OnClick(func(*application.Context) {
+	t.update = menu.Add("Update…").OnClick(func(*application.Context) { showUpdate() })
+	t.update.SetHidden(true)
+	menu.AddSeparator()
+	menu.Add("Sync now").OnClick(func(*application.Context) { logErr(svc.SyncAll()) })
+	t.shown = trayView{toggle: "Pause all", tip: appName()}
+	t.show = t.set
+	t.toggle = menu.Add("Pause all").OnClick(func(*application.Context) {
 		t.mu.Lock()
 		resume := t.allPaused()
 		t.mu.Unlock()
@@ -52,9 +65,9 @@ func newTray(app *application.App, svc *bridge.Service, icon []byte, show, signI
 			logErr(svc.PauseAll())
 		}
 	})
-	t.menu.AddSeparator()
-	t.menu.Add("Quit").OnClick(func(*application.Context) { app.Quit() })
-	t.st.SetMenu(t.menu)
+	menu.AddSeparator()
+	menu.Add("Quit").OnClick(func(*application.Context) { quit() })
+	t.st.SetMenu(menu)
 	t.st.OnClick(show)
 	return t
 }
@@ -78,13 +91,15 @@ func (t *tray) allPaused() bool {
 	return true
 }
 
-// observe follows the bridge events to keep the menu label and tooltip right.
+// observe follows the bridge events to keep the menu and tooltip right.
 func (t *tray) observe(name string, data any) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	switch d := data.(type) {
+	case update.State:
+		t.updateState = d
 	case bridge.DaemonState:
 		t.up = d.Up
 		if !d.Up {
@@ -99,34 +114,70 @@ func (t *tray) observe(name string, data any) {
 			}
 		}
 	}
-	label, tip := "Pause all", appName()
+	t.apply()
+}
+
+// view is what the tray should show. Caller holds t.mu.
+func (t *tray) view() trayView {
+	v := trayView{toggle: "Pause all", tip: appName()}
 	if t.allPaused() {
-		label = "Resume all"
+		v.toggle = "Resume all"
 	}
 	if !t.up {
-		tip = appName() + ": not running"
+		v.tip = appName() + ": not running"
 	}
-	changedLabel, changedTip := label != t.label, tip != t.tip
-	t.label, t.tip = label, tip
-	signIn := false
 	for _, n := range t.needs {
-		signIn = signIn || n
+		v.signIn = v.signIn || n
 	}
-	changedSignIn := signIn != t.shownSignIn
-	t.shownSignIn = signIn
+	if label, visible := updateItem(t.updateState); visible {
+		v.update = label
+	}
+	return v
+}
+
+// apply shows what changed. It is called with t.mu held and releases it. One
+// caller at a time applies, so that an older view cannot overwrite a newer one,
+// and no lock is held while Wails is called.
+func (t *tray) apply() {
+	if t.applying {
+		t.mu.Unlock()
+		return
+	}
+	t.applying = true
+	for next := t.view(); next != t.shown; next = t.view() {
+		old := t.shown
+		t.shown = next
+		t.mu.Unlock()
+		t.show(old, next)
+		t.mu.Lock()
+	}
+	t.applying = false
 	t.mu.Unlock()
-	if changedLabel {
-		t.toggle.SetLabel(label)
+}
+
+// set changes the items. Each of them updates the menu on D-Bus itself; never
+// call Menu.Update, which builds a GTK menu and takes the items away from it.
+func (t *tray) set(old, next trayView) {
+	if next.toggle != old.toggle {
+		t.toggle.SetLabel(next.toggle)
 	}
-	if changedSignIn {
-		t.signIn.SetHidden(!signIn)
+	if next.signIn != old.signIn {
+		t.signIn.SetHidden(!next.signIn)
 	}
-	if changedLabel || changedSignIn {
-		t.menu.Update()
+	if next.update != old.update {
+		if next.update != "" {
+			t.update.SetLabel(next.update)
+		}
+		t.update.SetHidden(next.update == "")
 	}
-	if changedTip {
-		t.st.SetTooltip(tip)
+	if next.tip != old.tip {
+		t.st.SetTooltip(next.tip)
 	}
+}
+
+// updateItem is the menu entry for a release that can be installed.
+func updateItem(s update.State) (label string, visible bool) {
+	return "Update to " + s.Version + "…", s.Phase == update.PhaseAvailable || s.Phase == update.PhaseFailed
 }
 
 // needsSignIn: the pair waits for a sign-in that the app can do.

@@ -4,6 +4,7 @@ import * as S from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/
 import type { Api, CloudEdit, CloudJob, Handlers } from "./api";
 import { ROOT_KEY } from "./model";
 import type { DaemonEvent } from "./model";
+import type { UpdateState } from "./update";
 
 const isRoot = (k: string) => k === ROOT_KEY;
 
@@ -66,10 +67,17 @@ export function realApi(): Api {
     openInCloud: (p) => S.OpenInCloud(p),
     openConfigFile: () => S.OpenConfigFile(),
     openProjectPage: () => S.OpenProjectPage(),
+    updateState: async () => (await S.UpdateState()) as UpdateState,
+    checkUpdate: async () => (await S.CheckUpdate()) as UpdateState,
+    startUpdate: async () => { await S.StartUpdate(); },
+    updateNow: async () => { await S.UpdateNow(); },
+    cancelUpdate: async () => { await S.CancelUpdate(); },
+    openUpdatePage: async () => { await S.OpenUpdatePage(); },
     subscribe(h: Handlers) {
       const offs = [
         Events.On("cloudferry:daemon", (ev: any) => h.onDaemon(!!ev.data?.up)),
         Events.On("cloudferry:event", (ev: any) => h.onEvent(ev.data as DaemonEvent)),
+        Events.On("cloudferry:update", (ev: any) => h.onUpdate(ev.data as UpdateState)),
         Events.On("cloudferry:navigate", (ev: any) => h.onNavigate(ev.data?.view ?? "", ev.data?.path ?? "")),
       ];
       return () => offs.forEach((off) => off());

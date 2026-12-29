@@ -92,6 +92,32 @@ export async function browserSignIn(calls: BrowserCalls, pair: string, current: 
   }
 }
 
+/** The last attempt per pair that sent something to the daemon. */
+const newestAttempt = new Map<string, object>();
+
+/**
+ * Follows a sign-in that goes in steps, to cancel it when its screen is left before it is done: the
+ * app's update waits while a sign-in is open.
+ */
+export function signInAttempt(pair: string, cancel: () => Promise<unknown>) {
+  const me = {};
+  let open = false; // started and not finished
+  let left = false;
+  const stop = () => { if (open) cancel().catch(() => {}); };
+  return {
+    /** The screen is shown (again). */
+    enter() { left = false; },
+    leave() { left = true; stop(); },
+    /** A step goes to the daemon. */
+    sent() { open = true; newestAttempt.set(pair, me); },
+    /** Its answer. The screen may be gone by then, and a newer attempt may run: that one is not ours to cancel. */
+    answered(done: boolean) {
+      if (done) open = false;
+      else if (left && newestAttempt.get(pair) === me) stop();
+    },
+  };
+}
+
 /** What the user has to know before "everything in a folder is synced" is true. */
 export function syncNote(label: string): string {
   return label === "Google Drive" ? "Google Docs, Sheets and Slides stay in Google Drive and are not synced." : "";

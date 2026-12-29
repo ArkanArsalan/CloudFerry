@@ -95,6 +95,10 @@ if [ "${#missing[@]}" -gt 0 ]; then
 	if [ "$DEPS" = 1 ]; then
 		say "Missing: ${missing[*]}. Running: $cmd"
 		run $cmd
+	elif [ "${CLOUDFERRY_UPDATE:-}" = 1 ]; then
+		# The app shows the last line of a failed update, so it has to say it all.
+		say "Missing: ${missing[*]}. Install them with: $cmd"
+		[ "$DRY" = 1 ] || exit 1
 	else
 		say "Missing: ${missing[*]}"
 		say "Install them with:  $cmd"
@@ -131,13 +135,14 @@ fi
 # --- install files ---
 say "Installing into $BIN and $DATA ..."
 run mkdir -p "$BIN" "$APPS" "$ICONS"
-run install -m 0755 bin/cloudferry "$BIN/cloudferry"
 run install -m 0755 app/build/bin/cloudferry-app "$BIN/cloudferry-app"
 if [ "$BUNDLED_RCLONE" = 1 ]; then
 	# cloudferry looks for ../lib/cloudferry/rclone next to itself before the PATH.
 	run mkdir -p "$LIB"
 	run install -m 0755 lib/cloudferry/rclone "$LIB/rclone"
 fi
+# The last of the programs: the app reads its version to tell whether an update is installed.
+run install -m 0755 bin/cloudferry "$BIN/cloudferry"
 run install -m 0644 app/build/appicon.svg "$ICONS/cloudferry.svg"
 # The menu entry gets the full path, because the desktop may not have ~/.local/bin on its PATH.
 if [ "$DRY" = 1 ]; then
