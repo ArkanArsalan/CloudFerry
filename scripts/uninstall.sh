@@ -37,6 +37,8 @@ BIN="$HOME/.local/bin"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+# The autostart entry's folder: a relative XDG_CONFIG_HOME is ignored, as CloudFerry does.
+case "${XDG_CONFIG_HOME:-}" in /*) AUTOSTART="$XDG_CONFIG_HOME/autostart" ;; *) AUTOSTART="$HOME/.config/autostart" ;; esac
 
 if [ -x "$BIN/cloudferry" ]; then
 	say "Stopping the service and removing the Nautilus extension..."
@@ -46,9 +48,10 @@ else
 	say "$BIN/cloudferry not found; skipping service and Nautilus clean-up."
 fi
 
-say "Removing programs, menu entry and icon..."
+say "Removing programs, menu entry, autostart entry and icon..."
 run rm -f "$BIN/cloudferry" "$BIN/cloudferry-app" \
 	"$DATA/applications/cloudferry-app.desktop" \
+	"$AUTOSTART/io.github.arkanarsalan.cloudferry.desktop" \
 	"$DATA/icons/hicolor/scalable/apps/cloudferry.svg"
 # The rclone that came with a release download (only CloudFerry's own copy).
 run rm -f "$HOME/.local/lib/cloudferry/rclone"

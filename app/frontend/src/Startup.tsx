@@ -1,4 +1,4 @@
-// Settings card "Startup" (FR-42): start the sync daemon at login.
+// Settings card "Startup" (FR-42, FR-47): start the sync daemon and the tray icon at login.
 import { useCallback, useEffect, useState } from "react";
 import { api, Startup } from "./api";
 import { Notice, Skeleton, Toggle, errText } from "./ui";
@@ -44,7 +44,7 @@ export function StartupCard(props: { toast: Store["toast"] }) {
           <div className="switch-row">
             <span>
               <strong>{LABEL}</strong>
-              <span className="muted">Keeps your files syncing in the background after you sign in to your computer.</span>
+              <span className="muted">Keeps your files syncing in the background and shows the tray icon after you sign in to your computer.</span>
             </span>
             <Toggle label={LABEL} checked={saving ?? startup.start_at_login} disabled={saving !== null} onChange={change} />
           </div>

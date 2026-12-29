@@ -167,6 +167,8 @@ type ServiceManager interface {
     Install(binary string) error; Uninstall() error; Status() (string, error)
     SetEnabled(bool) error; IsEnabled() (bool, error) // start at login, never --now (FR-42)
     Managed() bool                                    // this process is cloudferry.service
+    Refresh(binary string) (bool, error)              // rewrite the unit after an update; enable and start nothing
+    SetTrayAutostart(bool) error; RemoveTrayAutostart() error // tray icon at login: XDG autostart entry (FR-47)
 }
 func Current() Platform
 ```

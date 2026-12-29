@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CloudFerry
+Comment=Shows the CloudFerry tray icon
+Exec=cloudferry-app --background
+TryExec=cloudferry-app
+Icon=cloudferry
+Terminal=false
+X-GNOME-Autostart-enabled=true

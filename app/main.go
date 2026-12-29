@@ -105,8 +105,10 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: instanceID(),
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
-				show()
 				// d.Args is the second process's os.Args (program name first).
+				if showSecond(d.Args) {
+					show()
+				}
 				if l := parseLaunch(d.Args); l.View != "" {
 					em.Emit(EventNavigate, l)
 				}
@@ -122,6 +124,8 @@ func main() {
 		Width:  760,
 		Height: 720,
 		URL:    startURL(parseLaunch(os.Args)),
+		// A login start stays in the tray unless it asks for a view.
+		Hidden: background(os.Args) && parseLaunch(os.Args).View == "",
 		// Files dragged in from the computer, uploaded by the Cloud tab.
 		EnableFileDrop: true,
 	})

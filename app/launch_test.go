@@ -32,3 +32,40 @@ func TestStartURL(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestBackground(t *testing.T) {
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"app"}, false},
+		{[]string{"app", "--background"}, true},
+		{[]string{"--background"}, false},
+		{[]string{"app", "--view=signin", "--background"}, true},
+	}
+	for _, c := range cases {
+		if got := background(c.args); got != c.want {
+			t.Errorf("background(%q) = %v, want %v", c.args, got, c.want)
+		}
+	}
+	if got := parseLaunch([]string{"app", "--background"}); got != (Launch{}) {
+		t.Errorf("parseLaunch ignores --background: got %+v", got)
+	}
+}
+
+func TestShowSecond(t *testing.T) {
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"app"}, true},
+		{[]string{"app", "--background"}, false},
+		{[]string{"app", "--view=signin"}, true},
+		{[]string{"app", "--background", "--view=signin"}, true},
+	}
+	for _, c := range cases {
+		if got := showSecond(c.args); got != c.want {
+			t.Errorf("showSecond(%q) = %v, want %v", c.args, got, c.want)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
@@ -16,6 +17,8 @@ import (
 
 // Start at login (FR-42, D-066): the choice is <state>/startup.json; the
 // daemon makes systemd match it, but only when it runs as the service itself.
+// A change of the switch also sets the tray icon at login (FR-47); a daemon
+// start never does, so a change in the desktop's own settings stays.
 
 const startupFile = "startup.json"
 
@@ -100,7 +103,7 @@ func (s *startupSwitch) get() api.Startup {
 	return s.view()
 }
 
-// set saves the choice, then applies it. A systemctl failure is not an error:
+// set saves the choice, then applies it. A failure to apply is not an error:
 // the choice is saved and the failure is in the note.
 func (s *startupSwitch) set(on bool) (api.Startup, error) {
 	s.mu.Lock()
@@ -112,23 +115,36 @@ func (s *startupSwitch) set(on bool) (api.Startup, error) {
 	if err := writeFileAtomic(s.path, append(b, '\n')); err != nil {
 		return api.Startup{}, fmt.Errorf("cannot save the start-at-login choice: %w", err)
 	}
-	applyErr := s.apply()
+	var failed []string
+	if err := s.apply(); err != nil {
+		s.log.Warn("cannot set start at login", "error", err.Error())
+		failed = append(failed, "Could not change the service: "+err.Error())
+	}
+	if s.managed() {
+		if err := s.svc.SetTrayAutostart(on); err != nil {
+			s.log.Warn("cannot set the tray icon at login", "error", err.Error())
+			failed = append(failed, "Could not change the tray icon at login: "+err.Error())
+		}
+	}
 	v := s.view()
-	if applyErr != nil {
-		s.log.Warn("cannot set start at login", "error", applyErr.Error())
-		v.Note = "Could not change the service: " + applyErr.Error()
+	if len(failed) > 0 {
+		v.Note = strings.Join(failed, "; ")
 	}
 	return v, nil
 }
 
-// resetStartup puts the choice back to on ("service install").
-func resetStartup(stderr io.Writer) {
+// resetStartup puts the choice back to on ("service install"): the saved value
+// and the tray icon at login.
+func resetStartup(svc serviceOps, stderr io.Writer) {
 	env, _, err := platformEnv()
 	if err == nil {
 		err = os.Remove(filepath.Join(env.Dirs.State, startupFile))
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintf(stderr, "cloudferry service install: warning: cannot reset the start-at-login setting: %v\n", err)
+	}
+	if err := svc.SetTrayAutostart(true); err != nil {
+		fmt.Fprintf(stderr, "cloudferry service install: warning: cannot switch on the tray icon at login: %v\n", err)
 	}
 }
 

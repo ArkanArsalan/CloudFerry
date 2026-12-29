@@ -52,6 +52,23 @@ func parseLaunch(args []string) Launch {
 	return Launch{View: view, Path: path}
 }
 
+// background is true when the app was started at login (`--background`): the
+// window stays hidden and only the tray icon shows.
+func background(args []string) bool {
+	for i := 1; i < len(args); i++ {
+		if args[i] == "--background" {
+			return true
+		}
+	}
+	return false
+}
+
+// showSecond is true when a second launch should bring the window up: any launch
+// that is not a background start, or one that asks for a view.
+func showSecond(args []string) bool {
+	return !background(args) || parseLaunch(args).View != ""
+}
+
 // startURL is the window URL for the first instance; the frontend reads the query.
 func startURL(l Launch) string {
 	if l.View == "" {

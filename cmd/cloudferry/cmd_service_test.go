@@ -8,7 +8,12 @@ import (
 	"testing"
 )
 
-type fakeSvc struct{ calls int }
+type fakeSvc struct {
+	calls   int
+	tray    []bool
+	removed int
+	trayErr error
+}
 
 func (f *fakeSvc) Install(string) error    { f.calls++; return nil }
 func (f *fakeSvc) Uninstall() error        { f.calls++; return nil }
@@ -19,6 +24,18 @@ func (f *fakeSvc) IsEnabled() (bool, error) {
 	return false, nil
 }
 func (f *fakeSvc) Managed() bool { return false }
+func (f *fakeSvc) Refresh(string) (bool, error) {
+	f.calls++
+	return true, nil
+}
+func (f *fakeSvc) SetTrayAutostart(on bool) error {
+	f.tray = append(f.tray, on)
+	return f.trayErr
+}
+func (f *fakeSvc) RemoveTrayAutostart() error {
+	f.removed++
+	return f.trayErr
+}
 
 func TestServiceArgs(t *testing.T) {
 	f := &fakeSvc{}
@@ -33,6 +50,7 @@ func TestServiceArgs(t *testing.T) {
 	}{
 		{[]string{"service", "bogus"}, 2, "", `unknown command "bogus"`},
 		{[]string{"service", "install", "extra"}, 2, "", "unexpected argument"},
+		{[]string{"service", "refresh", "extra"}, 2, "", "unexpected argument"},
 		{[]string{"service", "--help"}, 0, "journalctl --user -u cloudferry", ""},
 	} {
 		var o, e bytes.Buffer
@@ -45,6 +63,11 @@ func TestServiceArgs(t *testing.T) {
 		if tc.code == 0 && e.Len() != 0 {
 			t.Errorf("%v: stderr not empty: %q", tc.args, e.String())
 		}
+	}
+	var usage bytes.Buffer
+	run([]string{"help"}, &usage, &usage)
+	if !strings.Contains(usage.String(), "service install|uninstall|refresh|status") {
+		t.Errorf("main usage: %q", usage.String())
 	}
 	if f.calls != 0 {
 		t.Errorf("service was called %d times", f.calls)

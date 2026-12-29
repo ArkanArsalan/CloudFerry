@@ -81,7 +81,7 @@ Then open **CloudFerry** from your app menu (press **Super** and type "CloudFerr
 
 - **Everything is included.** Each download carries the tested version of [rclone](https://rclone.org) that CloudFerry uses for iCloud, so you do not install rclone yourself (the one in Ubuntu and Debian is too old for iCloud anyway). The packages pull in the rest (GTK 4 and WebKitGTK 6.0) by themselves. The `.tar.gz` checks for them and prints the exact install command if one is missing (`./install.sh --deps` runs it for you).
 - **Computer:** 64-bit Intel or AMD (x86_64), a current distribution with GTK 4 and WebKitGTK 6.0, and systemd. Older systems such as Ubuntu 22.04 or Debian 11 do not have WebKitGTK 6.0.
-- **Starts by itself.** The background sync service starts every time you log in. Right after installing, opening the app starts it for you.
+- **Starts by itself.** The background sync service and the tray icon start every time you log in; Settings → Startup turns this off. Right after installing, opening the app starts it for you.
 - **Desktop:** made for GNOME. On other desktops the app and syncing work the same; the emblems in the file manager need GNOME Files (Nautilus) with `nautilus-python` (Fedora), `python3-nautilus` (Ubuntu, Debian, openSUSE) or `python-nautilus` (Arch). On GNOME the tray icon needs the AppIndicator extension.
 - **Double-click does not work?** Software centers often refuse downloaded packages ("could not load the .rpm file"). The file is fine: use the command in the table.
 - **Check the download (optional):** download `SHA256SUMS` from the same release and run `sha256sum -c SHA256SUMS --ignore-missing` in the folder.

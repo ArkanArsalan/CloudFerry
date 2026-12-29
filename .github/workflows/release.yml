@@ -50,10 +50,12 @@ jobs:
           cache: npm
           cache-dependency-path: app/frontend/package-lock.json
       - name: Build the programs
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
           make app-deps
           export PATH="$(go env GOPATH)/bin:$PATH"
-          make build app
+          make build app VERSION="v$VERSION"
           ./bin/cloudferry version
       - name: Download the bundled rclone (checksum-verified)
         run: packaging/fetch-rclone.sh "$CF_RCLONE_PIN"
@@ -95,9 +97,10 @@ jobs:
           /usr/lib/cloudferry/rclone version | head -1
           test -x /usr/bin/cloudferry-app
           test -f /usr/share/applications/cloudferry-app.desktop
-          systemctl --global is-enabled cloudferry.service
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
+          test -f /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
           dnf remove -y cloudferry
-          ! systemctl --global is-enabled cloudferry.service 2>/dev/null
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
 
   test-deb:
     name: Install test (Ubuntu)
@@ -113,9 +116,10 @@ jobs:
           /usr/lib/cloudferry/rclone version | head -1
           test -x /usr/bin/cloudferry-app
           test -f /usr/share/applications/cloudferry-app.desktop
-          systemctl --global is-enabled cloudferry.service
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
+          test -f /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
           sudo apt-get remove -y cloudferry
-          ! systemctl --global is-enabled cloudferry.service 2>/dev/null
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
 
   test-suse:
     name: Install test (openSUSE Tumbleweed)
@@ -131,7 +135,8 @@ jobs:
           cloudferry version
           /usr/lib/cloudferry/rclone version | head -1
           test -x /usr/bin/cloudferry-app
-          systemctl --global is-enabled cloudferry.service
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
+          test -f /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
 
   test-arch:
     name: Install test (Arch)
@@ -148,9 +153,10 @@ jobs:
           /usr/lib/cloudferry/rclone version | head -1
           test -x /usr/bin/cloudferry-app
           test -f /usr/share/applications/cloudferry-app.desktop
-          systemctl --global is-enabled cloudferry.service
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
+          test -f /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
           pacman -R --noconfirm cloudferry
-          ! systemctl --global is-enabled cloudferry.service 2>/dev/null
+          if systemctl --global is-enabled cloudferry.service; then exit 1; fi
 
   test-tarball:
     name: Install test (.tar.gz, Debian as a user)

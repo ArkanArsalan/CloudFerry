@@ -21,7 +21,7 @@ install -m 0755 dist/rclone/rclone "$stage/lib/cloudferry/"
 install -m 0644 dist/rclone/COPYING "$stage/licenses/rclone-COPYING"
 install -m 0755 app/build/bin/cloudferry-app "$stage/app/build/bin/"
 install -m 0644 app/build/appicon.svg "$stage/app/build/"
-install -m 0644 packaging/desktop/cloudferry-app.desktop "$stage/packaging/desktop/"
+install -m 0644 packaging/desktop/cloudferry-app.desktop packaging/desktop/cloudferry-autostart.desktop "$stage/packaging/desktop/"
 install -m 0755 scripts/install.sh scripts/uninstall.sh "$stage/scripts/"
 install -m 0644 LICENSE README.md packaging/rpm/THIRD-PARTY-LICENSES.md "$stage/"
 

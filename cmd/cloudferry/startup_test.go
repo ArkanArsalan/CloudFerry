@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -17,16 +19,24 @@ type loginSvc struct {
 	managed, enabled bool
 	err              error
 	set              []bool
+	trayErr          error
+	calls            []string // SetEnabled and SetTrayAutostart, in order
 }
 
 func (s *loginSvc) Managed() bool            { return s.managed }
 func (s *loginSvc) IsEnabled() (bool, error) { return s.enabled, nil }
 func (s *loginSvc) SetEnabled(on bool) error {
 	s.set = append(s.set, on)
+	s.calls = append(s.calls, fmt.Sprintf("enabled %v", on))
 	if s.err == nil {
 		s.enabled = on
 	}
 	return s.err
+}
+
+func (s *loginSvc) SetTrayAutostart(on bool) error {
+	s.calls = append(s.calls, fmt.Sprintf("tray %v", on))
+	return s.trayErr
 }
 
 func testStartup(dir string, svc serviceOps) *startupSwitch {
@@ -81,6 +91,37 @@ func TestStartupSwitch(t *testing.T) {
 	}
 }
 
+func TestStartupTrayIcon(t *testing.T) {
+	svc := &loginSvc{managed: true}
+	s := testStartup(t.TempDir(), svc)
+	if err := s.applySaved(); err != nil || !reflect.DeepEqual(svc.calls, []string{"enabled true"}) {
+		t.Fatalf("daemon start: %v %v", svc.calls, err)
+	}
+	for _, on := range []bool{false, true} {
+		svc.calls = nil
+		v, err := s.set(on)
+		want := []string{fmt.Sprintf("enabled %v", on), fmt.Sprintf("tray %v", on)}
+		if err != nil || v.Note != "" || !reflect.DeepEqual(svc.calls, want) {
+			t.Errorf("set(%v): %+v %v %v", on, v, svc.calls, err)
+		}
+	}
+
+	svc.trayErr = errors.New("denied")
+	v, err := s.set(false)
+	if err != nil || v.StartAtLogin || v.Enabled || v.Note != "Could not change the tray icon at login: denied" {
+		t.Errorf("tray fails: %+v %v", v, err)
+	}
+
+	svc.err, svc.calls = errors.New("boom"), nil
+	v, err = s.set(true)
+	if err != nil || v.Note != "Could not change the service: boom; Could not change the tray icon at login: denied" {
+		t.Errorf("both fail: %+v %v", v, err)
+	}
+	if !reflect.DeepEqual(svc.calls, []string{"enabled true", "tray true"}) {
+		t.Errorf("both fail: %v", svc.calls)
+	}
+}
+
 func TestStartupUnmanaged(t *testing.T) {
 	for name, svc := range map[string]serviceOps{"not the service": &loginSvc{}, "no platform service": nil} {
 		s := testStartup(t.TempDir(), svc)
@@ -91,8 +132,8 @@ func TestStartupUnmanaged(t *testing.T) {
 		if err != nil || v.StartAtLogin || v.Enabled || v.Managed || v.Note != unmanagedNote {
 			t.Errorf("%s: %+v %v", name, v, err)
 		}
-		if f, ok := svc.(*loginSvc); ok && len(f.set) != 0 {
-			t.Errorf("%s: systemctl called: %v", name, f.set)
+		if f, ok := svc.(*loginSvc); ok && len(f.calls) != 0 {
+			t.Errorf("%s: service changed: %v", name, f.calls)
 		}
 	}
 }
@@ -107,8 +148,9 @@ func TestStartupSaveFails(t *testing.T) {
 
 func TestServiceInstallResetsStartup(t *testing.T) {
 	e := newTestEnv(t)
+	svc := &fakeSvc{}
 	old := newService
-	newService = func() (serviceOps, error) { return &fakeSvc{}, nil }
+	newService = func() (serviceOps, error) { return svc, nil }
 	t.Cleanup(func() { newService = old })
 	path := filepath.Join(e.root, "xs", "cloudferry", startupFile)
 	if err := writeFileAtomic(path, []byte(`{"start_at_login":false}`)); err != nil {
@@ -121,10 +163,25 @@ func TestServiceInstallResetsStartup(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("uninstall must keep the choice: %v", err)
 	}
+	if svc.removed != 1 || len(svc.tray) != 0 {
+		t.Errorf("uninstall: removed %d, set %v", svc.removed, svc.tray)
+	}
 	if code := run([]string{"service", "install"}, &o, &er); code != 0 {
 		t.Fatal(er.String())
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("install must reset the choice: %v", err)
+	}
+	if !reflect.DeepEqual(svc.tray, []bool{true}) {
+		t.Errorf("install: tray %v", svc.tray)
+	}
+
+	// The tray icon entry failing is a warning only.
+	svc.trayErr = errors.New("denied")
+	for _, c := range []string{"install", "uninstall"} {
+		er.Reset()
+		if code := run([]string{"service", c}, &o, &er); code != 0 || !strings.Contains(er.String(), "warning") || !strings.Contains(er.String(), "denied") {
+			t.Errorf("%s: code %d, stderr %q", c, code, er.String())
+		}
 	}
 }

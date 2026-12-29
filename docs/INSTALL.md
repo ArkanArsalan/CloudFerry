@@ -45,8 +45,9 @@ What the script does, in order:
 1. Refuses to run as root. Checks for Fedora, `go`, `node`, `npm` and `rclone` (and the rclone version). If something is missing it prints the exact `sudo dnf install ...` line and stops. With `--deps` it shows that line and runs it with sudo.
 2. Builds `bin/cloudferry` and the app (`make build app`, which installs the Wails build tool with `make app-deps` if `wails3` is not found; this needs network the first time).
 3. Installs `cloudferry` and `cloudferry-app` into `~/.local/bin`, the menu entry `cloudferry-app.desktop` (with the full path to the app) into `~/.local/share/applications` and the icon into `~/.local/share/icons/hicolor/scalable/apps`.
-4. Runs `cloudferry service install`: a per-user systemd unit that runs the binary in `~/.local/bin`, starts it now and at every login.
-5. Nautilus: asks whether to run `cloudferry integration install` (only if `nautilus-python` is present and you are at a terminal), or does it with `--nautilus`, or skips it with `--no-nautilus`. Then run `nautilus -q` once.
+4. Writes `~/.config/autostart/io.github.arkanarsalan.cloudferry.desktop`, which starts the app hidden in the tray at login, unless that file (or the package's entry in `/etc/xdg/autostart`) already exists.
+5. Runs `cloudferry service install`: a per-user systemd unit that runs the binary in `~/.local/bin`, starts it now and at every login. It also sets "Start CloudFerry when I log in" back to on, including the tray icon. With `CLOUDFERRY_UPDATE=1` in the environment it runs `cloudferry service refresh` instead: the unit file is updated, the setting stays and nothing is started.
+6. Nautilus: asks whether to run `cloudferry integration install` (only if `nautilus-python` is present and you are at a terminal), or does it with `--nautilus`, or skips it with `--no-nautilus`. Then run `nautilus -q` once.
 
 Running it again is safe: it rebuilds and replaces the files. Other options: `--no-service`, `--skip-build` (use the binaries already built), `--dry-run` (show everything, change nothing), `make install ARGS="--nautilus"`.
 
@@ -81,7 +82,7 @@ cloudferry folders home off <pair> Documents    # stop; local and cloud copies s
 
 Folders you do not switch on never leave the laptop. Restart Nautilus once to load the extension: `nautilus -q`.
 
-The package ships the unit and the extension system-wide. Do not also run `cloudferry service install` or `cloudferry integration install`: with the package present they print "Not needed" and change nothing. If you used them earlier (from source), run `cloudferry service uninstall` and `cloudferry integration uninstall` first, so the per-user copies do not shadow or double the packaged ones.
+The package ships the unit, the extension and the autostart entry of the app (`/etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop`) system-wide. The tray icon appears from the next login; the Settings switch "Start CloudFerry when I log in" turns it off together with the service. Do not also run `cloudferry service install` or `cloudferry integration install`: with the package present they print "Not needed" (`service install` also puts "Start CloudFerry when I log in" back to on). If you used them earlier (from source), run `cloudferry service uninstall` and `cloudferry integration uninstall` first, so the per-user copies do not shadow or double the packaged ones. If "Start CloudFerry when I log in" was off, switch it off again after installing the package (in Settings: on, then off), because `service uninstall` removes the file that keeps the tray icon from starting.
 
 ## Upgrade
 
@@ -106,7 +107,7 @@ scripts/uninstall.sh                    # same as: make uninstall
 scripts/uninstall.sh --purge-settings   # also settings, state and TRASH (asks you to type "delete")
 ```
 
-This removes the service, the two programs, the menu entry, the icon and the Nautilus extension. It never removes your synced folders, and without `--purge-settings` it keeps settings, state and trash (see the table below). Use `--dry-run` to see what it would do.
+This removes the service, the two programs, the menu entry, the autostart entry, the icon and the Nautilus extension. It never removes your synced folders, and without `--purge-settings` it keeps settings, state and trash (see the table below). Use `--dry-run` to see what it would do.
 
 Installed from the RPM:
 
@@ -127,6 +128,7 @@ What stays behind (all per user, none of it is removed by the package):
 | State, journal, history, rclone bisync listings | `~/.local/state/cloudferry/` | Safe to delete. A new install starts with a fresh first-link preview. |
 | Trash (files CloudFerry removed locally, kept 30 days) | `~/.local/share/cloudferry/trash/` | **Look first.** This is the only copy of files that sync removed. Restore what you want with `cloudferry trash list` and `cloudferry trash restore`, or copy them out by hand. |
 | Key for the encrypted rclone config | login keyring (libsecret), entry labelled CloudFerry | Delete it after the config is gone. Open Passwords and Keys (Seahorse), search for CloudFerry, delete that one entry. Deleting the key first makes `rclone.conf` unreadable. Or from a terminal: `secret-tool clear application cloudferry kind rclone-config-key`. |
+| Your choice for the tray icon at login | `~/.config/autostart/io.github.arkanarsalan.cloudferry.desktop` (only if you changed the switch or used `service install`) | Safe to delete. |
 | Per-user copies, only if you used `service install` / `integration install` | `~/.config/systemd/user/cloudferry.service`, `~/.local/share/nautilus-python/extensions/cloudferry_nautilus.py`, `~/.local/share/icons/hicolor/scalable/emblems/emblem-cloudferry-*.svg` | Run `cloudferry service uninstall` and `cloudferry integration uninstall` before removing the package. |
 
 Safe order for a full clean-up: stop the service, check the trash, remove the package, delete the config and state directories, then delete the keyring entry. Never delete the synced folders or the iCloud folder as part of this.

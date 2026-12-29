@@ -35,17 +35,17 @@
 **Interfaces:**
 - Produces: `ServiceManager.SetTrayAutostart(on bool) error` and `ServiceManager.RemoveTrayAutostart() error`; `linux.Service` fields `AutostartDir string` (user folder), `SystemAutostartDir string` (default `/etc/xdg/autostart`), `App func() (string, error)` (nil: `cloudferry-app` next to `os.Executable()`; not found is `fs.ErrNotExist`). `cloudferry service refresh`: writes the unit file for the running binary when it is CloudFerry's own, runs `daemon-reload`, keeps `startup.json`, starts or enables nothing.
 
-- [ ] Step 1: tests in `autostart_linux_test.go`:
+- [x] Step 1: tests in `autostart_linux_test.go`:
   - `TestTrayAutostartOff`: writes the user file with `Hidden=true`, with and without a system entry, also over an existing file; creates the folder.
   - `TestTrayAutostartOnWithSystemEntry`: removes the user file; no file is no error.
   - `TestTrayAutostartOnWithoutSystemEntry`: full entry with `Exec="<path>" --background` and `TryExec=<path>`; a path with a space, `%`, `"` and `$` is escaped by the desktop entry rules (`%%` in Exec, unescaped percent in TryExec); no app: no file, no error.
   - `TestTrayAutostartUnwritable`: the folder cannot be created: error.
-- [ ] Step 2: tests in `startup_test.go`: `set(false)`/`set(true)` on a managed daemon call `SetTrayAutostart` after `SetEnabled`, and also when `SetEnabled` failed; its failure gives the note `Could not change the tray icon at login: <error>` and is no API error; both failing: both texts, joined by `; `; unmanaged: not called; `applySaved()` never calls it. `service install` calls `SetTrayAutostart(true)`, a failure is a warning; `service uninstall` calls `RemoveTrayAutostart()`; `service refresh` keeps an off choice, calls neither enable nor start, and refuses a unit file without the marker.
-- [ ] Step 3: run them, expect FAIL; implement; expect PASS. File writes are atomic (temp file and rename), mode 0644.
-- [ ] Step 4: packaging. `cloudferry-autostart.desktop`: `Type=Application`, `Name=CloudFerry`, `Comment=Shows the CloudFerry tray icon`, `Exec=cloudferry-app --background`, `TryExec=cloudferry-app`, `Icon=cloudferry`, `Terminal=false`, `X-GNOME-Autostart-enabled=true`. nfpm installs it to `/etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop` (type `config`); the spec file does so in the `app` package (`%config(noreplace)`); the release tarball carries it in `packaging/desktop/`. `install.sh` writes the user file with full paths only when none exists and `/etc/xdg/autostart` has none, before `service install`; with `CLOUDFERRY_UPDATE=1` in the environment it runs `cloudferry service refresh` in place of `service install` and does not touch an existing autostart file. `uninstall.sh` removes the user file. `postupgrade-arch.sh` runs `systemctl --global disable cloudferry.service` and is set as the Arch `postupgrade` script.
-- [ ] Step 5: `release.yml`: in the four package tests replace both global checks by `if systemctl --global is-enabled cloudferry.service; then exit 1; fi` and `test -f /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop`. Check the YAML with a parser and the scripts with `bash -n` and `sh -n`; run `install.sh --dry-run --skip-build` in a temporary HOME.
-- [ ] Step 6: Settings text: `Keeps your files syncing in the background and shows the tray icon after you sign in to your computer.`
-- [ ] Step 7: all checks (CLAUDE.md "Finish" 1), UI tests and build; commit `feat(packaging): start the tray icon at login`.
+- [x] Step 2: tests in `startup_test.go`: `set(false)`/`set(true)` on a managed daemon call `SetTrayAutostart` after `SetEnabled`, and also when `SetEnabled` failed; its failure gives the note `Could not change the tray icon at login: <error>` and is no API error; both failing: both texts, joined by `; `; unmanaged: not called; `applySaved()` never calls it. `service install` calls `SetTrayAutostart(true)`, a failure is a warning; `service uninstall` calls `RemoveTrayAutostart()`; `service refresh` keeps an off choice, calls neither enable nor start, and refuses a unit file without the marker.
+- [x] Step 3: run them, expect FAIL; implement; expect PASS. File writes are atomic (temp file and rename), mode 0644.
+- [x] Step 4: packaging. `cloudferry-autostart.desktop`: `Type=Application`, `Name=CloudFerry`, `Comment=Shows the CloudFerry tray icon`, `Exec=cloudferry-app --background`, `TryExec=cloudferry-app`, `Icon=cloudferry`, `Terminal=false`, `X-GNOME-Autostart-enabled=true`. nfpm installs it to `/etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop` (type `config`); the spec file does so in the `app` package (`%config(noreplace)`); the release tarball carries it in `packaging/desktop/`. `install.sh` writes the user file with full paths only when none exists and `/etc/xdg/autostart` has none, before `service install`; with `CLOUDFERRY_UPDATE=1` in the environment it runs `cloudferry service refresh` in place of `service install` and does not touch an existing autostart file. `uninstall.sh` removes the user file. `postupgrade-arch.sh` runs `systemctl --global disable cloudferry.service` and is set as the Arch `postupgrade` script.
+- [x] Step 5: `release.yml`: in the four package tests replace both global checks by `if systemctl --global is-enabled cloudferry.service; then exit 1; fi` and `test -f /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop`. Check the YAML with a parser and the scripts with `bash -n` and `sh -n`; run `install.sh --dry-run --skip-build` in a temporary HOME.
+- [x] Step 6: Settings text: `Keeps your files syncing in the background and shows the tray icon after you sign in to your computer.`
+- [x] Step 7: all checks (CLAUDE.md "Finish" 1), UI tests and build; commit `feat(packaging): start the tray icon at login`.
 
 ### Task 2: Start hidden  `backend`, small
 **Files:**
@@ -54,7 +54,7 @@
 **Interfaces:**
 - Produces: `func background(args []string) bool` in `app/launch.go`: true if any argument after the program name is exactly `--background`.
 
-- [ ] Step 1: `TestBackground`: `[]string{"app"}` false; `{"app","--background"}` true; `{"--background"}` false; `{"app","--view=signin","--background"}` true; `parseLaunch` ignores the flag.
-- [ ] Step 2: `func showSecond(args []string) bool` = `!background(args) || parseLaunch(args).View != ""`, with a test for each of the four combinations.
-- [ ] Step 3: `main.go`: `WebviewWindowOptions.Hidden = background(os.Args) && parseLaunch(os.Args).View == ""`; `OnSecondInstanceLaunch` calls `show()` only if `showSecond(d.Args)`.
-- [ ] Step 4: `cd app && CGO_ENABLED=0 go test -tags purego ./...`, `go vet`; commit `feat(ui): start hidden in the tray`.
+- [x] Step 1: `TestBackground`: `[]string{"app"}` false; `{"app","--background"}` true; `{"--background"}` false; `{"app","--view=signin","--background"}` true; `parseLaunch` ignores the flag.
+- [x] Step 2: `func showSecond(args []string) bool` = `!background(args) || parseLaunch(args).View != ""`, with a test for each of the four combinations.
+- [x] Step 3: `main.go`: `WebviewWindowOptions.Hidden = background(os.Args) && parseLaunch(os.Args).View == ""`; `OnSecondInstanceLaunch` calls `show()` only if `showSecond(d.Args)`.
+- [x] Step 4: `cd app && CGO_ENABLED=0 go test -tags purego ./...`, `go vet`; commit `feat(ui): start hidden in the tray`.

@@ -64,6 +64,10 @@ contents:
   - src: packaging/desktop/cloudferry-app.desktop
     dst: /usr/share/applications/cloudferry-app.desktop
     file_info: { mode: 0644 }
+  - src: packaging/desktop/cloudferry-autostart.desktop
+    dst: /etc/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
+    type: config|noreplace
+    file_info: { mode: 0644 }
   - src: app/build/appicon.svg
     dst: /usr/share/icons/hicolor/scalable/apps/cloudferry.svg
     file_info: { mode: 0644 }
@@ -86,3 +90,8 @@ contents:
 scripts:
   postinstall: packaging/nfpm/postinstall.sh
   preremove: packaging/nfpm/preremove.sh
+
+# pacman does not run postinstall on an upgrade.
+archlinux:
+  scripts:
+    postupgrade: packaging/nfpm/postupgrade-arch.sh

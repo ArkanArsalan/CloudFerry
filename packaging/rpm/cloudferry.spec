@@ -76,6 +76,8 @@ install -Dpm 0755 bin/cloudferry %{buildroot}%{_bindir}/cloudferry
 install -Dpm 0755 bin/cloudferry-app %{buildroot}%{_bindir}/cloudferry-app
 install -Dpm 0644 packaging/systemd/cloudferry.service %{buildroot}%{_userunitdir}/cloudferry.service
 install -Dpm 0644 packaging/desktop/cloudferry-app.desktop %{buildroot}%{_datadir}/applications/cloudferry-app.desktop
+install -Dpm 0644 packaging/desktop/cloudferry-autostart.desktop \
+    %{buildroot}%{_sysconfdir}/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
 install -Dpm 0644 app/build/appicon.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/cloudferry.svg
 install -Dpm 0644 integrations/nautilus/cloudferry_nautilus.py \
     %{buildroot}%{_datadir}/nautilus-python/extensions/cloudferry_nautilus.py
@@ -93,6 +95,7 @@ done
 %license LICENSE packaging/rpm/THIRD-PARTY-LICENSES.md
 %{_bindir}/cloudferry-app
 %{_datadir}/applications/cloudferry-app.desktop
+%config(noreplace) %{_sysconfdir}/xdg/autostart/io.github.arkanarsalan.cloudferry.desktop
 %{_datadir}/icons/hicolor/scalable/apps/cloudferry.svg
 
 %files nautilus

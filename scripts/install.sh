@@ -21,7 +21,8 @@ Builds CloudFerry and installs it for your user (no root needed).
 
 Installs to: ~/.local/bin (cloudferry, cloudferry-app), ~/.local/lib/cloudferry
 (the rclone that comes with a release download), the app menu entry and icon
-under ~/.local/share, and the per-user systemd service.
+under ~/.local/share, the tray icon at login (~/.config/autostart) and the
+per-user systemd service.
 USAGE
 }
 
@@ -148,10 +149,53 @@ else
 	if command -v gtk-update-icon-cache >/dev/null; then gtk-update-icon-cache -q -t "$DATA/icons/hicolor" 2>/dev/null || true; fi
 fi
 
+# --- tray icon at login ---
+# Written only when there is no entry yet (yours or the package's), and never on
+# an update: an entry you removed stays removed. "service install" below sets it
+# again together with the start-at-login setting. The text is the one the daemon
+# writes (internal/platform/linux/autostart_linux.go).
+ENTRY=io.github.arkanarsalan.cloudferry.desktop
+AUTOSTART="${XDG_CONFIG_HOME:-}"
+case "$AUTOSTART" in /*) ;; *) AUTOSTART="$HOME/.config" ;; esac
+AUTOSTART="$AUTOSTART/autostart"
+
+# Replaces the entry in one step, so that no partial file stays.
+write_entry() {
+	local exec_path try_path run_with tmp
+	# Desktop Entry escaping: quote the Exec argument, then double the backslashes.
+	exec_path="$(printf '%s' "$BIN/cloudferry-app" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')" || return 1
+	try_path="$(printf '%s' "$BIN/cloudferry-app" | sed -e 's/\\/\\\\/g')" || return 1
+	# A "%" path goes through env: the desktop cannot find it as the program.
+	run_with=""
+	case "$BIN" in *%*) run_with="env " ;; esac
+	mkdir -p "$AUTOSTART" || return 1
+	tmp="$(mktemp "$AUTOSTART/.cloudferry.XXXXXX")" || return 1
+	if grep -v -e '^Exec=' -e '^TryExec=' packaging/desktop/cloudferry-autostart.desktop >"$tmp" &&
+		printf 'Exec=%s"%s" --background\nTryExec=%s\n' "$run_with" "$exec_path" "$try_path" >>"$tmp" &&
+		chmod 0644 "$tmp" && mv -f "$tmp" "$AUTOSTART/$ENTRY"; then
+		return 0
+	fi
+	rm -f "$tmp"
+	return 1
+}
+
+if [ "${CLOUDFERRY_UPDATE:-}" != 1 ] && [ ! -e "$AUTOSTART/$ENTRY" ] && [ ! -e "/etc/xdg/autostart/$ENTRY" ]; then
+	if [ "$DRY" = 1 ]; then
+		say "[dry-run] write $AUTOSTART/$ENTRY (Exec=$BIN/cloudferry-app --background)"
+	else
+		write_entry || say "Warning: could not write $AUTOSTART/$ENTRY; the tray icon will not start at login."
+	fi
+fi
+
 # --- background service (the unit uses the path of the binary it is run from) ---
 if [ "$SERVICE" = 1 ]; then
 	say "Setting up the background service..."
-	run "$BIN/cloudferry" service install
+	if [ "${CLOUDFERRY_UPDATE:-}" = 1 ]; then
+		# An update keeps the start-at-login choice and starts nothing.
+		run "$BIN/cloudferry" service refresh
+	else
+		run "$BIN/cloudferry" service install
+	fi
 else
 	say "Skipped the background service (--no-service). Later: $BIN/cloudferry service install"
 fi

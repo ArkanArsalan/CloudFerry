@@ -18,32 +18,50 @@ const ServiceName = "cloudferry.service"
 // unit file without it is never replaced or removed.
 const unitMarker = "# Managed by CloudFerry"
 
-// Service manages the systemd user unit cloudferry.service (FR-15).
+// Service manages the systemd user unit cloudferry.service (FR-15) and the
+// autostart entry of the app (FR-47).
 type Service struct {
 	UnitDir   string                               // directory holding the unit file
 	Systemctl func(args ...string) ([]byte, error) // nil: run "systemctl --user <args>"
 	Cgroup    func() ([]byte, error)               // nil: read /proc/self/cgroup
+
+	AutostartDir       string                 // the user's autostart folder
+	SystemAutostartDir string                 // empty: /etc/xdg/autostart
+	App                func() (string, error) // nil: cloudferry-app next to this program; fs.ErrNotExist: none
 }
 
-// UserUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config/systemd/user).
-func UserUnitDir(getenv func(string) string) (string, error) {
+// configHome is $XDG_CONFIG_HOME (default ~/.config).
+func configHome(getenv func(string) string) (string, error) {
 	if v := getenv("XDG_CONFIG_HOME"); filepath.IsAbs(v) {
-		return filepath.Join(v, "systemd", "user"), nil
+		return filepath.Clean(v), nil
 	}
 	home := getenv("HOME")
 	if home == "" || !filepath.IsAbs(home) {
 		return "", errors.New("HOME is not set to an absolute path")
 	}
-	return filepath.Join(filepath.Clean(home), ".config", "systemd", "user"), nil
+	return filepath.Join(home, ".config"), nil
+}
+
+// UserUnitDir is $XDG_CONFIG_HOME/systemd/user (default ~/.config/systemd/user).
+func UserUnitDir(getenv func(string) string) (string, error) {
+	conf, err := configHome(getenv)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(conf, "systemd", "user"), nil
 }
 
 // NewService returns a Service for the current user.
 func NewService(getenv func(string) string) (*Service, error) {
-	dir, err := UserUnitDir(getenv)
+	conf, err := configHome(getenv)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{UnitDir: dir}, nil
+	return &Service{
+		UnitDir:            filepath.Join(conf, "systemd", "user"),
+		AutostartDir:       filepath.Join(conf, "autostart"),
+		SystemAutostartDir: systemAutostartDir,
+	}, nil
 }
 
 func (s *Service) systemctl(args ...string) ([]byte, error) {
@@ -103,6 +121,42 @@ func managed(path string) (exists, marked bool, err error) {
 // Install writes the unit for binary, then enables and starts it. binary must
 // be an absolute path to an existing executable.
 func (s *Service) Install(binary string) error {
+	if err := s.writeUnit(binary); err != nil {
+		return err
+	}
+	return s.run([]string{"daemon-reload"}, []string{"enable", "--now", ServiceName})
+}
+
+// Refresh rewrites CloudFerry's own unit for binary and reloads systemd. It
+// enables and starts nothing. Without a unit file it does nothing and returns
+// false.
+func (s *Service) Refresh(binary string) (bool, error) {
+	path := s.unitPath()
+	exists, _, err := managed(path)
+	if err != nil {
+		return false, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	if !exists {
+		return false, nil
+	}
+	if err := s.writeUnit(binary); err != nil {
+		return false, err
+	}
+	return true, s.run([]string{"daemon-reload"})
+}
+
+func (s *Service) run(commands ...[]string) error {
+	for _, args := range commands {
+		if out, err := s.systemctl(args...); err != nil {
+			return fmt.Errorf("systemctl --user %s failed: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+// writeUnit writes the unit for binary; a unit file that is not CloudFerry's is
+// an error.
+func (s *Service) writeUnit(binary string) error {
 	if !filepath.IsAbs(binary) {
 		return fmt.Errorf("the program path %q is not absolute", binary)
 	}
@@ -128,34 +182,7 @@ func (s *Service) Install(binary string) error {
 	if exists && !marked {
 		return fmt.Errorf("%s already exists and was not written by CloudFerry; not touching it", path)
 	}
-	if err := os.MkdirAll(s.UnitDir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.UnitDir, ".cloudferry.service.*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.WriteString(s.UnitText(real)); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", ServiceName}} {
-		if out, err := s.systemctl(args...); err != nil {
-			return fmt.Errorf("systemctl --user %s failed: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
-		}
-	}
-	return nil
+	return writeAtomic(path, []byte(s.UnitText(real)))
 }
 
 // Uninstall stops and disables the unit and removes its file. A unit file

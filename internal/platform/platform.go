@@ -54,6 +54,13 @@ type ServiceManager interface {
 	IsEnabled() (bool, error)
 	// Managed reports whether this process runs as the background service.
 	Managed() bool
+	// Refresh rewrites the service definition written by Install for binary,
+	// without enabling or starting anything. False: there is none.
+	Refresh(binary string) (bool, error)
+	// SetTrayAutostart turns the tray icon at login on or off (FR-47).
+	SetTrayAutostart(bool) error
+	// RemoveTrayAutostart removes the user's own autostart entry.
+	RemoveTrayAutostart() error
 }
 
 // FileManagerExt is the content to install: the extension script and its icons by file name.
