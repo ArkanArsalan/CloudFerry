@@ -243,7 +243,7 @@ allow_drive_root = true
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
-			if !strings.Contains(err.Error(), tt.want) {
+			if !strings.Contains(unix(err.Error()), tt.want) {
 				t.Errorf("error %q does not contain %q", err, tt.want)
 			}
 		})

@@ -67,3 +67,19 @@ func TestReplaceGivesUpAndChangesNothing(t *testing.T) {
 		t.Error("a file changed")
 	}
 }
+
+// Unlike on Linux, a read-only file cannot be replaced: callers that keep a
+// file read-only have to make it writable first.
+func TestReplaceRefusesAReadOnlyTarget(t *testing.T) {
+	from, to := pair(t)
+	if err := os.Chmod(to, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(to, 0o600) })
+	if err := Replace(from, to); err == nil {
+		t.Fatal("replaced a read-only file")
+	}
+	if read(t, to) != "old" || read(t, from) != "new" {
+		t.Error("a file changed")
+	}
+}

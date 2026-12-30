@@ -19,7 +19,5 @@ func TestKnownFolders(t *testing.T) {
 		if !filepath.IsAbs(p) || !strings.EqualFold(filepath.Base(p), name) {
 			t.Errorf("%s: %q", name, p)
 		}
-		inner, err := InnerMounts(p)
-		t.Logf("%s: %s, junctions inside: %v %v", name, p, inner, err)
 	}
 }
