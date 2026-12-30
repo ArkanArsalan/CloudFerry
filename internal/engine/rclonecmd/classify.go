@@ -125,8 +125,9 @@ var duplicateRe = regexp.MustCompile(`^Duplicate (object|directory) found in (so
 
 // Parts of a lower-cased log line that carry file and folder names.
 var (
-	// A local path error: "open /a/b: permission denied". Greedy, as a name may hold ": ".
-	pathErrRe = regexp.MustCompile(`\b(open|openat|lstat|stat|statfs|readlink|readdirent|readdir|fdopendir|mkdir|remove|unlinkat|rename|chtimes|chmod|read|write|createfile) (/|[a-z]:\\).*: `)
+	// A local path error: "open /a/b: permission denied", on Windows also with
+	// "C:\..." or "\\?\C:\...". Greedy, as a name may hold ": ".
+	pathErrRe = regexp.MustCompile(`\b(open|openat|lstat|stat|statfs|readlink|readdirent|readdir|fdopendir|mkdir|remove|unlinkat|rename|chtimes|chmod|read|write|createfile|getfileattributesex|findfirstfile) (/|[a-z]:[\\/]|\\\\).*: `)
 	// A quoted name: `failed to open directory "x"`. Not `oauth2: "invalid_grant"`.
 	quotedNameRe = regexp.MustCompile(`\b(directory|file|folder|system for) "(\\.|[^"\\])*"`)
 	// The object in front of a plain-text line: "ERROR : x: Failed to copy: ...".

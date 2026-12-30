@@ -127,6 +127,19 @@ func (e *testEnv) trashFiles() int {
 	return n
 }
 
+// trashHolds reports whether a file in the trash has this content.
+func (e *testEnv) trashHolds(content string) bool {
+	found := false
+	filepath.Walk(filepath.Join(e.dataHome, "cloudferry", "trash"), func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			b, _ := os.ReadFile(p)
+			found = found || string(b) == content
+		}
+		return nil
+	})
+	return found
+}
+
 // daemon is a "cloudferry run" this test started; kill and stop use its exact PID.
 type daemon struct {
 	e    *testEnv
@@ -482,6 +495,9 @@ func TestFaultRcloneFailureMatrix(t *testing.T) {
 // on Linux, so Report.txt and report.txt are two files. The first link treats
 // them as two different names (no conflict); a later sync keeps both on both
 // sides and is stable (no growth of conflict/copy files).
+//
+// On Windows report.txt and REPORT.txt are one file (caselessNames), so the two
+// edits are a conflict of one file: the older one may then be in the trash.
 func TestFaultCaseCollision(t *testing.T) {
 	e := env(t)
 	put(t, e.local, "Report.txt", "local capital R")
@@ -505,7 +521,7 @@ func TestFaultCaseCollision(t *testing.T) {
 		for _, v := range m {
 			found = found || v == "local lower r edit"
 		}
-		if !found {
+		if !found && !(caselessNames && e.trashHolds("local lower r edit")) {
 			t.Errorf("%s lost the content %q: %v", side, "local lower r edit", m)
 		}
 	}

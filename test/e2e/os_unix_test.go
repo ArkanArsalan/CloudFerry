@@ -38,3 +38,6 @@ const killedText = "interrupted"
 type failure struct{ mode, wantText string }
 
 var extraFailures map[string]failure
+
+// caselessNames: names that differ only in capitals are one file.
+const caselessNames = false

@@ -111,3 +111,6 @@ type failure struct{ mode, wantText string }
 
 // STATUS_CONTROL_C_EXIT: Ctrl+Break before rclone could take it.
 var extraFailures = map[string]failure{"ctrl-break": {"exit 3221225786", "interrupted"}}
+
+// caselessNames: names that differ only in capitals are one file.
+const caselessNames = true

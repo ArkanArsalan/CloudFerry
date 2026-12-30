@@ -24,7 +24,7 @@ func TestM01StaleLockWithRealRcloneFormat(t *testing.T) {
 	gone := deadPID(t)
 	dir := t.TempDir()
 	lock := writeLock(t, dir, "pair.lck",
-		`{"Session":"`+dir+`/pair","PID":"`+itoa(gone)+`","TimeRenewed":"2026-11-13T23:55:09.859205257+07:00","TimeExpires":"2226-09-26T23:55:09.8592053+07:00"}`)
+		`{"Session":"`+filepath.ToSlash(dir)+`/pair","PID":"`+itoa(gone)+`","TimeRenewed":"2026-11-13T23:55:09.859205257+07:00","TimeExpires":"2226-09-26T23:55:09.8592053+07:00"}`)
 	removed, err := (&Runner{}).ClearStaleLock(dir)
 	if err != nil || !removed {
 		t.Fatalf("a lock of a dead PID in rclone's real format was not cleared: removed=%v err=%v", removed, err)

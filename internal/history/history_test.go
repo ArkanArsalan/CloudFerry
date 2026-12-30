@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,9 @@ func TestHistoryFilesArePrivate(t *testing.T) {
 	defer db.Close()
 	if err := db.Add(Entry{Pair: "a", Kind: KindSync, Message: "x"}); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		return // no permission bits: the folder of the user's profile keeps others out
 	}
 	for _, ext := range []string{"", "-wal", "-shm"} {
 		if fi, err := os.Stat(path + ext); err == nil && fi.Mode().Perm()&0o077 != 0 {

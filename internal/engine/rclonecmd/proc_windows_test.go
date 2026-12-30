@@ -174,18 +174,23 @@ func noConsoleHelper() {
 	start := time.Now()
 	err := ensureConsole()
 	fmt.Printf("silent: %v after %v, consoles %d\n", err, time.Since(start).Round(time.Second), len(consoleProcesses()))
-	consoleWait, consoleScript = 10*time.Second, script
+	// The real one, which first writes down the folder it runs in.
+	consoleWait, consoleScript = 10*time.Second, "cd>%CF_CWD%&"+script
 	err = ensureConsole()
-	fmt.Printf("real: %v, on a console %v\n", err, len(consoleProcesses()) > 0)
+	cwd, _ := os.ReadFile(os.Getenv("CF_CWD"))
+	system, _ := windows.GetSystemDirectory()
+	fmt.Printf("real: %v, on a console %v, in the system folder %v\n", err, len(consoleProcesses()) > 0,
+		strings.EqualFold(strings.TrimSpace(string(cwd)), system))
 }
 
-// ensureConsole gives up on a cmd.exe that never has its console.
+// ensureConsole gives up on a cmd.exe that never has its console, and runs the
+// real one in the system folder, not in a folder it would keep in use.
 func TestWindowsConsoleWaitEnds(t *testing.T) {
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=no-console")
+	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=no-console", "CF_CWD="+filepath.Join(t.TempDir(), "cwd"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 	out, err := cmd.Output()
-	want := "silent: cmd.exe had no console after 1s after 1s, consoles 0\nreal: <nil>, on a console true\n"
+	want := "silent: cmd.exe had no console after 1s after 1s, consoles 0\nreal: <nil>, on a console true, in the system folder true\n"
 	if err != nil || string(out) != want {
 		t.Fatalf("got %q (%v)\nwant %q", out, err, want)
 	}

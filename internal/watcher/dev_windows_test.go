@@ -3,7 +3,9 @@ package watcher
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -51,4 +53,28 @@ func TestWindowsDeviceOfIsTheVolume(t *testing.T) {
 		return
 	}
 	t.Log("this computer has one volume: the other case did not run")
+}
+
+// The watcher leaves out every folder that is not on the root's volume, so no
+// ordinary folder may ever count as another one, also in a big tree.
+func TestWindowsDeviceOfManyFolders(t *testing.T) {
+	root := t.TempDir()
+	rootFi, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for i := range 2000 {
+		dirs = append(dirs, filepath.Join(root, strconv.Itoa(i%50), strconv.Itoa(i)))
+		if err := os.MkdirAll(dirs[i], 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	for _, d := range dirs {
+		if !SameDevice(root, rootFi, d, rootFi) {
+			t.Fatalf("%s counts as another volume", d)
+		}
+	}
+	t.Logf("%d folders in %v", len(dirs), time.Since(start))
 }
