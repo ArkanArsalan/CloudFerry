@@ -213,11 +213,11 @@ func (w *winRclone) link(dest string, sides ...string) {
 	}
 }
 
-// args is the product's argument list: it has --resilient --recover and can
-// never have --resync.
+// args is what Runner.Sync passes: it has --resilient --recover, can never
+// have --resync and lets a few deletes pass (effectiveMaxDelete).
 func (w *winRclone) args(dest string) []string {
 	return Args(engine.Request{Local: w.local, Dest: dest, WorkDir: w.work, FiltersFile: w.filters,
-		MaxDeletePercent: 25}, w.trash, w.cfg)
+		MaxDeletePercent: effectiveMaxDelete(w.work, 25)}, w.trash, w.cfg)
 }
 
 // tree maps each file under root to its content.
@@ -515,6 +515,10 @@ func caseOnlyNames(t *testing.T, syncedFirst bool) {
 		t.Logf("%s: local %v, cloud %v, trash %v", step, tree(t, w.local), tree(t, w.cloud), tree(t, w.trash))
 		return outcome
 	}
+	// Other files, so that one delete is below the delete guard (DeleteFloor).
+	for i := range 8 {
+		w.write(filepath.Join(w.cloud, fmt.Sprintf("other%d.txt", i)), "x")
+	}
 	w.write(filepath.Join(w.cloud, "a.txt"), "lower")
 	if syncedFirst {
 		if outcome := sync("first"); outcome != engine.OK {
@@ -523,7 +527,8 @@ func caseOnlyNames(t *testing.T, syncedFirst bool) {
 	}
 	w.write(filepath.Join(w.cloud, "A.txt"), "UPPER!")
 
-	for _, step := range []string{"run 1", "run 2"} {
+	// The pair stops after run 1; the user may still ask to sync again.
+	for _, step := range []string{"run 1", "run 2", "run 3"} {
 		if outcome := sync(step); outcome != engine.DuplicateNames {
 			t.Errorf("%s: outcome %v, want %v", step, outcome, engine.DuplicateNames)
 		}
