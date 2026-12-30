@@ -372,12 +372,14 @@ func TestWindowsDecode(t *testing.T) {
 }
 
 func TestWindowsLooksShort(t *testing.T) {
-	for _, name := range []string{"PROGRA~1", "TE1234~1.TXT", "A~12.c", "longna~1"} {
+	for _, name := range []string{"PROGRA~1", "TE1234~1.TXT", "A~12.C", "ÄBCDEF~1"} {
 		if !looksShort(name) {
 			t.Errorf("%q: not short", name)
 		}
 	}
-	for _, name := range []string{"", "file.txt", "~$report.docx", "~$a.doc", "~WRD0001.tmp", "name~", "a long name~1", "LONGNAME~1", "A~1.html", "A~1.tar.gz"} {
+	for _, name := range []string{"", "file.txt", "~$report.docx", "~$a.doc", "~WRD0001.tmp", "name~", "a long name~1", "LONGNAME~1", "A~1.HTML", "A~1.TAR.GZ",
+		// Windows makes short names in upper case and without spaces.
+		"photo~1.jpg", "PHOTO~1.jpg", "Progra~1", "MY PIC~1.JPG"} {
 		if looksShort(name) {
 			t.Errorf("%q: short", name)
 		}
@@ -405,9 +407,11 @@ func TestWindowsNamesThatCannotBeExpanded(t *testing.T) {
 	if _, err := s.event(record{windows.FILE_ACTION_REMOVED, "KEPT~1"}); !errors.Is(err, fsnotify.ErrEventOverflow) {
 		t.Errorf("removal of a short name: %v", err)
 	}
-	ev, err := s.event(record{windows.FILE_ACTION_REMOVED, "~$report.docx"})
-	if err != nil || ev.Name != filepath.Join(s.root, "~$report.docx") {
-		t.Errorf("a long name with a tilde: %+v, %v", ev, err)
+	for _, name := range []string{"~$report.docx", "photo~1.jpg"} {
+		ev, err := s.event(record{windows.FILE_ACTION_REMOVED, name})
+		if err != nil || ev.Name != filepath.Join(s.root, name) {
+			t.Errorf("a long name with a tilde: %+v, %v", ev, err)
+		}
 	}
 }
 
@@ -449,5 +453,147 @@ func TestWindowsFailedReadEndsRun(t *testing.T) {
 	}
 	if ev := <-w.Events(); ev.Op != OpOverflow {
 		t.Errorf("got %+v", ev)
+	}
+}
+
+// The kernel writes into these while probe reads, so they are not on a stack.
+var (
+	probeOv  windows.Overlapped
+	probeBuf [notifyBufSize]byte
+)
+
+// probe returns what Windows itself reports below dir while change runs.
+func probe(t *testing.T, dir string, change func()) []record {
+	t.Helper()
+	h, err := openPath(dir, windows.FILE_LIST_DIRECTORY, windows.FILE_FLAG_OVERLAPPED)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	ready, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(ready)
+	issue := func() {
+		probeOv = windows.Overlapped{HEvent: ready}
+		if err := windows.ReadDirectoryChanges(h, &probeBuf[0], uint32(len(probeBuf)), true, notifyMask, nil, &probeOv, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issue()
+	change()
+	var records []record
+	var n uint32
+	for {
+		which, err := windows.WaitForSingleObject(ready, 500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if which != windows.WAIT_OBJECT_0 {
+			break
+		}
+		if err := windows.GetOverlappedResult(h, &probeOv, &n, false); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := decode(probeBuf[:n])
+		if !ok {
+			t.Fatal("lost changes")
+		}
+		records = append(records, got...)
+		issue()
+	}
+	_ = windows.CancelIoEx(h, &probeOv)
+	_ = windows.GetOverlappedResult(h, &probeOv, &n, true)
+	return records
+}
+
+// looksShort takes a name with lower-case letters for a long one. That holds
+// only if Windows reports a short name in upper case (or the long name) even
+// when a program used it in lower case.
+func TestWindowsShortNamesAreReportedInUpperCase(t *testing.T) {
+	root := newRoot(t)
+	folder := filepath.Join(root, "a very long folder name")
+	file := filepath.Join(folder, "a very long file name.txt")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shortFile, shortFolder := strings.ToLower(shortPath(t, file)), strings.ToLower(shortPath(t, folder))
+	if !strings.Contains(filepath.Base(shortFile), "~") || !strings.Contains(filepath.Base(shortFolder), "~") {
+		t.Log("this drive makes no 8.3 names: nothing to probe")
+		return
+	}
+	records := probe(t, root, func() {
+		if err := os.WriteFile(shortFile, []byte("more"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(shortFolder, "new.txt"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(shortFile); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Logf("used %q and %q, reported %v", shortFile, shortFolder, records)
+	if len(records) == 0 {
+		t.Fatal("nothing reported")
+	}
+	for _, r := range records {
+		for _, part := range strings.Split(r.name, `\`) {
+			if strings.Contains(part, "~") && part != strings.ToUpper(part) {
+				t.Errorf("reported as typed: %q", r.name)
+			}
+		}
+	}
+}
+
+// Without the \\?\ form Windows reads "a." and "a " as "a", here a folder.
+func TestWindowsAFileNamedLikeAFolderPlusADot(t *testing.T) {
+	root := newRoot(t)
+	if err := os.Mkdir(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"a.", "a "}
+	exact := func(name string) string { return `\\?\` + root + `\` + name }
+	for _, name := range names {
+		if err := os.WriteFile(exact(name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// Before the test folder is removed, which cannot name these.
+		t.Cleanup(func() { _ = os.Remove(exact(name)) })
+	}
+	h := startAt(t, root, nil)
+	for _, name := range names {
+		if err := os.WriteFile(exact(name), []byte("more"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		h.expect(OpWrite, name, 5*time.Second)
+	}
+}
+
+// Without the volume of the root, no folder inside it could be told apart from
+// a mounted one: the watcher refuses instead of leaving them all out.
+func TestWindowsRootOfAnUnknownVolumeIsRefused(t *testing.T) {
+	root := newRoot(t)
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// "Synchronize" denied: the folder is still there, but cannot be opened.
+	denyFolder(t, root, "(S)")
+	fi, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := deviceOf(root, fi); !ok || got != unknownVolume {
+		t.Fatalf("deviceOf = %#x, %v, want an unknown volume", got, ok)
+	}
+	for name, open := range map[string]func(string, []string) (*Watcher, error){"New": New, "NewShallow": NewShallow} {
+		w, err := open(root, nil)
+		if w != nil || err == nil || !strings.Contains(err.Error(), "cannot tell which drive holds "+root) {
+			t.Errorf("%s = %v, %v, want a refusal", name, w, err)
+		}
 	}
 }
