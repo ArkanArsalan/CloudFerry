@@ -20,24 +20,63 @@ import (
 // Calls golang.org/x/sys/windows does not have.
 var (
 	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
-	procAllocConsole      = kernel32.NewProc("AllocConsole")
-	procGetConsoleWindow  = kernel32.NewProc("GetConsoleWindow")
+	procAttachConsole     = kernel32.NewProc("AttachConsole")
 	procGetConsoleProcess = kernel32.NewProc("GetConsoleProcessList")
-	procShowWindow        = windows.NewLazySystemDLL("user32.dll").NewProc("ShowWindow")
 )
 
-// ensureConsole gives this process a console, which Ctrl+Break needs. A
-// process without one gets a hidden one, before a child starts, so that the
-// child inherits it and opens no window of its own.
-var ensureConsole = sync.OnceFunc(func() {
-	// AllocConsole fails if there is a console already, which is as good.
-	if r, _, _ := procAllocConsole.Call(); r == 0 {
-		return
+var consoleMu sync.Mutex
+
+// ensureConsole gives this process a console if it has none: Ctrl+Break only
+// reaches a child that shares one. AllocConsole would open a window, and hiding
+// it does not work when Windows Terminal hosts consoles. So the console comes
+// from a cmd.exe started without a window: this process joins it, and it lives
+// as long as a process is attached to it.
+func ensureConsole() error {
+	consoleMu.Lock()
+	defer consoleMu.Unlock()
+	if len(consoleProcesses()) > 0 {
+		return nil
 	}
-	if w, _, _ := procGetConsoleWindow.Call(); w != 0 {
-		_, _, _ = procShowWindow.Call(w, windows.SW_HIDE)
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
 	}
-})
+	// The line "echo." prints says that cmd has its console; "pause" keeps it
+	// alive until then (and ends by itself if this process dies).
+	host := exec.Command(filepath.Join(system, "cmd.exe"), "/d", "/c", "echo.&pause")
+	host.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if _, err := host.StdinPipe(); err != nil {
+		return err
+	}
+	out, err := host.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := host.Start(); err != nil {
+		return err
+	}
+	defer func() { _ = host.Process.Kill(); _ = host.Wait() }()
+	if _, err := out.Read(make([]byte, 1)); err != nil {
+		return err
+	}
+	if r, _, err := procAttachConsole.Call(uintptr(host.Process.Pid)); r == 0 {
+		return err
+	}
+	return nil
+}
+
+// consoleProcesses returns the PIDs attached to our console; none without one.
+func consoleProcesses() []uint32 {
+	pids := make([]uint32, 16)
+	for {
+		r, _, _ := procGetConsoleProcess.Call(uintptr(unsafe.Pointer(&pids[0])), uintptr(len(pids)))
+		n := int(r) // more than len(pids) if they did not fit
+		if n <= len(pids) {
+			return pids[:n]
+		}
+		pids = make([]uint32, n)
+	}
+}
 
 // terminate asks a process started by startChild to stop gracefully (D-019,
 // D-028): Ctrl+Break to its process group, which Go programs such as rclone
@@ -46,26 +85,13 @@ func terminate(p *os.Process) error {
 	// Windows gives the event only to processes on the caller's console and
 	// reports success for any other. For a group that is gone it can reach
 	// every process on the console, this one included.
-	if !onOurConsole(uint32(p.Pid)) {
+	if !slices.Contains(consoleProcesses(), uint32(p.Pid)) {
 		return p.Kill()
 	}
 	if err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(p.Pid)); err != nil {
 		return p.Kill()
 	}
 	return nil
-}
-
-// onOurConsole reports whether the running process pid shares our console.
-func onOurConsole(pid uint32) bool {
-	pids := make([]uint32, 16)
-	for {
-		r, _, _ := procGetConsoleProcess.Call(uintptr(unsafe.Pointer(&pids[0])), uintptr(len(pids)))
-		n := int(r) // 0 without a console; more than len(pids) if it did not fit
-		if n <= len(pids) {
-			return slices.Contains(pids[:n], pid)
-		}
-		pids = make([]uint32, n)
-	}
 }
 
 // wasSignaled reports whether Ctrl+Break ended the process before it could
@@ -130,14 +156,16 @@ var childJob = sync.OnceValues(func() (windows.Handle, error) {
 })
 
 // startChild starts cmd in its own process group, so that Ctrl+Break reaches
-// only it, and in a job that ends it when this process dies. A child that
-// cannot be put in the job is not run.
+// only it, and in a job that ends it when this process dies. Without a console
+// or the job it is not run.
 func startChild(cmd *exec.Cmd) error {
 	job, err := childJob()
 	if err != nil {
 		return fmt.Errorf("creating the job object: %w", err)
 	}
-	ensureConsole()
+	if err := ensureConsole(); err != nil {
+		return fmt.Errorf("getting a console: %w", err)
+	}
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}

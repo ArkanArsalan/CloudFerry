@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -487,53 +488,55 @@ func TestWindowsStaleLock(t *testing.T) {
 	}
 }
 
-// Windows ignores capitals in names; a cloud need not. bisync must not copy
-// one of two such files over the other or delete one, and the classifier must
-// report the two names.
+// Windows ignores capitals in names; a cloud need not. bisync must not change
+// the cloud or lose a version, and the classifier must report the two names.
 func TestWindowsCaseOnlyNames(t *testing.T) {
-	w := newWinRclone(t)
-	dest, lower, upper := w.cloud, w.cloud, w.cloud
-	if out, err := exec.Command("fsutil", "file", "setCaseSensitiveInfo", w.cloud, "enable").CombinedOutput(); err != nil {
-		t.Logf("fsutil failed (%v: %s), using a union of two folders", err, out)
-		lower, upper = filepath.Join(w.base, "u1"), filepath.Join(w.base, "u2")
-		for _, d := range []string{lower, upper} {
-			if err := os.MkdirAll(d, 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		w.write(w.cfg, fmt.Sprintf("[cfcase]\ntype = union\nupstreams = %s %s\n", lower, upper))
-		dest = "cfcase:"
-	} else {
-		t.Log("cloud folder made case sensitive with fsutil")
+	for name, syncedFirst := range map[string]bool{"both new": false, "one synced before": true} {
+		t.Run(name, func(t *testing.T) { caseOnlyNames(t, syncedFirst) })
 	}
-	w.link(dest, w.local, lower)
-	w.write(filepath.Join(lower, "a.txt"), "lower")
-	w.write(filepath.Join(upper, "A.txt"), "UPPER!")
+}
 
-	for run := 1; run <= 2; run++ {
-		out, code := w.run(w.args(dest)...)
+func caseOnlyNames(t *testing.T, syncedFirst bool) {
+	w := newWinRclone(t)
+	if out, err := exec.Command("fsutil", "file", "setCaseSensitiveInfo", w.cloud, "enable").CombinedOutput(); err != nil {
+		t.Fatalf("cannot make the cloud folder case sensitive: %v: %s", err, out)
+	}
+	w.link(w.cloud, w.local, w.cloud)
+
+	sync := func(step string) engine.Outcome {
+		out, code := w.run(w.args(w.cloud)...)
 		st := newLogState(nil)
 		st.cloudFolder = anyCloudFolder
 		for _, line := range strings.Split(out, "\n") {
 			st.add(line)
 		}
 		outcome, msg := classify(code, false, st)
-		t.Logf("run %d: exit %d, outcome %v, %q", run, code, outcome, msg)
-		cloud := map[string]string{}
-		for _, d := range slices.Compact([]string{lower, upper}) {
-			for n, c := range tree(t, d) {
-				if n != MarkerName {
-					cloud[n] = c
-				}
-			}
-		}
-		t.Logf("run %d: local %v, cloud %v, trash %v", run, tree(t, w.local), cloud, tree(t, w.trash))
-		t.Log(out)
-		if len(cloud) != 2 || cloud["a.txt"] != "lower" || cloud["A.txt"] != "UPPER!" {
-			t.Errorf("run %d changed the cloud: %v", run, cloud)
-		}
-		if outcome != engine.DuplicateNames {
-			t.Errorf("run %d: outcome %v, want %v", run, outcome, engine.DuplicateNames)
+		t.Logf("%s: exit %d, outcome %v, %q", step, code, outcome, msg)
+		t.Logf("%s: local %v, cloud %v, trash %v", step, tree(t, w.local), tree(t, w.cloud), tree(t, w.trash))
+		return outcome
+	}
+	w.write(filepath.Join(w.cloud, "a.txt"), "lower")
+	if syncedFirst {
+		if outcome := sync("first"); outcome != engine.OK {
+			t.Fatalf("outcome with one name = %v", outcome)
 		}
 	}
+	w.write(filepath.Join(w.cloud, "A.txt"), "UPPER!")
+
+	for _, step := range []string{"run 1", "run 2"} {
+		if outcome := sync(step); outcome != engine.DuplicateNames {
+			t.Errorf("%s: outcome %v, want %v", step, outcome, engine.DuplicateNames)
+		}
+		if c := tree(t, w.cloud); c["a.txt"] != "lower" || c["A.txt"] != "UPPER!" {
+			t.Errorf("%s changed the cloud: %v", step, c)
+		}
+		// The version this computer had is still here or in the trash.
+		if syncedFirst && !holds(tree(t, w.local), "lower") && !holds(tree(t, w.trash), "lower") {
+			t.Errorf("%s: the synced version is gone", step)
+		}
+	}
+}
+
+func holds(files map[string]string, content string) bool {
+	return slices.Contains(slices.Collect(maps.Values(files)), content)
 }
