@@ -75,7 +75,7 @@ func (o loginOpts) decryptConfig(ctx context.Context) (lost bool, err error) {
 	if rerr == nil {
 		return false, nil
 	}
-	rerr = fmt.Errorf("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): %w", rerr)
+	rerr = fmt.Errorf("%s: %w", textCannotOpenConfig, rerr)
 	if rclonecmd.CheckKey(ctx, o.Crypt.Store, rclonecmd.KeyNameFor(o.Config)) == rclonecmd.KeyLocked {
 		return false, &engine.AuthError{Outcome: engine.KeyUnavailable, Msg: rerr.Error()}
 	}

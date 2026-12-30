@@ -82,9 +82,9 @@ func encryptionLine(own bool, cfgFile string) string {
 	case err != nil:
 		return "rclone config: cannot be read: " + err.Error()
 	case enc:
-		return "rclone config: encrypted (key in the Secret Service)"
+		return textEncrypted
 	}
-	return "rclone config: not encrypted (no keyring); it is a private 0600 file"
+	return textNotEncrypted
 }
 
 // cmdKeyring is `cloudferry keyring status`. It never prints the key.
@@ -118,17 +118,17 @@ func cmdKeyring(args []string, stdout, stderr io.Writer) int {
 	}
 	switch st {
 	case rclonecmd.KeyOK:
-		fmt.Fprintln(stdout, "key: stored in the Secret Service and readable")
+		fmt.Fprintln(stdout, textKeyStored)
 	case rclonecmd.KeyMissing:
 		if enc, _ := rclonecmd.ConfigIsEncrypted(s.cfg.Daemon.RcloneConfig); enc {
-			fmt.Fprintln(stdout, "key: missing although the keyring works; sign in again")
+			fmt.Fprintln(stdout, textKeyMissing)
 		} else {
 			fmt.Fprintln(stdout, "key: none stored")
 		}
 	case rclonecmd.KeyLocked:
-		fmt.Fprintln(stdout, "key: the Secret Service is not usable; unlock your keyring")
+		fmt.Fprintln(stdout, textKeyLocked)
 	default:
-		fmt.Fprintln(stdout, "key: cannot check the Secret Service")
+		fmt.Fprintln(stdout, textKeyUnknown)
 	}
 	return 0
 }

@@ -34,6 +34,8 @@ const runSynopsis = "cloudferry run [--config file]"
 func cmdRun(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := signalContext()
 	defer cancel()
+	ctx, stop := stopContext(ctx)
+	defer stop()
 	return runDaemon(ctx, args, stdout, stderr)
 }
 
@@ -318,6 +320,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return code
 	}
 	s.daemon = true
+	defer markDaemon(s.env.Dirs.Runtime)()
 	a, err := s.newApp(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)

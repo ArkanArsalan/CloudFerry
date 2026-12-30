@@ -48,7 +48,11 @@ func TestWindowsTexts(t *testing.T) {
 // stopEnv points this process and its children at a temporary CloudFerry.
 func stopEnv(t *testing.T) (runtime string) {
 	t.Helper()
-	root := t.TempDir()
+	root, err := os.MkdirTemp("", "cfs") // short: the socket path is limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	runtime = filepath.Join(root, "r")
 	for name, v := range map[string]string{"USERPROFILE": root, "LOCALAPPDATA": root, "XDG_RUNTIME_DIR": runtime,
 		"XDG_CONFIG_HOME": "", "XDG_STATE_HOME": "", "XDG_DATA_HOME": ""} {

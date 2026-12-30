@@ -43,6 +43,10 @@ func Args(req engine.Request, trashDir string, rcloneConfig string) []string {
 var passVars = map[string]bool{"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true,
 	"ALL_PROXY": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true}
 
+// IsSystemVar reports whether name is a variable that the system itself needs
+// in a child's environment (only Windows has such).
+func IsSystemVar(name string) bool { return systemVars[envName(name)] }
+
 // buildEnv returns the child environment (D-024 item 3): only PATH, HOME,
 // XDG_*, LANG, TZ, the proxy/certificate variables and DBUS_SESSION_BUS_ADDRESS
 // (the password command reaches the secret service through it) are copied, and

@@ -19,13 +19,10 @@ import (
 
 const (
 	signInThenCheck = "Sign in again, then check again"
-	unlockThenCheck = "Unlock your keyring, then check again"
 
 	unfinishedSignInReason = "The sign-in did not finish. Sign in again; nothing syncs until then."
 
-	authRequiredText  = "the cloud wants you to sign in again. Nothing was changed."
-	keyMissingText    = "CloudFerry's saved sign-in can no longer be opened because its key was removed from your keyring; sign in again. Nothing was changed."
-	keyringLockedText = "your keyring is locked: unlock it (log in to the desktop session or unlock the Secret Service), then try again. Nothing was changed."
+	authRequiredText = "the cloud wants you to sign in again. Nothing was changed."
 )
 
 // authFail is why the pair needs a new sign-in although no sync said so.
