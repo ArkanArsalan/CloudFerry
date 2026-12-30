@@ -98,6 +98,10 @@ Rulings after step 0 (2026-12-30; they replace what steps 0 to 2 say differently
 2. "Containing a OneDrive root" does not apply to the home folder itself in home mode; its subfolders are judged one by one. Ordinary pairs keep the full rule.
 3. A hidden or system file directly in the home folder that no name filter covers stops the run of the files in the home folder (not the other folders), and the reason names the file. Nothing is deleted on either side.
 
+Rulings after the review of Task 5 (2026-12-30; they replace ruling 1 and the list of OneDrive folders above).
+4. Windows translates the names of these junctions, so no fixed names: a hidden and system junction directly in the synced folder is left out if its target is the user's own Music, Pictures or Videos folder. The filters carry the names found at the first link. Any other junction still stops the folder.
+5. Every folder that a cloud program has registered with Windows is refused (`SyncRootManager`, `SyncEngines`), and also `iCloudDrive` in the home folder and Dropbox's folders. A list that exists but cannot be read is a refusal.
+
 ### Task 5b: Names that differ only in capitals, and held files  `backend`, not small, after 5, `effort: max`
 **Files:** Modify `internal/engine/rclonecmd/{runner,link,classify}.go`, `internal/engine/units/*.go`, `cmd/cloudferry/app.go`; tests with the real rclone.
 
