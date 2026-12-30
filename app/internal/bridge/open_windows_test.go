@@ -135,15 +135,15 @@ func TestWindowsOpenOpensEverydayDocuments(t *testing.T) {
 	}
 }
 
-// The real call, for a type that no program opens: Windows says so and asks
-// nothing, the app then shows the file.
-func TestWindowsShellOpenReportsATypeWithoutProgram(t *testing.T) {
+// The real call reports what failed and shows no box of its own, which would
+// hold up this test.
+func TestWindowsShellOpenReturnsItsError(t *testing.T) {
 	// SHELLEXECUTEINFOW on 64-bit Windows.
 	if got := unsafe.Sizeof(shellExecuteInfo{}); got != 112 {
 		t.Fatalf("size %d", got)
 	}
-	err := shellOpen(touch(t, "a.cloudferry-test"))
-	if !errors.Is(err, windows.ERROR_NO_ASSOCIATION) {
+	err := shellOpen(filepath.Join(t.TempDir(), "none.txt"))
+	if !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		t.Errorf("error = %v", err)
 	}
 }

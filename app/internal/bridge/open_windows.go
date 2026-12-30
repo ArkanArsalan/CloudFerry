@@ -86,6 +86,8 @@ func (o opener) open(target string) error {
 	if !documents[strings.ToLower(filepath.Ext(path))] {
 		return o.reveal(path)
 	}
+	// For a type without a program Windows mostly offers its "Open with" list
+	// itself; where it only says that there is none, the file is shown.
 	if err := o.run(path); !errors.Is(err, windows.ERROR_NO_ASSOCIATION) {
 		return err
 	}

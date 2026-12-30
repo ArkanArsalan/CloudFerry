@@ -265,17 +265,22 @@ func TestWindowsDaemonLockThatCannotBeReadIsNotFree(t *testing.T) {
 	}
 	look("held", dir, true, false)
 	_ = held.Close()
-	// Another program has the file and shares it with nobody.
-	name, err := windows.UTF16PtrFromString(lock)
-	if err != nil {
+	// A lock file that cannot be opened: a link to itself.
+	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}
-	alone, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
-	if err != nil {
+	if err := os.Symlink(lock, lock); err != nil {
 		t.Fatal(err)
 	}
 	look("cannot be opened", dir, false, true)
-	_ = windows.CloseHandle(alone)
+	// One that opens and cannot be locked: a folder.
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	look("cannot be locked", dir, false, true)
 	look("a relative folder", "run", false, true)
 }
 
