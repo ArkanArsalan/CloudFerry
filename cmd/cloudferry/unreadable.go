@@ -57,7 +57,7 @@ func (o loginOpts) openConfigForEdit(ctx context.Context) (setAside bool, err er
 	if serr != nil {
 		return false, fmt.Errorf("%w; it could not be put aside either: %v", err, serr)
 	}
-	slog.Warn("the key of the rclone config is missing from the keyring: the config was put aside", "to", to)
+	slog.Warn(logKeyMissing, "to", to)
 	return true, nil
 }
 
@@ -75,7 +75,7 @@ func (o loginOpts) decryptConfig(ctx context.Context) (lost bool, err error) {
 	if rerr == nil {
 		return false, nil
 	}
-	rerr = fmt.Errorf("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): %w", rerr)
+	rerr = fmt.Errorf("%s: %w", textCannotOpenConfig, rerr)
 	if rclonecmd.CheckKey(ctx, o.Crypt.Store, rclonecmd.KeyNameFor(o.Config)) == rclonecmd.KeyLocked {
 		return false, &engine.AuthError{Outcome: engine.KeyUnavailable, Msg: rerr.Error()}
 	}

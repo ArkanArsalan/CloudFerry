@@ -22,8 +22,6 @@ import (
 
 const startupFile = "startup.json"
 
-const unmanagedNote = "Applies when CloudFerry runs as the background service"
-
 type startupChoice struct {
 	StartAtLogin *bool `json:"start_at_login"`
 }
@@ -103,16 +101,20 @@ func (s *startupSwitch) get() api.Startup {
 	return s.view()
 }
 
+func saveStartup(path string, on bool) error {
+	b, err := json.Marshal(startupChoice{StartAtLogin: &on})
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, append(b, '\n'))
+}
+
 // set saves the choice, then applies it. A failure to apply is not an error:
 // the choice is saved and the failure is in the note.
 func (s *startupSwitch) set(on bool) (api.Startup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := json.Marshal(startupChoice{StartAtLogin: &on})
-	if err != nil {
-		return api.Startup{}, err
-	}
-	if err := writeFileAtomic(s.path, append(b, '\n')); err != nil {
+	if err := saveStartup(s.path, on); err != nil {
 		return api.Startup{}, fmt.Errorf("cannot save the start-at-login choice: %w", err)
 	}
 	var failed []string

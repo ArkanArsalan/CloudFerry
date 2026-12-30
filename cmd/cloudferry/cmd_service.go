@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
@@ -16,20 +15,13 @@ type serviceOps = platform.ServiceManager
 // newService is replaced in tests.
 var newService = func() (serviceOps, error) { return platform.Current().Service() }
 
-const serviceUsageText = `Usage: cloudferry service <install|uninstall|refresh|status>
-
-  install     write and start the systemd user service "cloudferry.service"
-  uninstall   stop and remove it
-  refresh     rewrite its unit file after an update; start and enable nothing
-  status      show whether it is enabled and running
-
-Logs: journalctl --user -u cloudferry -f
-`
-
 func cmdService(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, serviceUsageText)
 		return 2
+	}
+	if code, done := systemService(args, stdout, stderr); done {
+		return code
 	}
 	switch args[0] {
 	case "-h", "-help", "--help", "help":
@@ -85,12 +77,11 @@ func serviceInstall(svc serviceOps, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry service install: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "CloudFerry now runs as the systemd user service cloudferry.service (%s run).\n", exe)
-	fmt.Fprintln(stdout, "It starts at login and restarts if it fails.")
+	fmt.Fprint(stdout, textInstalled(exe))
 	if !linked && len(s.cfg.Pairs) > 0 {
-		fmt.Fprintln(stdout, "Warning: no pair is linked yet, so nothing is synced. Run \"cloudferry link <pair>\", then \"systemctl --user restart cloudferry\".")
+		fmt.Fprintln(stdout, textLinkFirst)
 	}
-	fmt.Fprintln(stdout, "See the logs with: journalctl --user -u cloudferry -f")
+	fmt.Fprint(stdout, textLogs)
 	return 0
 }
 
@@ -102,7 +93,11 @@ func serviceUninstall(svc serviceOps, stdout, stderr io.Writer) int {
 	if err := svc.RemoveTrayAutostart(); err != nil {
 		fmt.Fprintf(stderr, "cloudferry service uninstall: warning: cannot remove the autostart entry of the app: %v\n", err)
 	}
-	fmt.Fprintln(stdout, "The CloudFerry service is stopped and removed. Your files and config are untouched.")
+	if err := keepUninstalled(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry service uninstall: the entry is removed, but the choice cannot be saved, so CloudFerry switches it on again: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, textUninstalled)
 	return 0
 }
 
@@ -124,16 +119,16 @@ func serviceRefresh(svc serviceOps, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if !written {
-		fmt.Fprintln(stdout, "Nothing to do: there is no cloudferry.service unit written by CloudFerry; any other unit file is left as it is.")
+		fmt.Fprintln(stdout, textRefreshNothing)
 		return 0
 	}
-	fmt.Fprintf(stdout, "Updated the unit file of cloudferry.service (%s run).\n", exe)
+	fmt.Fprintln(stdout, textRefreshed(exe))
 	return 0
 }
 
 // ownPath is the running program, with symlinks resolved.
 func ownPath() (string, error) {
-	exe, err := os.Executable()
+	exe, err := executablePath()
 	if err != nil {
 		return "", err
 	}
@@ -147,6 +142,7 @@ func serviceStatus(svc serviceOps, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprint(stdout, out)
+	serviceRunning(stdout)
 	if p := firstExisting(systemUnitPaths); p != "" {
 		fmt.Fprintf(stdout, "unit file: %s (provided by the package)\n", p)
 	}

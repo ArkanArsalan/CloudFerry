@@ -3,7 +3,7 @@ package platform
 import "errors"
 
 // ErrUnsupported is returned by the stub used on operating systems without an implementation.
-var ErrUnsupported = errors.New("not supported on this OS yet (v0.1 supports Linux only)")
+var ErrUnsupported = errors.New("not supported on this operating system yet")
 
 // Platform is what the operating system provides.
 type Platform interface {

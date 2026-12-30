@@ -34,6 +34,8 @@ const runSynopsis = "cloudferry run [--config file]"
 func cmdRun(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := signalContext()
 	defer cancel()
+	ctx, stop := stopContext(ctx)
+	defer stop()
 	return runDaemon(ctx, args, stdout, stderr)
 }
 
@@ -312,6 +314,11 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs, cfgFlag := cmdFlags("run")
 	if _, code, done := parseArgs(fs, "run", runSynopsis, args, 0, 0, stdout, stderr); done {
 		return code
+	}
+	// Before the config is read: "service stop" finds the daemon from here on.
+	// Without the folders loadSetupWith says why.
+	if env, _, err := platformEnv(); err == nil {
+		defer markDaemon(env.Dirs.Runtime)()
 	}
 	s, code := loadSetupWith("run", *cfgFlag, stderr, config.LoadDaemon)
 	if s == nil {
