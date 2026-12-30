@@ -37,8 +37,7 @@ Commands:
                                    rename the cloud folder, or use another one
   cloud ls|get|put|mkdir|mv|cp|rm  list and manage files of your whole cloud drive
   trash list|restore|empty         look into the local trash, restore or empty it
-  service install|uninstall|refresh|status
-                                   run in the background (systemd user service)
+` + usageService + `
   integration install|uninstall|status
                                    Nautilus emblems, column and right-click actions
   version                          print the version

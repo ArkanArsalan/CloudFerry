@@ -143,7 +143,7 @@ func TestKeyUnavailableOutcome(t *testing.T) {
 		e := newFake(t, scenario{Exit: 1, Lines: strings.Split(line, "\n")})
 		e.runner.RcloneConfig, e.runner.PasswordCommand = filepath.Join(t.TempDir(), "rc.conf"), "x"
 		res := e.sync(context.Background())
-		if res.Outcome != engine.KeyUnavailable || res.Deleted != 0 || !strings.Contains(res.Message, "unlock your keyring") {
+		if res.Outcome != engine.KeyUnavailable || res.Deleted != 0 || res.Message != KeyUnavailableMessage {
 			t.Fatalf("%q: outcome %v msg %q", line, res.Outcome, res.Message)
 		}
 	}

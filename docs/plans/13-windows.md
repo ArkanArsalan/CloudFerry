@@ -80,8 +80,8 @@ func Replace(from, to string) error                          // fsutil: rename; 
 ### Task 4: Watch folders without blocking Explorer  `backend`, not small, `effort: high`
 **Files:** Create `internal/watcher/watch_windows.go`, `watch_windows_test.go`; Modify `internal/watcher/watcher.go` (the fsnotify part behind a small internal interface).
 
-- [ ] Step 1: tests on Windows: with a watched tree three folders deep, `os.Rename` and `os.RemoveAll` of a middle folder succeed and events arrive; a buffer overflow gives `OpOverflow`; ignored and skipped folders give no events; `NewShallow` reports only direct entries; events carry the real spelling of names. The existing watcher tests pass on Windows. Known failures with fsnotify: `TestQARemoveThenRecreate`, `TestQAMoveInAndOut` (`Access is denied.`), `TestManyDirectories`; CI then runs the whole package. Two folders whose volume cannot be told are never "the same volume".
-- [ ] Step 2: implement with one `ReadDirectoryChangesW` on the root with subtree and a 64 KB buffer; short 8.3 names are expanded; commit `feat(watcher): watch a windows folder tree with one handle`.
+- [x] Step 1: tests on Windows: with a watched tree three folders deep, `os.Rename` and `os.RemoveAll` of a middle folder succeed and events arrive; a buffer overflow gives `OpOverflow`; ignored and skipped folders give no events; `NewShallow` reports only direct entries; events carry the real spelling of names. The existing watcher tests pass on Windows. Known failures with fsnotify: `TestQARemoveThenRecreate`, `TestQAMoveInAndOut` (`Access is denied.`), `TestManyDirectories`; CI then runs the whole package. Two folders whose volume cannot be told are never "the same volume".
+- [x] Step 2: implement with one `ReadDirectoryChangesW` on the root with subtree and a 64 KB buffer; short 8.3 names are expanded; commit `feat(watcher): watch a windows folder tree with one handle`.
 
 ### Task 5: Home folder rules and names  `backend`, not small, `effort: high`
 **Files:** Modify `internal/engine/units/home.go`, `units.go`, `cmd/cloudferry/homemode.go`, `internal/engine/rclonecmd/filters.go`, `classify.go`; Create `internal/engine/units/homerules.go`, `homerules_windows.go`; tests.
@@ -113,23 +113,25 @@ Rulings after step 0 (2026-12-30; they replace what steps 0 to 2 say differently
 
 **Interfaces:** `platform.Secrets`, `Notifier`, `ServiceManager` for Windows; new command `cloudferry service stop` (Windows only): sets the event `Local\CloudFerry-stop-<pid>` and waits up to 60 s; exit 0 when no daemon runs.
 
-- [ ] Step 1: secrets: generic credential `CloudFerry/<name>`; not found is `ErrSecretNotFound`; no session is `ErrSecretsUnavailable`; a value over 2560 bytes is an error. `PasswordCommand` works from a program path with a space and an umlaut, tested with the real rclone.
-- [ ] Step 2: notifications with `Shell_NotifyIconW`, texts cut to Windows' limits at a whole character; no desktop is an error within 5 s.
-- [ ] Step 3: `Run` value `CloudFerry` = `"<dir>\cloudferry-app.exe" --background`; `StartupApproved\Run` off counts as off; `SetEnabled(true)` clears it; `Refresh` never turns it on; a foreign value of the same name is left alone; a copy that does not run from the installed folder never writes.
-- [ ] Step 3b: the text of `platform.ErrUnsupported` no longer says that only Linux is supported. `loginEnv` (`cmd/cloudferry/cmd_login.go`) keeps the same Windows variables as `buildEnv`, else rclone may have no network at sign-in. The daemon's own stop limit is longer than rclone's 31 s.
-- [ ] Step 4: the stop event ends the daemon as SIGTERM does on Linux: the running rclone stops gently first. When Windows shuts down or the user signs out there may be only seconds: rclone is ended, and the next start recovers without a re-link.
-- [ ] Step 5: FAIL, implement, PASS; commit `feat(daemon): add windows sign-in storage, notifications and start at login`.
+- [x] Step 1: secrets: generic credential `CloudFerry/<name>`; not found is `ErrSecretNotFound`; no session is `ErrSecretsUnavailable`; a value over 2560 bytes is an error. `PasswordCommand` works from a program path with a space and an umlaut, tested with the real rclone.
+- [x] Step 2: notifications with `Shell_NotifyIconW`, texts cut to Windows' limits at a whole character; no desktop is an error within 5 s.
+- [x] Step 3: `Run` value `CloudFerry` = `"<dir>\cloudferry-app.exe" --background`; `StartupApproved\Run` off counts as off; `SetEnabled(true)` clears it; `Refresh` never turns it on; a foreign value of the same name is left alone; a copy that does not run from the installed folder never writes.
+- [x] Step 3b: the text of `platform.ErrUnsupported` no longer says that only Linux is supported. `loginEnv` (`cmd/cloudferry/cmd_login.go`) keeps the same Windows variables as `buildEnv`, else rclone may have no network at sign-in. The daemon's own stop limit is longer than rclone's 31 s.
+- [x] Step 4: the stop event ends the daemon as SIGTERM does on Linux: the running rclone stops gently first. When Windows shuts down or the user signs out there may be only seconds: rclone is ended, and the next start recovers without a re-link.
+- [x] Step 5: FAIL, implement, PASS; commit `feat(daemon): add windows sign-in storage, notifications and start at login`.
 
 ### Task 6b: The daemon's own tests on Windows  `backend`, not small, after 4, 5b and 6
 **Files:** Modify `cmd/cloudferry/*_test.go`, `ci.yml`; product code only where a test finds a bug.
 
 - [ ] Step 1: CI runs the whole package `./cmd/cloudferry` on Windows, split into parts that run at the same time. Fake rclone and secret programs are the test binary itself (`testutil.SelfAs`), not shell scripts; `testutil.NeedsShell` only where nothing else is possible, each case named in the report.
-- [ ] Step 2: every failure is fixed in the product if the product is wrong, else in the test without proving less. From the review of Task 2: in `installCopy` a copy that cannot be read is an error and not "changed"; the copy without a record must still be read-only after its hash is taken; `TestWindowsConsoleWaitEnds` accepts a range of seconds; a killed rclone shows as interrupted on Windows too, or the report says why not. Commit `test(daemon): run the daemon tests on windows`.
+- [ ] Step 2: every failure is fixed in the product if the product is wrong, else in the test without proving less. From the review of Task 2: in `installCopy` a copy that cannot be read is an error and not "changed"; the copy without a record must still be read-only after its hash is taken; `TestWindowsConsoleWaitEnds` accepts a range of seconds; a killed rclone shows as interrupted on Windows too, or the report says why not. From Tasks 4 and 6: the comment in `watch_windows_test.go` says what the test really reaches; Linux words in `cmd_service_test.go`, `keyring_test.go` and `missingkey_pass_test.go`; the flaky "text file busy" of `TestCloudDeleteNeedsTheRealRemoteType` and the flaky `TestDuplicateNamesBlocksAWholePair`. Commit `test(daemon): run the daemon tests on windows`.
 
 ### Task 7: The app on Windows  `backend`, not small
 **Files:** Create `app/os_windows.go`, `app/os_linux.go`, `app/internal/bridge/open_windows.go`, `ensure_windows.go`, `app/build/windows/*` (icon, manifest); Modify `app/main.go`, `app/update.go`, `Makefile`, `ci.yml`.
 
 **Interfaces:** Produces the bridge method `Platform() string` ("linux", "windows") and `EnsureDaemon` for Windows: starts `cloudferry.exe run` with `CREATE_NO_WINDOW`, so that it owns a console rclone can share, again after an unexpected end, at most 3 times in 10 minutes, never while an update installs.
+
+From Task 6: a daemon that ended with exit code 0 was stopped on purpose (`cloudferry service stop`) and is not started again by the app until the app itself is started again.
 
 - [ ] Step 1: tests with fakes for the start limit, for open (`ShellExecuteW`; only existing local paths and `https://`), and for the app leaving the daemon running on Quit.
 - [ ] Step 2: `make app-windows` builds `cloudferry-app.exe` without a console window, with icon, version and a manifest (per-monitor DPI, long paths, `asInvoker`).
@@ -153,7 +155,7 @@ Rulings after step 0 (2026-12-30; they replace what steps 0 to 2 say differently
 **Files:** Create `packaging/windows/cloudferry.iss`, `packaging/windows/build.ps1`, `app/internal/update/apply_windows.go` and tests; Modify `packaging/fetch-rclone.sh`, `app/internal/update/{install,release,updater}.go`, `.github/workflows/release.yml`.
 
 - [ ] Step 1: updater tests: kind `inno` for `%LOCALAPPDATA%\Programs\CloudFerry\cloudferry-app.exe`; release file `CloudFerry-Setup-*.exe`; checksum again right before the start; argv `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1`; the app quits only after the installer has started; the expected version is stored first and compared at the next start; a mismatch shows "The new version was not installed."; the download is removed at the next start.
-- [ ] Step 2: installer: per user, x64, fixed `AppId`, app mutex, `cloudferry service stop` before copying (failure aborts before any file is replaced), WebView2 only if missing, start-at-login on for a new install and untouched by an update, app started afterwards also when an update fails. Uninstaller as in the spec.
+- [ ] Step 2: installer: per user, x64, fixed `AppId`, app mutex, `cloudferry service stop` before copying (failure aborts before any file is replaced), WebView2 only if missing, start-at-login on for a new install (through `cloudferry service install`, because an earlier `service uninstall` leaves "off" saved) and untouched by an update, app started afterwards also when an update fails. Uninstaller as in the spec. The installer offers no other folder, because `Managed()` compares with the fixed one; the uninstaller calls `service stop` and `service uninstall` before it deletes files.
 - [ ] Step 3: `release.yml`: `build-windows` and `test-windows` on `windows-latest`: install, versions, daemon, update over a running copy, uninstall, user file still there, from a profile path with a space; `publish` needs them and adds the file to the one `SHA256SUMS`. The Linux jobs stay the same.
 - [ ] Step 4: FAIL, implement, PASS; commit `feat(packaging): add the windows installer`.
 

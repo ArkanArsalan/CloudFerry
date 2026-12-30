@@ -57,9 +57,12 @@ export function signInState(p: Pair | undefined): SignInState | null {
   return p.outcome === "" ? "signed-out" : "expired";
 }
 
-/** The error of a locked keyring (`keyring_locked`): only its message reaches the app. */
+/**
+ * The error of a locked keyring (`keyring_locked`, on Windows an unusable Credential Manager): only its
+ * message reaches the app. A removed key is not one of these, so the store's name alone does not match.
+ */
 export function isKeyringError(message: string): boolean {
-  return /keyring (is )?locked|unlock your keyring|is the keyring unlocked/i.test(message);
+  return /keyring (is )?locked|unlock your keyring|is the keyring unlocked|Credential Manager cannot be used|could not be read from Windows Credential Manager|is its key in Windows Credential Manager/i.test(message);
 }
 
 export interface BrowserCalls {

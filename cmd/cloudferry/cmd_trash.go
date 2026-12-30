@@ -189,7 +189,7 @@ func trashEmpty(args []string, stdout, stderr io.Writer) int {
 	var le *lockedError
 	switch {
 	case errors.As(err, &le) && (le.Role == "" || le.Role == "run"):
-		fmt.Fprintln(stderr, "cloudferry trash empty: stop cloudferry first (systemctl --user stop cloudferry, or Ctrl-C) \u2014 emptying the trash during a sync could remove files being moved there right now")
+		fmt.Fprintln(stderr, textStopToEmpty)
 		return 1
 	case errors.As(err, &le):
 		fmt.Fprintf(stderr, "cloudferry trash empty: a one-time %s for pair %s is running right now; try again when it has finished\n", le.Role, p.Name)

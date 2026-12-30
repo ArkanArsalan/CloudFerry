@@ -77,7 +77,7 @@ func loginEnv(parent []string) []string {
 		case "PATH", "HOME", "LANG", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR":
 			env = append(env, kv)
 		default:
-			if strings.HasPrefix(name, "XDG_") {
+			if strings.HasPrefix(name, "XDG_") || rclonecmd.IsSystemVar(name) {
 				env = append(env, kv)
 			}
 		}

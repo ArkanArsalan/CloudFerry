@@ -80,7 +80,14 @@ test("isKeyringError matches the locked keyring only, not a missing key", () => 
   assert.ok(isKeyringError("cannot open CloudFerry's encrypted rclone config (is the keyring unlocked?): exit status 1"));
   assert.ok(!isKeyringError("sign in required: CloudFerry's saved sign-in can no longer be opened because its key was removed from your keyring; sign in again. Nothing was changed."));
   assert.ok(!isKeyringError(""));
+  // The Windows words (cmd/cloudferry/words_windows.go, rclonecmd/words_windows.go).
+  assert.ok(isKeyringError(windowsLocked));
+  assert.ok(isKeyringError("CloudFerry's rclone config is encrypted and its key could not be read from Windows Credential Manager: sign in to Windows on this PC, then it continues by itself. Nothing was changed or deleted"));
+  assert.ok(isKeyringError("cannot open CloudFerry's encrypted rclone config (is its key in Windows Credential Manager?): exit status 1"));
+  assert.ok(!isKeyringError("sign in required: CloudFerry's saved sign-in can no longer be opened because its key was removed from Windows Credential Manager; sign in again. Nothing was changed."));
 });
+
+const windowsLocked = "Windows Credential Manager cannot be used: sign in to Windows on this PC, then try again. Nothing was changed.";
 
 const ids = (p: any) => otherProviders(p).map((x) => x.id);
 
@@ -117,6 +124,7 @@ test("only a complete key is sent; the last one is sent again only for a locked 
   assert.equal(keyToSend({ id: "  ", secret: "s" }, null, ""), null);
   assert.equal(keyToSend({ id: "", secret: "" }, sent, "the client ID must not start with a quote mark"), null);
   assert.deepEqual(keyToSend({ id: "", secret: "" }, sent, "your keyring is locked"), sent);
+  assert.deepEqual(keyToSend({ id: "", secret: "" }, sent, windowsLocked), sent);
   assert.equal(keyToSend({ id: "n", secret: "" }, sent, "your keyring is locked"), null);
 });
 
