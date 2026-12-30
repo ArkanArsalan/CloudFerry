@@ -86,11 +86,30 @@ func junctionStillThere(t *testing.T, link string) {
 	}
 }
 
-// TestWindowsBisyncLeavesCompatibilityJunctionsAlone is what InnerMounts
-// relies on when it leaves such a junction out: the real rclone neither
-// enters, copies nor deletes it or its target.
-func TestWindowsBisyncLeavesCompatibilityJunctionsAlone(t *testing.T) {
+// TestWindowsBisyncAndCompatibilityJunctions records what the real rclone does
+// with such a junction, with and without a filter rule for its name. Without a
+// rule it writes a cloud folder of that name through the junction and deletes
+// the cloud file in the next run, so InnerMounts must not leave junctions out
+// on their attributes alone.
+func TestWindowsBisyncAndCompatibilityJunctions(t *testing.T) {
+	t.Run("no rule", func(t *testing.T) { junctionRun(t, false) })
+	t.Run("name filtered", func(t *testing.T) { junctionRun(t, true) })
+}
+
+func junctionRun(t *testing.T, filtered bool) {
 	e := newReal(t)
+	if filtered {
+		f, err := os.OpenFile(e.filters, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString("- /My Music\n- /My Music/**\n"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	music := filepath.Join(filepath.Dir(e.local), "Music")
 	if err := os.Mkdir(music, 0o700); err != nil {
 		t.Fatal(err)
@@ -156,10 +175,15 @@ func TestWindowsBisyncLeavesCompatibilityJunctionsAlone(t *testing.T) {
 	e.write(e.remote, "My Music/from-cloud.txt", "cloud")
 	sync("sync with a cloud folder of the name")
 	sync("the sync after it")
-	if got := listTree(t, music); !slices.Equal(got, []string{"song.txt=song"}) {
-		t.Errorf("rclone wrote through the junction: %v", got)
-	}
 	junctionStillThere(t, link)
+	inTarget, inCloud := listTree(t, music), e.exists(e.remote, "My Music/from-cloud.txt")
+	want := []string{"song.txt=song"}
+	if !filtered {
+		want = []string{"from-cloud.txt=cloud", "song.txt=song"}
+	}
+	if !slices.Equal(inTarget, want) || inCloud != filtered {
+		t.Errorf("target of the junction %v, want %v; the cloud still has the file: %v, want %v", inTarget, want, inCloud, filtered)
+	}
 	t.Logf("cloud: %v", listTree(t, e.remote))
 	t.Logf("local: %v", listTree(t, e.local))
 }
