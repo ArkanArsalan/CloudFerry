@@ -163,6 +163,9 @@ func (b *daemonBackend) keepsCopy(dir, file string) bool {
 	return !disposable(file, nil)
 }
 
+// replaceCopy is fsutil.ReplaceReadOnly; tests make it fail.
+var replaceCopy = fsutil.ReplaceReadOnly
+
 // installCopy puts the downloaded part in place as a tracked, writable copy,
 // unless the copy there holds changes. The file stays read-only until its
 // record is written, so a crash never leaves a writable file with a wrong one.
@@ -190,7 +193,7 @@ func (b *daemonBackend) installCopy(part, dir, final string, rec editRecord) err
 	if err := os.Remove(dir + ".json"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := fsutil.ReplaceReadOnly(part, final); err != nil {
+	if err := replaceCopy(part, final, func() error { return nil }); err != nil {
 		return err
 	}
 	if err := writeEdit(dir, rec); err != nil {

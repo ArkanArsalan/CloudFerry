@@ -1,6 +1,7 @@
 package fsutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,6 +47,26 @@ func TestReplaceWithoutASourceLeavesTheTarget(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	if got := read(t, to); got != "old" {
+		t.Errorf("target holds %q", got)
+	}
+}
+
+func TestReplaceReadOnlyRenamesOnlyIfTheCheckAgrees(t *testing.T) {
+	d := t.TempDir()
+	from, to := filepath.Join(d, "new"), filepath.Join(d, "old")
+	write(t, from, "new")
+	write(t, to, "old")
+	no := errors.New("no")
+	if err := ReplaceReadOnly(from, to, func() error { return no }); err != no {
+		t.Fatalf("err = %v", err)
+	}
+	if got := read(t, to); got != "old" {
+		t.Fatalf("target holds %q", got)
+	}
+	if err := ReplaceReadOnly(from, to, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, to); got != "new" {
 		t.Errorf("target holds %q", got)
 	}
 }
