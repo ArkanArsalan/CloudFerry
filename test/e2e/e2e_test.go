@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -235,23 +236,69 @@ func exists(dir, name string) bool {
 // CloudFerry's marker file.
 func files(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	m := map[string]string{}
-	err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || info.Name() == ".cloudferry-marker" {
-			return err
+	return filesRead(t, dir, os.ReadFile)
+}
+
+// filesWait and filesPause bound how often filesRead walks dir again.
+const (
+	filesWait  = 10 * time.Second
+	filesPause = 50 * time.Millisecond
+)
+
+// errSharingViolation is Windows' ERROR_SHARING_VIOLATION: another program has
+// the file open. Only Windows returns it, so it is checked only there.
+const errSharingViolation = syscall.Errno(32)
+
+// filesRead lists dir like files and reads each file with read. rclone writes
+// <name>.<hash>.partial files during a sync: one can vanish between the listing
+// and the read, or Windows can lock it. Then the whole walk starts again, for up
+// to filesWait. No file is skipped; any other error fails at once.
+func filesRead(t *testing.T, dir string, read func(string) ([]byte, error)) map[string]string {
+	t.Helper()
+	deadline := time.Now().Add(filesWait)
+	for {
+		m := map[string]string{}
+		err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() || info.Name() == ".cloudferry-marker" {
+				return err
+			}
+			b, err := read(p)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(dir, p)
+			m[filepath.ToSlash(rel)] = string(b)
+			return nil
+		})
+		if err == nil {
+			return m
 		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
+		if !transient(err) || time.Now().After(deadline) {
+			t.Fatal(err)
 		}
-		rel, _ := filepath.Rel(dir, p)
-		m[filepath.ToSlash(rel)] = string(b)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+		time.Sleep(filesPause)
 	}
-	return m
+}
+
+// transient reports an error for a file that rclone may still be writing: the
+// file is gone, or Windows says another program has it open.
+func transient(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || (runtime.GOOS == "windows" && errors.Is(err, errSharingViolation))
+}
+
+func TestFilesReadsAgainWhenAFileVanishes(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "a.txt", "A")
+	put(t, dir, "b.txt", "B")
+	vanished := false
+	read := func(p string) ([]byte, error) {
+		if !vanished && strings.HasSuffix(p, "a.txt") {
+			vanished = true
+			return nil, &os.PathError{Op: "open", Path: p, Err: os.ErrNotExist}
+		}
+		return os.ReadFile(p)
+	}
+	sameFiles(t, "files after a file vanished", filesRead(t, dir, read), map[string]string{"a.txt": "A", "b.txt": "B"})
 }
 
 func mustCF(t *testing.T, e *testEnv, args ...string) string {
