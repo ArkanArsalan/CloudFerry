@@ -237,16 +237,14 @@ func lastLine(out string) string {
 // cannot block on a reader, and is not stopped by a broken pipe if the app
 // quits during an install.
 func ExecRunner(ctx context.Context, name string, args ...string) (string, int, error) {
-	f, err := os.CreateTemp("", "cloudferry-output-*")
+	f, done, err := outputFile()
 	if err != nil {
 		return "", -1, err
 	}
-	defer f.Close()
-	if err := os.Remove(f.Name()); err != nil { // the open file stays usable
-		return "", -1, err
-	}
+	defer done()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = f, f
+	noWindow(cmd)
 	if err := cmd.Run(); cmd.ProcessState == nil {
 		return "", -1, err
 	}

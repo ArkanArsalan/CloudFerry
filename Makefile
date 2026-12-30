@@ -9,7 +9,7 @@ APP_TAGS := purego,production
 nautilus-test:
 	python3 -m unittest discover integrations/nautilus/tests
 
-.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-dev app-dev-live tarball rpm srpm install uninstall release hooks changelog
+.PHONY: selftest nautilus-test build test e2e race lint clean app-deps app app-frontend app-windows app-dev app-dev-live tarball rpm srpm install uninstall release hooks changelog
 
 # Per-user install from source, no sudo (scripts/install.sh). Options: make install ARGS="--nautilus".
 install:
@@ -57,10 +57,23 @@ app-deps:
 	CGO_ENABLED=0 go install -tags purego github.com/wailsapp/wails/v3/cmd/wails3@$(WAILS_VERSION)
 	cd app/frontend && npm ci
 
-app:
+app: app-frontend
+	cd app && CGO_ENABLED=0 go build -tags $(APP_TAGS) -trimpath -ldflags "-s -w" -o build/bin/cloudferry-app .
+
+app-frontend:
 	cd app && wails3 generate bindings -f '-tags purego' -d frontend/bindings -clean=true -ts -i
 	cd app/frontend && npm run build
-	cd app && CGO_ENABLED=0 go build -tags $(APP_TAGS) -trimpath -ldflags "-s -w" -o build/bin/cloudferry-app .
+
+# The Windows app, cross-compiled from Linux without cgo. The icon, the version and the manifest are
+# linked from a .syso file that is made here and removed again. -H windowsgui: no console window.
+WIN_VERSION = $(or $(shell echo '$(VERSION)' | sed -n 's/^v*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p'),0.0.0)
+
+app-windows: app-frontend
+	mkdir -p app/build/bin
+	sed 's/@VERSION@/$(WIN_VERSION)/g' app/build/windows/info.json > app/build/bin/info.json
+	cd app && wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/app.manifest -info build/bin/info.json -out rsrc_windows_amd64.syso
+	cd app && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o build/bin/cloudferry-app.exe .
+	rm app/rsrc_windows_amd64.syso
 
 # Dev copy of the desktop app with its OWN daemon (scripts/app-dev.sh): own socket, config and data in
 # .dev-sandbox/, starts with no folders linked, never touches your real folders or iCloud. Runs next to

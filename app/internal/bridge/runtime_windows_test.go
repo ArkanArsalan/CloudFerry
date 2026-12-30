@@ -33,3 +33,15 @@ func TestWindowsRuntimeDirWithoutLocalAppData(t *testing.T) {
 		t.Errorf("got %q, socket %q: a relative socket would be looked for in the current folder", got, SocketPath(got))
 	}
 }
+
+func TestWindowsStateDirIsTheDaemons(t *testing.T) {
+	for want, env := range map[string]map[string]string{
+		`C:\l\CloudFerry\state`: {"LOCALAPPDATA": `C:\l`, "XDG_STATE_HOME": "relative"},
+		`D:\s\cloudferry`:       {"LOCALAPPDATA": `C:\l`, "XDG_STATE_HOME": `D:\s`},
+		"":                      {},
+	} {
+		if got := StateDir(func(k string) string { return env[k] }); got != want {
+			t.Errorf("got %q want %q", got, want)
+		}
+	}
+}

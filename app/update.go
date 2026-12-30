@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/app/internal/bridge"
@@ -45,7 +43,7 @@ func currentVersion(ctx context.Context, run update.Runner, appPath string) stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, code, err := run(ctx, filepath.Join(filepath.Dir(appPath), "cloudferry"), "version")
+	out, code, err := run(ctx, filepath.Join(filepath.Dir(appPath), daemonName), "version")
 	f := strings.Fields(out) // "cloudferry 1.2.0"
 	if err != nil || code != 0 || len(f) == 0 {
 		log.Printf("updates are off: cloudferry version: exit code %d, error %v", code, err)
@@ -192,24 +190,6 @@ func quitUnlessInstalling(u bridge.Updates, showUpdate, quit func()) {
 		quit()
 		return
 	}
-}
-
-// restart replaces this process with the program at appPath and shows its
-// window. The new argument list drops --background of the old start. If that
-// fails, it starts the program as a process of its own, once; the caller then
-// exits, which frees the single instance name long before the new copy asks.
-func restart(appPath string, execve func(string, []string, []string) error, start func(*exec.Cmd) error) error {
-	argv := []string{"cloudferry-app", "--view=updated"}
-	err := execve(appPath, argv, os.Environ())
-	if err == nil {
-		return nil
-	}
-	log.Printf("start the new version in this process: %v", err)
-	// No Stdin, Stdout or Stderr: no pipes to this process.
-	if err := start(&exec.Cmd{Path: appPath, Args: argv, SysProcAttr: &syscall.SysProcAttr{Setsid: true}}); err != nil {
-		return fmt.Errorf("start the new version: %w", err)
-	}
-	return nil
 }
 
 // fakeUpdates is the updater of a development copy: version 1.0.0 with an update

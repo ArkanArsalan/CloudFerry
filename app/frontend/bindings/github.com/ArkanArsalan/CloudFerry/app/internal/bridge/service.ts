@@ -445,6 +445,13 @@ export function PickFolder(title: string): $CancellablePromise<string> {
 }
 
 /**
+ * Platform is the system the app runs on, "linux" or "windows".
+ */
+export function Platform(): $CancellablePromise<string> {
+    return $Call.ByID(1951239729);
+}
+
+/**
  * ResolveConflict keeps one version of a conflict; the other goes to the CloudFerry trash.
  */
 export function ResolveConflict(r: api$0.ResolveRequest): $CancellablePromise<void> {

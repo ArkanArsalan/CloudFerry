@@ -19,3 +19,15 @@ func RuntimeDir(getenv func(string) string, _ string) string {
 	}
 	return ""
 }
+
+// StateDir is where the app keeps its log files: the daemon's state folder,
+// by the same rule as the daemon's; "" without one.
+func StateDir(getenv func(string) string) string {
+	if v := getenv("XDG_STATE_HOME"); filepath.IsAbs(v) {
+		return filepath.Join(v, "cloudferry")
+	}
+	if v := getenv("LOCALAPPDATA"); filepath.IsAbs(v) {
+		return filepath.Join(v, "CloudFerry", "state")
+	}
+	return ""
+}

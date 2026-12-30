@@ -1,7 +1,8 @@
 // Package bridge connects the desktop app to the running daemon (docs/API.md).
 // It has no Wails import so it builds and tests without cgo or a webview: the
 // Wails side passes an Emitter and exposes the exported Service methods to the
-// frontend. The app never starts the daemon or rclone.
+// frontend. The app never starts rclone; it starts the daemon only through
+// EnsureDaemon.
 package bridge
 
 import (
@@ -9,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,7 +54,7 @@ type Service struct {
 	// Retry is how long to wait before reconnecting (default DefaultRetry).
 	Retry time.Duration
 	state atomic.Int32 // 0 unknown, 1 up, 2 down
-	// open hands a folder, file or https URL to the desktop (xdg-open).
+	// open hands a folder, file or https URL to the desktop (openTarget).
 	open    func(target string) error
 	pickers Pickers // nil: no dialogs (tests)
 	updates Updates
@@ -68,9 +69,12 @@ type Service struct {
 
 // New returns a service that talks to the daemon socket.
 func New(socketPath string, em Emitter) *Service {
-	return &Service{client: &api.Client{SocketPath: socketPath}, em: em, Retry: DefaultRetry, open: xdgOpen, busyWait: defaultBusyWait,
+	return &Service{client: &api.Client{SocketPath: socketPath}, em: em, Retry: DefaultRetry, open: openTarget, busyWait: defaultBusyWait,
 		now: time.Now, signIns: map[string]*signIn{}, listing: map[string]*question{}}
 }
+
+// Platform is the system the app runs on, "linux" or "windows".
+func (s *Service) Platform() string { return runtime.GOOS }
 
 // GetStatus returns the daemon and all pairs.
 func (s *Service) GetStatus() (api.Status, error) { return s.client.Status() }
@@ -399,16 +403,6 @@ func (s *Service) OpenConfigFile() error {
 		return fmt.Errorf("the config file %q cannot be opened", cfg.ConfigPath)
 	}
 	return s.open(cfg.ConfigPath)
-}
-
-// xdgOpen runs xdg-open without a shell and does not wait for it.
-func xdgOpen(target string) error {
-	cmd := exec.Command("xdg-open", target)
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("cannot open it: %w", err)
-	}
-	go cmd.Wait()
-	return nil
 }
 
 // Follow follows the daemon's event stream until ctx ends: every event goes to

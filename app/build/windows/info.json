@@ -1,0 +1,16 @@
+{
+	"fixed": {
+		"file_version": "@VERSION@",
+		"product_version": "@VERSION@"
+	},
+	"info": {
+		"0409": {
+			"CompanyName": "CloudFerry",
+			"FileDescription": "CloudFerry",
+			"FileVersion": "@VERSION@",
+			"OriginalFilename": "cloudferry-app.exe",
+			"ProductName": "CloudFerry",
+			"ProductVersion": "@VERSION@"
+		}
+	}
+}
