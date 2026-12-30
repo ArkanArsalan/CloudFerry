@@ -16,6 +16,10 @@ const unknownVolume = 1 << 32
 // are not known to be one.
 func sameVolume(a, b uint64) bool { return a == b && a != unknownVolume }
 
+// rootVolumeKnown reports whether deviceOf told the volume of the watched
+// folder. A root that is gone has none either.
+func rootVolumeKnown(dev uint64, ok bool) bool { return ok && dev != unknownVolume }
+
 // longPath is path in the form that Windows accepts beyond 260 characters.
 func longPath(path string) string {
 	if len(filepath.VolumeName(path)) != 2 { // not a drive letter

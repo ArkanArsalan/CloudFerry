@@ -296,9 +296,14 @@ func longName(root, rel string, gone bool) (string, bool) {
 }
 
 // looksShort reports whether name has the form of a short name that Windows
-// makes: at most eight characters ending in "~" and a number, and an extension
-// of at most three.
+// makes: upper case without spaces, at most eight characters ending in "~" and
+// a number, and an extension of at most three. Windows reports such a name in
+// upper case even if a program used it in lower case.
 func looksShort(name string) bool {
+	// Only a to z: NTFS upper-cases those for certain.
+	if strings.ContainsFunc(name, func(r rune) bool { return r == ' ' || r >= 'a' && r <= 'z' }) {
+		return false
+	}
 	base, ext, _ := strings.Cut(name, ".")
 	i := strings.LastIndexByte(base, '~')
 	return i >= 0 && i+1 < len(base) && strings.Trim(base[i+1:], "0123456789") == "" &&

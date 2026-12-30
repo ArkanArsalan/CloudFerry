@@ -91,7 +91,11 @@ func New(root string, ignore []string) (*Watcher, error) {
 			return nil, fmt.Errorf("watcher: bad ignore pattern %q: %w", p, err)
 		}
 	}
-	dev, _ := deviceOf(abs, fi)
+	dev, ok := deviceOf(abs, fi)
+	// Every folder inside would count as another volume and be left out.
+	if !rootVolumeKnown(dev, ok) {
+		return nil, fmt.Errorf("watcher: cannot tell which drive holds %s, so changes inside it could not be watched; check that the folder can be opened", abs)
+	}
 	return &Watcher{
 		root:    abs,
 		ignore:  append([]string(nil), ignore...),
@@ -352,7 +356,9 @@ func (w *Watcher) notEntered(rel string) bool {
 
 // isDir asks the file system, and what was seen before if the path is gone.
 func (w *Watcher) isDir(rel, abs string) bool {
-	if fi, err := os.Lstat(abs); err == nil {
+	// The long form keeps a trailing dot or space, which would otherwise name
+	// another entry.
+	if fi, err := os.Lstat(longPath(abs)); err == nil {
 		return fi.IsDir()
 	}
 	return w.dirs[rel]

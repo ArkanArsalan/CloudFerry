@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -11,6 +12,13 @@ import (
 // so: it must not look like a folder where nothing changes.
 func TestWindowsDaemonRefusesAFolderItCannotOpen(t *testing.T) {
 	e := newTestEnv(t)
+	// The test folder is too long a place for the daemon's socket.
+	run, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(run) })
+	t.Setenv("XDG_RUNTIME_DIR", run)
 	// "Synchronize" denied to everyone (S-1-1-0): the folder is there, but
 	// cannot be opened.
 	icacls := func(args ...string) {
