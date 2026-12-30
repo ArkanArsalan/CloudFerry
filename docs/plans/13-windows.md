@@ -80,7 +80,7 @@ func Replace(from, to string) error                          // fsutil: rename; 
 ### Task 4: Watch folders without blocking Explorer  `backend`, not small, `effort: high`
 **Files:** Create `internal/watcher/watch_windows.go`, `watch_windows_test.go`; Modify `internal/watcher/watcher.go` (the fsnotify part behind a small internal interface).
 
-- [ ] Step 1: tests on Windows: with a watched tree three folders deep, `os.Rename` and `os.RemoveAll` of a middle folder succeed and events arrive; a buffer overflow gives `OpOverflow`; ignored and skipped folders give no events; `NewShallow` reports only direct entries; events carry the real spelling of names. The existing watcher tests pass on Windows. Known failures with fsnotify: `TestQARemoveThenRecreate`, `TestQAMoveInAndOut` (`Access is denied.`), `TestManyDirectories`; CI then runs the whole package.
+- [ ] Step 1: tests on Windows: with a watched tree three folders deep, `os.Rename` and `os.RemoveAll` of a middle folder succeed and events arrive; a buffer overflow gives `OpOverflow`; ignored and skipped folders give no events; `NewShallow` reports only direct entries; events carry the real spelling of names. The existing watcher tests pass on Windows. Known failures with fsnotify: `TestQARemoveThenRecreate`, `TestQAMoveInAndOut` (`Access is denied.`), `TestManyDirectories`; CI then runs the whole package. Two folders whose volume cannot be told are never "the same volume".
 - [ ] Step 2: implement with one `ReadDirectoryChangesW` on the root with subtree and a 64 KB buffer; short 8.3 names are expanded; commit `feat(watcher): watch a windows folder tree with one handle`.
 
 ### Task 5: Home folder rules and names  `backend`, not small, `effort: high`
