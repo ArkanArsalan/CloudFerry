@@ -10,6 +10,7 @@ import { retentionDays } from "./view";
 import { Store } from "./store";
 import { CloudFolderDialog } from "./CloudFolderDialog";
 import { VersionRow } from "./Update";
+import { words } from "./platform";
 
 function Row(props: { label: string; children: ReactNode }) {
   return <div className="setting"><span>{props.label}</span><span className="value">{props.children}</span></div>;
@@ -103,9 +104,9 @@ export default function Settings(props: { store: Store }) {
         <summary><h2>Advanced</h2></summary>
         <Row label="Settings file"><code>{config?.config_path ?? "…"}</code></Row>
         <div className="buttons"><button disabled={!config} onClick={() => store.act(() => api.openConfigFile())}><Icon name="external" size={16} /> Open</button></div>
-        <Row label="Keyring">
+        <Row label={words().keyringRow}>
           {config?.daemon.rclone_mode === "advanced" ? "Advanced setup (managed by you)"
-            : config?.daemon.rclone_config_encrypted ? "Encrypted" : "Not encrypted (no keyring found)"}
+            : config?.daemon.rclone_config_encrypted ? "Encrypted" : words().notEncrypted}
         </Row>
       </details>
 

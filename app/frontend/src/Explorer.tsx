@@ -8,6 +8,7 @@ import {
   ActionId, actionsFor, baseName, BIG_FILE, canDropInto, clashes, Clipboard, crumbs, hasTime, isExistsError, isGoogleDoc, joinPath, leavesComputer,
   lockReason, nameError, NO_SELECTION, parentPath, pasteBlocker, plural, select, Selection, sizeText, syncBadge, takeBlocker,
 } from "./explorer";
+import { words } from "./platform";
 import { watchJob } from "./cloudJobs";
 import ExplorerMenu, { MenuItem } from "./ExplorerMenu";
 import { ClashDialog, Confirm, DeleteDialog, FolderPicker, NewFolderDialog, PropertiesDialog } from "./ExplorerDialogs";
@@ -278,7 +279,7 @@ export default function Explorer(props: { store: Store }) {
   const menuEntry: Record<ActionId, Omit<MenuItem, "run">> = {
     web: { label: `Open in ${cloud}`, icon: "external" },
     open: { label: "Open", icon: "external", keys: "Enter" },
-    show: { label: "Show in Files", icon: "folder" },
+    show: { label: words().showInFiles, icon: "folder" },
     download: { label: "Save to computer…", icon: "download" },
     cut: { label: "Cut", icon: "scissors", keys: "Ctrl+X", sep: true },
     clip: { label: "Copy", icon: "conflict", keys: "Ctrl+C" },

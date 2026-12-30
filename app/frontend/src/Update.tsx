@@ -39,7 +39,7 @@ export function UpdateBanner(props: { store: Store }) {
     return (
       <section id="update-banner" className="card update-banner" aria-labelledby="update-banner-h">
         <Icon name="info" size={20} />
-        <p id="update-banner-h">{installedBannerText}</p>
+        <p id="update-banner-h">{installedBannerText()}</p>
         <div className="banner-actions">
           <button type="button" onClick={show}>Show</button>
         </div>
@@ -162,7 +162,7 @@ function Window(props: { store: Store; state: UpdateState }) {
           </div>
         )}
 
-        {phase === "installed" && <p id="update-outcome">{installedHelp}</p>}
+        {phase === "installed" && <p id="update-outcome">{installedHelp()}</p>}
 
         {shown && <p className="field-error" role="alert"><Icon name="alert" size={16} /> <span className="update-long">{shown}</span></p>}
 

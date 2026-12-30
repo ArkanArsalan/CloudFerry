@@ -11,6 +11,7 @@ const isRoot = (k: string) => k === ROOT_KEY;
 export function realApi(): Api {
   return {
     mode: "real",
+    platform: () => S.Platform(),
     getStatus: () => S.GetStatus(),
     syncNow: (p) => S.SyncNow(p),
     syncAll: () => S.SyncAll(),
