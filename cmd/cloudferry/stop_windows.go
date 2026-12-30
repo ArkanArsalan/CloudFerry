@@ -75,7 +75,10 @@ func markDaemon(runtimeDir string) (release func()) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	slog.Warn(`"cloudferry service stop" may not find this CloudFerry while it starts: its lock cannot be taken`, "error", err.Error())
+	var held *lockedError
+	if !errors.As(err, &held) { // held: another daemon runs, and this one ends at the socket
+		slog.Warn(`"cloudferry service stop" may not find this CloudFerry while it starts: its lock cannot be taken`, "error", err.Error())
+	}
 	return func() {}
 }
 
