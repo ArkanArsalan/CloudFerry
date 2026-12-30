@@ -52,6 +52,16 @@ func TestWindowsTexts(t *testing.T) {
 	if !strings.Contains(out.String(), "service stop") || !strings.Contains(textKeyStored, "Windows Credential Manager") {
 		t.Errorf("texts:\n%s", out.String())
 	}
+	// Quit in the tray leaves the daemon running, so it has to be stopped.
+	if !strings.Contains(textLinkFirst, `"cloudferry service stop", then open CloudFerry`) {
+		t.Errorf("link hint: %s", textLinkFirst)
+	}
+	for _, s := range []string{logKeyNotCopied, logNotEncrypted, logKeyMissing, unmanagedNote,
+		keyMissingText, keyringLockedText, unlockThenCheck, textNotEncrypted, textKeyLocked, textCannotOpenConfig} {
+		if strings.Contains(strings.ToLower(s), "keyring") || strings.Contains(s, "background service") {
+			t.Errorf("Linux words on Windows: %s", s)
+		}
+	}
 }
 
 // stopEnv points this process and its children at a temporary CloudFerry.
