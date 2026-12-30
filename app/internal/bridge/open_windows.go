@@ -9,22 +9,29 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"unicode"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// documents are the only files a click opens: Windows shows them and runs
-// nothing. Every other file is shown in its folder. It lists what is allowed
-// because what Windows runs on open has no end: every installed interpreter
-// adds to it, and Windows' own AssocIsDangerous knows only part of it.
+// documents are the only files a click opens; every other file is shown in its
+// folder. It lists what is allowed because what Windows runs on open has no
+// end: every installed interpreter adds to it, and Windows' own
+// AssocIsDangerous knows only part of it.
+//
+// Not everything here is harmless: .html and .svg run script in the browser,
+// and old Office files (.doc .xls .ppt) may hold macros, behind Office's own
+// warning. They open, as they do on Linux. Files made to hold macros (.docm
+// .xlsm .xlsb .pptm) are not on the list.
 var documents = func() map[string]bool {
 	m := map[string]bool{}
 	for _, ext := range strings.Fields(`
-		.pdf .txt .md .log .csv .rtf .doc .docx .xls .xlsx .ppt .pptx .odt .ods .odp .epub .pages .numbers
-		.jpg .jpeg .png .gif .bmp .tif .tiff .webp .heic .heif .avif .svg
-		.mp3 .m4a .wav .flac .aac .ogg .opus .wma
-		.mp4 .m4v .mov .avi .mkv .webm .wmv
+		.pdf .txt .md .log .csv .tsv .rtf .doc .docx .xls .xlsx .ppt .pptx .ppsx .odt .ods .odp .odg .vsdx .epub .pages .numbers
+		.jpg .jpeg .jfif .png .gif .bmp .tif .tiff .webp .heic .heif .avif .svg .psd .ai .dng .cr2 .cr3 .nef .arw
+		.mp3 .m4a .m4b .wav .flac .aac .ogg .opus .wma
+		.mp4 .m4v .mov .avi .mkv .webm .wmv .3gp .srt
+		.eml .msg .ics .vcf
 		.htm .html .xml .json .toml .yaml .yml .ini .cfg .conf
 		.zip .7z .rar`) {
 		m[ext] = true
@@ -46,8 +53,16 @@ func openTarget(target string) error {
 }
 
 func (o opener) open(target string) error {
+	// rclone's page of a browser sign-in, on this computer: the one address
+	// without TLS.
+	if authURLRe.MatchString(target) {
+		return o.run(target)
+	}
 	if strings.HasPrefix(target, "https://") {
-		if u, err := url.Parse(target); err != nil || u.Host == "" {
+		// No address of the app has these; in one they could change what Windows
+		// does with it.
+		odd := func(r rune) bool { return r == '"' || r == ' ' || r == '\\' || unicode.IsControl(r) }
+		if u, err := url.Parse(target); err != nil || u.Host == "" || strings.ContainsFunc(target, odd) {
 			return errNotOpenable
 		}
 		return o.run(target)
@@ -77,6 +92,30 @@ func (o opener) open(target string) error {
 	return o.reveal(path)
 }
 
+// shellExecuteInfo is SHELLEXECUTEINFOW.
+type shellExecuteInfo struct {
+	size       uint32
+	mask       uint32
+	hwnd       uintptr
+	verb       *uint16
+	file       *uint16
+	parameters *uint16
+	directory  *uint16
+	show       int32
+	instance   uintptr
+	idList     uintptr
+	class      *uint16
+	keyClass   uintptr
+	hotKey     uint32
+	icon       uintptr
+	process    uintptr
+}
+
+const (
+	seeMaskNoAsync = 0x100 // done when it returns: this thread has no message loop
+	seeMaskNoUI    = 0x400 // no error box of Windows: the app shows the error
+)
+
 // shellOpen asks Windows to open the target: no shell and no arguments.
 func shellOpen(target string) error {
 	file, err := windows.UTF16PtrFromString(target)
@@ -87,8 +126,10 @@ func shellOpen(target string) error {
 	if err != nil {
 		return err
 	}
+	info := shellExecuteInfo{mask: seeMaskNoAsync | seeMaskNoUI, verb: verb, file: file, show: windows.SW_SHOWNORMAL}
+	info.size = uint32(unsafe.Sizeof(info))
 	return withCOM(func() error {
-		if err := windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		if ok, _, err := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
 			return fmt.Errorf("cannot open it: %w", err)
 		}
 		return nil
@@ -97,6 +138,7 @@ func shellOpen(target string) error {
 
 var (
 	shell32                        = windows.NewLazySystemDLL("shell32.dll")
+	procShellExecuteEx             = shell32.NewProc("ShellExecuteExW")
 	procILCreateFromPath           = shell32.NewProc("ILCreateFromPathW")
 	procILFree                     = shell32.NewProc("ILFree")
 	procSHOpenFolderAndSelectItems = shell32.NewProc("SHOpenFolderAndSelectItems")

@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/ArkanArsalan/CloudFerry/api"
 )
 
 // calls records what an opener would hand to Windows.
@@ -38,15 +40,34 @@ func touch(t *testing.T, name string) string {
 func TestWindowsOpenHandsDocumentsFoldersAndWebPagesToWindows(t *testing.T) {
 	doc, photo, dir := touch(t, "Report 2026, final.pdf"), touch(t, "IMG.HEIC"), t.TempDir()
 	for target, want := range map[string]string{
-		doc:                                   doc,
-		photo:                                 photo,
-		dir:                                   dir + `\`,
-		dir + `\`:                             dir + `\`,
-		"https://www.icloud.com/iclouddrive/": "https://www.icloud.com/iclouddrive/",
+		doc:       doc,
+		photo:     photo,
+		dir:       dir + `\`,
+		dir + `\`: dir + `\`,
 	} {
 		c := &calls{}
 		if err := c.opener().open(target); err != nil || len(c.opened) != 1 || c.opened[0] != want || len(c.revealed) != 0 {
 			t.Errorf("%s: opened %q, shown %q, error %v", target, c.opened, c.revealed, err)
+		}
+	}
+}
+
+// Every address the app opens today: the project and help pages, the cloud
+// web pages, a release page and rclone's page of a browser sign-in.
+func TestWindowsOpenTakesEveryAddressOfTheApp(t *testing.T) {
+	for _, address := range []string{
+		ProjectURL,
+		api.GoogleKeyGuideURL,
+		"https://www.icloud.com/iclouddrive/",
+		"https://onedrive.live.com/",
+		"https://drive.google.com/",
+		"https://github.com/ArkanArsalan/CloudFerry/releases",
+		"https://github.com/ArkanArsalan/CloudFerry/releases/tag/v1.2.0-rc1",
+		"http://127.0.0.1:53682/auth?state=Ab_c-9",
+	} {
+		c := &calls{}
+		if err := c.opener().open(address); err != nil || len(c.opened) != 1 || c.opened[0] != address {
+			t.Errorf("%s: opened %q, error %v", address, c.opened, err)
 		}
 	}
 }
@@ -56,7 +77,7 @@ func TestWindowsOpenShowsEverythingElseInItsFolder(t *testing.T) {
 	for _, name := range []string{
 		"a.exe", "a.BAT", "a.cmd", "a.com", "a.scr", "a.ps1", "a.vbs", "a.vbe", "a.js", "a.jse", "a.wsf", "a.hta",
 		"a.msi", "a.msix", "a.lnk", "a.url", "a.pif", "a.reg", "a.cpl", "a.msc", "a.jar", "a.py", "a.pyw", "a.ahk",
-		"a.application", "a.appref-ms", "a.settingcontent-ms", "a.iso", "a.docm", "a.pdf.exe", "README", "a.unknown",
+		"a.application", "a.appref-ms", "a.settingcontent-ms", "a.iso", "a.docm", "a.xlsm", "a.XLSB", "a.pptm", "a.pdf.exe", "README", "a.unknown",
 	} {
 		path := touch(t, name)
 		c := &calls{}
@@ -81,6 +102,8 @@ func TestWindowsOpenRefusesEverythingThatIsNotALocalPathOrHTTPS(t *testing.T) {
 	for _, target := range []string{
 		"", "a.txt", `..\a.txt`, doc[2:], share, `\\?\` + doc, doc + ":stream.txt", doc + "\x00", filepath.Join(t.TempDir(), "none.txt"),
 		"http://example.com/", "file:///C:/Windows/System32/calc.exe", "https://", "ms-settings:", "HTTPS:calc.exe",
+		`https://example.com/a"b`, "https://example.com/a b", `https://example.com\a`, "https://example.com/a\tb", "https://example.com/a\nb",
+		"https://example.com/a\x7f", "http://127.0.0.1:53682/auth?state=a b", `http://127.0.0.1:53682/auth?state=a"`, "http://127.0.0.1:53682/", "http://127.0.0.1:1/auth?state=a",
 	} {
 		c := &calls{}
 		if err := c.opener().open(target); err == nil || len(c.opened) != 0 || len(c.revealed) != 0 {
@@ -98,6 +121,30 @@ func TestWindowsOpenShowsADocumentThatNoProgramOpens(t *testing.T) {
 	c = &calls{openErr: syscall.ERROR_ACCESS_DENIED}
 	if err := c.opener().open(path); !errors.Is(err, syscall.ERROR_ACCESS_DENIED) || len(c.revealed) != 0 {
 		t.Errorf("shown %q, error %v", c.revealed, err)
+	}
+}
+
+// Everyday types that run nothing open as documents.
+func TestWindowsOpenOpensEverydayDocuments(t *testing.T) {
+	for _, ext := range strings.Fields("eml msg ics vcf ppsx odg tsv psd ai dng cr2 cr3 nef arw 3gp m4b jfif srt vsdx html svg doc xls") {
+		path := touch(t, "a."+ext)
+		c := &calls{}
+		if err := c.opener().open(path); err != nil || len(c.opened) != 1 {
+			t.Errorf(".%s: opened %q, shown %q, error %v", ext, c.opened, c.revealed, err)
+		}
+	}
+}
+
+// The real call, for a type that no program opens: Windows says so and asks
+// nothing, the app then shows the file.
+func TestWindowsShellOpenReportsATypeWithoutProgram(t *testing.T) {
+	// SHELLEXECUTEINFOW on 64-bit Windows.
+	if got := unsafe.Sizeof(shellExecuteInfo{}); got != 112 {
+		t.Fatalf("size %d", got)
+	}
+	err := shellOpen(touch(t, "a.cloudferry-test"))
+	if !errors.Is(err, windows.ERROR_NO_ASSOCIATION) {
+		t.Errorf("error = %v", err)
 	}
 }
 

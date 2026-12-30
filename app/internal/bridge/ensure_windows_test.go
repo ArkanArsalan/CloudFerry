@@ -238,6 +238,47 @@ func TestWindowsAppLeavesTheDaemonRunning(t *testing.T) {
 	}
 }
 
+// Only "it does not exist" says that no daemon holds the lock. Every other
+// failure is an error, and then no daemon is started.
+func TestWindowsDaemonLockThatCannotBeReadIsNotFree(t *testing.T) {
+	dir := shortDir(t)
+	lock := filepath.Join(dir, "+daemon.lock")
+	look := func(what, runtimeDir string, locked, fails bool) {
+		t.Helper()
+		got, err := daemonLocked(runtimeDir)
+		if got != locked || (err != nil) != fails {
+			t.Errorf("%s: locked %v, error %v", what, got, err)
+		}
+	}
+	look("no folder", filepath.Join(dir, "none"), false, false)
+	look("no file", dir, false, false)
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	look("free", dir, false, false)
+	held, err := os.Open(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.LockFileEx(windows.Handle(held.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &windows.Overlapped{Offset: 1 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	look("held", dir, true, false)
+	_ = held.Close()
+	// Another program has the file and shares it with nobody.
+	name, err := windows.UTF16PtrFromString(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look("cannot be opened", dir, false, true)
+	_ = windows.CloseHandle(alone)
+	look("a relative folder", "run", false, true)
+}
+
 func TestOpenLogSetsALargeLogAside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.log")
@@ -477,7 +518,8 @@ func TestWindowsEnsureDaemon(t *testing.T) {
 	eventually(t, 60*time.Second, "a new daemon", func() bool { pid := i.daemonPID(); return pid != 0 && pid != first })
 
 	// A second app finds the daemon and watches it.
-	d, runs := findDaemon(ctx, i.client(), DefaultRuntimeDir())
+	report := func(m string) { t.Errorf("report: %s", m) }
+	d, runs := findDaemon(ctx, i.client(), DefaultRuntimeDir(), report)
 	if d == nil || !runs {
 		t.Fatalf("find = %v, %v", d, runs)
 	}
@@ -497,7 +539,7 @@ func TestWindowsEnsureDaemon(t *testing.T) {
 	if pid := i.daemonPID(); pid != 0 {
 		t.Errorf("a daemon runs again: PID %d", pid)
 	}
-	if d, runs := findDaemon(ctx, i.client(), DefaultRuntimeDir()); d != nil || runs {
+	if d, runs := findDaemon(ctx, i.client(), DefaultRuntimeDir(), report); d != nil || runs {
 		t.Errorf("find after the stop = %v, %v", d, runs)
 	}
 }

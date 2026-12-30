@@ -39,19 +39,22 @@ func EnsureDaemon(ctx context.Context, s *Service, o DaemonOptions) {
 	if s.client.SocketPath != "" {
 		runtimeDir = filepath.Dir(s.client.SocketPath)
 	}
+	report := func(m string) {
+		if m == keepsStopping || m == noAnswer {
+			m += "\n\nIts log is " + filepath.Join(o.LogDir, daemonLog)
+		}
+		log.Print(m)
+		o.Report(m)
+	}
+	f := newFinder(s.client, runtimeDir, report)
 	(&Supervisor{
-		Find:       func() (Daemon, bool) { return findDaemon(ctx, s.client, runtimeDir) },
+		Find:       func() (Daemon, bool) { return f.find(ctx) },
 		Start:      func() (Daemon, error) { return startDaemon(o.Dir, o.LogDir) },
 		Installing: o.Installing,
-		Report: func(m string) {
-			if m == keepsStopping {
-				m += "\n\nIts log is " + filepath.Join(o.LogDir, daemonLog)
-			}
-			log.Print(m)
-			o.Report(m)
-		},
-		now:  time.Now,
-		poll: time.Second,
+		Report:     report,
+		now:        time.Now,
+		poll:       time.Second,
+		retry:      retryAfter,
 	}).Run(ctx)
 }
 
@@ -108,46 +111,64 @@ func (o *other) Wait() int {
 	return int(code)
 }
 
-// findDaemon returns the daemon that already runs. While one starts or stops
-// (it holds its lock and does not answer) findDaemon waits, so that there are
-// never two.
-func findDaemon(ctx context.Context, client *api.Client, runtimeDir string) (Daemon, bool) {
-	for ctx.Err() == nil {
-		if h, err := client.Health(); err == nil && h.PID > 0 {
-			p, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(h.PID))
-			switch {
-			case err == nil:
-				return &other{p}, true
-			case !errors.Is(err, windows.ERROR_INVALID_PARAMETER): // it runs, but is not ours to watch
-				log.Printf("cannot watch the daemon (PID %d): %v", h.PID, err)
-				return nil, true
-			}
-		} else if !daemonLocked(runtimeDir) {
-			return nil, false
-		}
-		time.Sleep(200 * time.Millisecond)
+// findDaemon returns the daemon that already runs (see finder).
+func findDaemon(ctx context.Context, client *api.Client, runtimeDir string, report func(string)) (Daemon, bool) {
+	return newFinder(client, runtimeDir, report).find(ctx)
+}
+
+func newFinder(client *api.Client, runtimeDir string, report func(string)) *finder {
+	return &finder{
+		health: func() (int, bool) {
+			h, err := client.Health()
+			return h.PID, err == nil && h.PID > 0
+		},
+		watch:  watchDaemon,
+		locked: func() (bool, error) { return daemonLocked(runtimeDir) },
+		report: report,
+		now:    time.Now,
+		poll:   200 * time.Millisecond,
+		retry:  retryAfter,
 	}
-	return nil, true // the app ends: start nothing
+}
+
+func watchDaemon(pid int) (Daemon, error) {
+	p, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil, errGone // no such process any more
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &other{p}, nil
 }
 
 // daemonLocked reports whether a daemon holds its lock, which it does from its
-// first moment to its end. The file's name is daemonMark in cmd/cloudferry and
-// the locked byte that of internal/fsutil: keep them in sync.
-func daemonLocked(runtimeDir string) bool {
+// first moment to its end. Only a lock file that does not exist means that none
+// does: what cannot be looked at is an error, never "free". The file's name is
+// daemonMark in cmd/cloudferry and the locked byte that of internal/fsutil:
+// keep them in sync.
+func daemonLocked(runtimeDir string) (bool, error) {
 	if !filepath.IsAbs(runtimeDir) {
-		return false
+		return false, fmt.Errorf("the folder of its lock is not known (%q)", runtimeDir)
 	}
 	f, err := os.Open(filepath.Join(runtimeDir, "+daemon.lock"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer f.Close()
 	at := &windows.Overlapped{Offset: 1 << 30}
 	err = windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, at)
-	if err == nil {
+	switch {
+	case err == nil:
 		_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, at)
+		return false, nil
+	case errors.Is(err, windows.ERROR_LOCK_VIOLATION):
+		return true, nil
 	}
-	return errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+	return false, fmt.Errorf("lock %s: %w", f.Name(), err)
 }
 
 // OpenLog opens the log file name in dir to append to it. A large one is set

@@ -217,6 +217,11 @@ func TestSmoke(t *testing.T) {
 	eventually(t, 30*time.Second, "the window", func() bool {
 		return slices.ContainsFunc(ofProcess(first.cmd.Process.Pid), func(w window) bool { return w.title == "CloudFerry" })
 	})
+	// Not only a window: the page in it runs and calls the app.
+	eventually(t, 30*time.Second, "the page", func() bool {
+		b, _ := os.ReadFile(filepath.Join(state, "app.log"))
+		return strings.Contains(string(b), "the window's page runs")
+	})
 	if shot := os.Getenv("CF_APP_SHOT"); shot != "" {
 		time.Sleep(5 * time.Second) // for the page to draw
 		screenshot(t, shot)

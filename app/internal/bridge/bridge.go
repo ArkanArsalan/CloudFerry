@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -62,6 +63,8 @@ type Service struct {
 	busyWait time.Duration
 	now      func() time.Time // for the tests
 
+	page sync.Once // logs that the window's page runs
+
 	mu      sync.Mutex
 	signIns map[string]*signIn   // by pair
 	listing map[string]*question // the open folder list of a pair
@@ -76,8 +79,15 @@ func New(socketPath string, em Emitter) *Service {
 // Platform is the system the app runs on, "linux" or "windows".
 func (s *Service) Platform() string { return runtime.GOOS }
 
+// pageRuns is in app.log once the window's page runs: only the page calls
+// GetStatus.
+const pageRuns = "the window's page runs"
+
 // GetStatus returns the daemon and all pairs.
-func (s *Service) GetStatus() (api.Status, error) { return s.client.Status() }
+func (s *Service) GetStatus() (api.Status, error) {
+	s.page.Do(func() { log.Print(pageRuns) })
+	return s.client.Status()
+}
 
 // SyncNow asks for a sync of one pair.
 func (s *Service) SyncNow(pair string) error { return s.client.Sync(pair) }
