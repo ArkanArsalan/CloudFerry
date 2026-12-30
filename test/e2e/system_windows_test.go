@@ -73,6 +73,9 @@ func TestWindowsServiceStopDuringSync(t *testing.T) {
 	}
 	mustCF(t, e, "sync", "t")
 	e.waitSlowBisync(n)
+	if len(files(t, e.cloud)) == len(want) && len(files(t, e.local)) == len(want) {
+		t.Fatal("precondition: the sync already finished, so the stop would not be mid-sync")
+	}
 
 	start := time.Now()
 	code, out := e.serviceStop()
