@@ -41,8 +41,8 @@ func ensureConsole() error {
 	if err != nil {
 		return err
 	}
-	// The line "echo." prints says that cmd has its console; "pause" keeps it
-	// alive until then (and ends by itself if this process dies).
+	// The line "echo." prints says that cmd has its console. "pause" keeps cmd
+	// alive until this process has joined it, and ends if this process dies.
 	host := exec.Command(filepath.Join(system, "cmd.exe"), "/d", "/c", "echo.&pause")
 	host.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	if _, err := host.StdinPipe(); err != nil {
