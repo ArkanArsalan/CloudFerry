@@ -54,7 +54,7 @@ jobs:
           cd "$(mktemp -d)"
           curl -fsSL -O "$url/$zip" -O "$url/SHA256SUMS"
           grep " $zip\$" SHA256SUMS | sha256sum -c -
-          unzip -q "$zip"
+          7z x -bd "$zip"
           cygpath -w "$PWD/${zip%.zip}" >> "$GITHUB_PATH"
       - run: go vet ./...
       - run: go build ./...
