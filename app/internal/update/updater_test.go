@@ -147,7 +147,7 @@ func (f *fixture) run(_ context.Context, name string, args ...string) (string, i
 	onRun := f.onRun
 	f.mu.Unlock()
 	switch {
-	case strings.HasSuffix(line, "/cloudferry version"):
+	case strings.HasSuffix(filepath.ToSlash(line), "/cloudferry version"):
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.version, 0, nil
@@ -557,7 +557,7 @@ func TestRestartAndRelaunch(t *testing.T) {
 	f.waitRelaunch()
 	calls := f.commands()
 	want := []string{
-		"/usr/bin/cloudferry version",
+		filepath.Join("/usr/bin", "cloudferry") + " version",
 		"systemctl --user daemon-reload",
 		"systemctl --user restart cloudferry.service",
 	}

@@ -1,6 +1,18 @@
 package main
 
-import "testing"
+import (
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// abs is an absolute path of this system, written with slashes.
+func abs(p string) string {
+	if runtime.GOOS == "windows" {
+		return "C:" + filepath.FromSlash(p)
+	}
+	return p
+}
 
 func TestParseLaunch(t *testing.T) {
 	cases := []struct {
@@ -12,8 +24,8 @@ func TestParseLaunch(t *testing.T) {
 		{[]string{"app", "--view", "signin"}, Launch{"signin", ""}},
 		{[]string{"app", "--view", "update"}, Launch{"update", ""}},
 		{[]string{"app", "--view=updated"}, Launch{"updated", ""}},
-		{[]string{"app", "--view", "conflicts", "--path", "/home/u/Cloud/a b/../x.txt"}, Launch{"conflicts", "/home/u/Cloud/x.txt"}},
-		{[]string{"app", "--path=/x/y", "--view=conflicts"}, Launch{"conflicts", "/x/y"}},
+		{[]string{"app", "--view", "conflicts", "--path", abs("/home/u/Cloud/a b/../x.txt")}, Launch{"conflicts", abs("/home/u/Cloud/x.txt")}},
+		{[]string{"app", "--path=" + abs("/x/y"), "--view=conflicts"}, Launch{"conflicts", abs("/x/y")}},
 		{[]string{"app", "--view", "conflicts", "--path", "rel/x"}, Launch{"conflicts", ""}},
 		{[]string{"app", "--view", "evil", "--path", "/x"}, Launch{}},
 		{[]string{"app", "--path", "/x"}, Launch{}},
