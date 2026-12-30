@@ -38,6 +38,30 @@ jobs:
       - name: Sandbox self-tests (real binary, fake home, local folder as the cloud)
         run: make selftest
 
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install rclone ${{ env.CF_RCLONE_PIN }}
+        shell: bash
+        run: |
+          zip="rclone-v${CF_RCLONE_PIN}-windows-amd64.zip"
+          url="https://downloads.rclone.org/v${CF_RCLONE_PIN}"
+          cd "$(mktemp -d)"
+          curl -fsSL -O "$url/$zip" -O "$url/SHA256SUMS"
+          grep " $zip\$" SHA256SUMS | sha256sum -c -
+          unzip -q "$zip"
+          cygpath -w "$PWD/${zip%.zip}" >> "$GITHUB_PATH"
+      - run: go vet ./...
+      - run: go build ./...
+      # Only the packages that already work on Windows; the list grows with the port.
+      - name: Go tests
+        run: go test -count=1 -v -run Windows ./internal/engine/rclonecmd ./cmd/cloudferry
+
   app:
     name: Desktop app
     runs-on: ubuntu-latest

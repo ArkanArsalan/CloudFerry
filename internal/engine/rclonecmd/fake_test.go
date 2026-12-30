@@ -31,7 +31,7 @@ type scenario struct {
 	ReadyFile  string
 }
 
-// pdeathsigParent is the helper process body (set on Linux only).
+// pdeathsigParent is the helper process body (set by a platform test file).
 var pdeathsigParent func()
 
 func TestMain(m *testing.M) {
