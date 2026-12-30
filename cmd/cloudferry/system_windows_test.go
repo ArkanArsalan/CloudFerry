@@ -259,7 +259,7 @@ func TestWindowsServiceUninstallStaysOff(t *testing.T) {
 }
 
 // Without the mark or the event "service stop" cannot reach the daemon: that
-// is said once.
+// is said once. A second daemon, which ends at the socket, says nothing.
 func TestWindowsStopWarnings(t *testing.T) {
 	var out bytes.Buffer
 	logger, writer, flags := slog.Default(), log.Writer(), log.Flags()
@@ -279,9 +279,16 @@ func TestWindowsStopWarnings(t *testing.T) {
 	cancel()
 	warned("all works", 0)
 
-	markDaemon(dir)() // the mark is held
-	warned("mark held", 1)
+	markDaemon(dir)() // another daemon holds the mark
+	warned("mark held", 0)
 	release()
+
+	file := filepath.Join(dir, "file") // no runtime folder can be made here
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	markDaemon(file)()
+	warned("mark cannot be made", 1)
 
 	// Something else has the name of the event.
 	other, err := windows.CreateMutex(nil, false, stopEvent(os.Getpid()))
