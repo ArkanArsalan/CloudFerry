@@ -27,7 +27,7 @@
 5. Windows shuts down during a sync: the next start recovers without a re-link. Pinned in Task 2.
 
 ## Order
-Task 1 decides whether the rest goes on. Task 3 follows, then Task 2, whose end-to-end tests need the folders of Task 3. Then 4, 5 and 6 may run at the same time. Task 7 needs 6; 8 needs 7; 9 needs 7; 10 needs 8 and 9; 11 needs 10.
+Task 1 decides whether the rest goes on. Task 3 follows, then Task 2, whose end-to-end tests need the folders of Task 3. Then 4, 5 and 6 may run at the same time. Then 6b. Task 7 needs 6b; 8 needs 7; 9 needs 7; 10 needs 8 and 9; 11 needs 10.
 
 ---
 
@@ -80,7 +80,7 @@ func Replace(from, to string) error                          // fsutil: rename; 
 ### Task 4: Watch folders without blocking Explorer  `backend`, not small, `effort: high`
 **Files:** Create `internal/watcher/watch_windows.go`, `watch_windows_test.go`; Modify `internal/watcher/watcher.go` (the fsnotify part behind a small internal interface).
 
-- [ ] Step 1: tests on Windows: with a watched tree three folders deep, `os.Rename` and `os.RemoveAll` of a middle folder succeed and events arrive; a buffer overflow gives `OpOverflow`; ignored and skipped folders give no events; `NewShallow` reports only direct entries; events carry the real spelling of names. The existing watcher tests pass on Windows.
+- [ ] Step 1: tests on Windows: with a watched tree three folders deep, `os.Rename` and `os.RemoveAll` of a middle folder succeed and events arrive; a buffer overflow gives `OpOverflow`; ignored and skipped folders give no events; `NewShallow` reports only direct entries; events carry the real spelling of names. The existing watcher tests pass on Windows. Known failures with fsnotify: `TestQARemoveThenRecreate`, `TestQAMoveInAndOut` (`Access is denied.`), `TestManyDirectories`; CI then runs the whole package.
 - [ ] Step 2: implement with one `ReadDirectoryChangesW` on the root with subtree and a 64 KB buffer; short 8.3 names are expanded; commit `feat(watcher): watch a windows folder tree with one handle`.
 
 ### Task 5: Home folder rules and names  `backend`, not small, `effort: high`
@@ -88,7 +88,7 @@ func Replace(from, to string) error                          // fsutil: rename; 
 
 **Interfaces:** `units.HomeRefuse func(name, abs string) string` (reason, "" = allowed), set by cmd from the platform; used by the home list, `homeJob`, `autoNewHome` and every run.
 
-- [ ] Step 0, from Task 3: `Documents` holds the junctions `My Music`, `My Pictures` and `My Videos`, so the inner-mount rule refuses it. `InnerMounts` leaves out a junction that is both hidden and system **only if** a test with the real rclone 1.75.2 shows that `bisync` and the first link neither enter, copy nor delete such a junction or its target; any other junction still stops the folder. If rclone enters it: ESCALATE. `CheckSyncDir` refuses every folder inside, equal to or containing a OneDrive root, for ordinary pairs too; roots that cannot be read are a refusal. From the review of Task 3: a bus type that is unknown (0) or iSCSI (9) is refused; CloudFerry's own folders are compared by their long names, so that a short 8.3 name in the environment cannot hide an overlap.
+- [ ] Step 0, from Task 3: `Documents` holds the junctions `My Music`, `My Pictures` and `My Videos`, so the inner-mount rule refuses it. `InnerMounts` leaves out a junction that is both hidden and system **only if** a test with the real rclone 1.75.2 shows that `bisync` and the first link neither enter, copy nor delete such a junction or its target; any other junction still stops the folder. If rclone enters it: ESCALATE. `CheckSyncDir` refuses every folder inside, equal to or containing a OneDrive root, for ordinary pairs too; roots that cannot be read are a refusal. From the review of Task 3: a bus type that is unknown (0) or iSCSI (9) is refused; CloudFerry's own folders are compared by their long names, so that a short 8.3 name in the environment cannot hide an overlap. From Task 2: the remaining unescaped globs use `fsutil.GlobEscape` (`internal/engine/rclonecmd/deleteguard.go`, `newest.go`, `cmd/cloudferry/cloudedits.go`).
 - [ ] Step 1: tests: refused with a reason: `AppData` in any spelling, hidden or system folders, junctions, folders in a OneDrive root (environment `OneDrive*` and `HKCU\Software\Microsoft\OneDrive\Accounts\*\UserFolder`), OneDrive itself, known folders that Windows keeps elsewhere. A folder that becomes refused after it was switched on stops with that reason and deletes nothing on either side. A cloud folder of a refused name is not switched on.
 - [ ] Step 2: tests: `NTUSER.DAT*`, `ntuser.ini`, `desktop.ini`, `Thumbs.db`, `~$*` are never uploaded, downloaded or deleted, in any spelling. The filters file on Linux stays byte for byte the same, because a changed file forces a re-link.
 - [ ] Step 3: tests: folder names that differ only in capitals are one folder on Windows; two cloud items that differ only in capitals stop the folder with the FR-46 (d) text before bisync starts. bisync alone replaces the local file first (`docs/spikes/windows.md`), so on Windows the cloud is listed for such names before every bisync, first link and re-link, for every cloud; a listing that fails stops the run as a network error. The existing signal is no longer dropped for iCloud and OneDrive on Windows (`duplicatePlace`). Test with the real rclone that a re-link in this state changes neither cloud file; a file open without sharing gives a retry, not a stop.
@@ -102,9 +102,15 @@ func Replace(from, to string) error                          // fsutil: rename; 
 - [ ] Step 1: secrets: generic credential `CloudFerry/<name>`; not found is `ErrSecretNotFound`; no session is `ErrSecretsUnavailable`; a value over 2560 bytes is an error. `PasswordCommand` works from a program path with a space and an umlaut, tested with the real rclone.
 - [ ] Step 2: notifications with `Shell_NotifyIconW`, texts cut to Windows' limits at a whole character; no desktop is an error within 5 s.
 - [ ] Step 3: `Run` value `CloudFerry` = `"<dir>\cloudferry-app.exe" --background`; `StartupApproved\Run` off counts as off; `SetEnabled(true)` clears it; `Refresh` never turns it on; a foreign value of the same name is left alone; a copy that does not run from the installed folder never writes.
-- [ ] Step 3b: the text of `platform.ErrUnsupported` no longer says that only Linux is supported.
+- [ ] Step 3b: the text of `platform.ErrUnsupported` no longer says that only Linux is supported. `loginEnv` (`cmd/cloudferry/cmd_login.go`) keeps the same Windows variables as `buildEnv`, else rclone may have no network at sign-in. The daemon's own stop limit is longer than rclone's 31 s.
 - [ ] Step 4: the stop event ends the daemon as SIGTERM does on Linux: the running rclone stops gently first. When Windows shuts down or the user signs out there may be only seconds: rclone is ended, and the next start recovers without a re-link.
 - [ ] Step 5: FAIL, implement, PASS; commit `feat(daemon): add windows sign-in storage, notifications and start at login`.
+
+### Task 6b: The daemon's own tests on Windows  `backend`, not small, after 4, 5 and 6
+**Files:** Modify `cmd/cloudferry/*_test.go`, `ci.yml`; product code only where a test finds a bug.
+
+- [ ] Step 1: CI runs the whole package `./cmd/cloudferry` on Windows, split into parts that run at the same time. Fake rclone and secret programs are the test binary itself (`testutil.SelfAs`), not shell scripts; `testutil.NeedsShell` only where nothing else is possible, each case named in the report.
+- [ ] Step 2: every failure is fixed in the product if the product is wrong, else in the test without proving less. Commit `test(daemon): run the daemon tests on windows`.
 
 ### Task 7: The app on Windows  `backend`, not small
 **Files:** Create `app/os_windows.go`, `app/os_linux.go`, `app/internal/bridge/open_windows.go`, `ensure_windows.go`, `app/build/windows/*` (icon, manifest); Modify `app/main.go`, `app/update.go`, `Makefile`, `ci.yml`.
