@@ -53,10 +53,10 @@ func (a *app) ensureEncrypted(ctx context.Context, warn func(msg string, args ..
 	case rclonecmd.Encrypted:
 		// An encrypted config may still use the old shared key: copy it to this file's own name.
 		if err := crypt.Migrate(ctx); err != nil {
-			warn("could not copy the rclone config key to its own keyring entry; the old entry keeps working", "reason", err.Error())
+			warn(logKeyNotCopied, "reason", err.Error())
 		}
 	case rclonecmd.NoKeyring:
-		warn("the rclone config is not encrypted (no keyring): it stays a private 0600 file", "reason", errText(err))
+		warn(logNotEncrypted, "reason", errText(err))
 	case rclonecmd.Failed:
 		warn("could not encrypt the rclone config: it stays a private 0600 file", "reason", errText(err))
 	}

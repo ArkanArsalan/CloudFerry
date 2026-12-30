@@ -2,6 +2,12 @@
 
 package main
 
+import (
+	"fmt"
+
+	"github.com/ArkanArsalan/CloudFerry/api"
+)
+
 // Texts that name parts of the system; words_windows.go has the Windows ones.
 const (
 	usageService = `  service install|uninstall|refresh|status
@@ -34,7 +40,15 @@ Logs: journalctl --user -u cloudferry -f
 	unlockThenCheck   = "Unlock your keyring, then check again"
 	keyMissingText    = "CloudFerry's saved sign-in can no longer be opened because its key was removed from your keyring; sign in again. Nothing was changed."
 	keyringLockedText = "your keyring is locked: unlock it (log in to the desktop session or unlock the Secret Service), then try again. Nothing was changed."
+
+	logKeyNotCopied = "could not copy the rclone config key to its own keyring entry; the old entry keeps working"
+	logNotEncrypted = "the rclone config is not encrypted (no keyring): it stays a private 0600 file"
+	logKeyMissing   = "the key of the rclone config is missing from the keyring: the config was put aside"
+
+	unmanagedNote = "Applies when CloudFerry runs as the background service"
 )
+
+func keyringLocked() error { return fmt.Errorf("%w: %s", api.ErrKeyringLocked, keyringLockedText) }
 
 func textInstalled(exe string) string {
 	return "CloudFerry now runs as the systemd user service cloudferry.service (" + exe + " run).\nIt starts at login and restarts if it fails.\n"

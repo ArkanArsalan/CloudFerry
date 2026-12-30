@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
@@ -94,6 +93,10 @@ func serviceUninstall(svc serviceOps, stdout, stderr io.Writer) int {
 	if err := svc.RemoveTrayAutostart(); err != nil {
 		fmt.Fprintf(stderr, "cloudferry service uninstall: warning: cannot remove the autostart entry of the app: %v\n", err)
 	}
+	if err := keepUninstalled(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry service uninstall: the entry is removed, but the choice cannot be saved, so CloudFerry switches it on again: %v\n", err)
+		return 1
+	}
 	fmt.Fprintln(stdout, textUninstalled)
 	return 0
 }
@@ -125,7 +128,7 @@ func serviceRefresh(svc serviceOps, stdout, stderr io.Writer) int {
 
 // ownPath is the running program, with symlinks resolved.
 func ownPath() (string, error) {
-	exe, err := os.Executable()
+	exe, err := executablePath()
 	if err != nil {
 		return "", err
 	}

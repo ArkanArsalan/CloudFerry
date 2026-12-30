@@ -57,7 +57,7 @@ func (o loginOpts) openConfigForEdit(ctx context.Context) (setAside bool, err er
 	if serr != nil {
 		return false, fmt.Errorf("%w; it could not be put aside either: %v", err, serr)
 	}
-	slog.Warn("the key of the rclone config is missing from the keyring: the config was put aside", "to", to)
+	slog.Warn(logKeyMissing, "to", to)
 	return true, nil
 }
 

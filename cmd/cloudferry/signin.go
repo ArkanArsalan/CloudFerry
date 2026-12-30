@@ -124,7 +124,7 @@ func (b *daemonBackend) signInError(d *pairDaemon, err error) error {
 	}
 	switch ae.Outcome {
 	case engine.KeyUnavailable:
-		return fmt.Errorf("%w: %s", api.ErrKeyringLocked, keyringLockedText)
+		return keyringLocked()
 	case engine.KeyMissing:
 		return fmt.Errorf("%w: %s", api.ErrAuthRequired, keyMissingText)
 	}

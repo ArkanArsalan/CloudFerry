@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -34,13 +36,15 @@ func stopEvent(pid int) *uint16 {
 func stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	// Stays set, so a request during the start is not lost.
-	request, _ := windows.CreateEvent(nil, 1, 0, stopEvent(os.Getpid()))
+	request, err := windows.CreateEvent(nil, 1, 0, stopEvent(os.Getpid()))
 	if request == 0 {
+		slog.Warn(`"cloudferry service stop" cannot stop this CloudFerry: its event cannot be created`, "error", err.Error())
 		return ctx, cancel
 	}
 	quit, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		_ = windows.CloseHandle(request)
+		slog.Warn(`"cloudferry service stop" cannot stop this CloudFerry: its event cannot be created`, "error", err.Error())
 		return ctx, cancel
 	}
 	done := make(chan struct{})
@@ -63,13 +67,15 @@ func stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // markDaemon takes the daemon's lock. A second daemon does not get it and
 // ends by itself at the API socket.
 func markDaemon(runtimeDir string) (release func()) {
+	var err error
 	for range 20 { // "service stop" looks at the lock for a moment
-		l, err := lockPair(runtimeDir, daemonMark, "run")
-		if err == nil {
+		var l *pairLock
+		if l, err = lockPair(runtimeDir, daemonMark, "run"); err == nil {
 			return l.Release
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	slog.Warn(`"cloudferry service stop" may not find this CloudFerry while it starts: its lock cannot be taken`, "error", err.Error())
 	return func() {}
 }
 
@@ -126,6 +132,16 @@ func stopProcess(pid int, wait time.Duration) error {
 		return fmt.Errorf("CloudFerry (PID %d) did not stop within %v", pid, wait)
 	}
 	return nil
+}
+
+// keepUninstalled saves start at sign-in as off. Without a saved choice it
+// counts as on, and the next start of the daemon would write the entry again.
+func keepUninstalled() error {
+	env, _, err := platformEnv()
+	if err != nil {
+		return err
+	}
+	return saveStartup(filepath.Join(env.Dirs.State, startupFile), false)
 }
 
 // systemService runs the "service" commands that only Windows has.

@@ -1,5 +1,7 @@
 package main
 
+import "github.com/ArkanArsalan/CloudFerry/api"
+
 // Texts that name parts of the system; words_other.go has the others.
 const (
 	usageService = `  service install|uninstall|refresh|status|stop
@@ -14,7 +16,7 @@ const (
   stop        stop the running daemon and wait until it has ended
 `
 
-	textLinkFirst      = `Warning: no pair is linked yet, so nothing is synced. Run "cloudferry link <pair>", then restart CloudFerry.`
+	textLinkFirst      = `Warning: no pair is linked yet, so nothing is synced. Run "cloudferry link <pair>", then "cloudferry service stop", then open CloudFerry.`
 	textLogs           = ""
 	textUninstalled    = `CloudFerry no longer starts when you sign in to Windows; a running CloudFerry goes on until "cloudferry service stop". Your files and config are untouched.`
 	textRefreshNothing = "Nothing to do: CloudFerry's start-at-sign-in entry is not there; any other entry is left as it is."
@@ -31,7 +33,22 @@ const (
 	unlockThenCheck   = "Sign in to Windows on this PC, then check again"
 	keyMissingText    = "CloudFerry's saved sign-in can no longer be opened because its key was removed from Windows Credential Manager; sign in again. Nothing was changed."
 	keyringLockedText = "Windows Credential Manager cannot be used: sign in to Windows on this PC, then try again. Nothing was changed."
+
+	logKeyNotCopied = "could not copy the rclone config key to its own entry in Windows Credential Manager; the old entry keeps working"
+	logNotEncrypted = "the rclone config is not encrypted (Windows Credential Manager cannot be used): it stays a private file"
+	logKeyMissing   = "the key of the rclone config is missing from Windows Credential Manager: the config was put aside"
+
+	unmanagedNote = "Applies when CloudFerry runs from its installed folder"
 )
+
+// lockedKey is api.ErrKeyringLocked without its words: Windows has no keyring,
+// and the app shows Error() as it is.
+type lockedKey struct{}
+
+func (lockedKey) Error() string { return keyringLockedText }
+func (lockedKey) Unwrap() error { return api.ErrKeyringLocked }
+
+func keyringLocked() error { return lockedKey{} }
 
 func textInstalled(string) string {
 	return "CloudFerry now starts when you sign in to Windows. Open CloudFerry from the Start menu to run it now.\n"
