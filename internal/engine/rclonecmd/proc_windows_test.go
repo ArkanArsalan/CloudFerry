@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -35,6 +38,8 @@ func runWindowsHelper() {
 		consoleHelper()
 	case "wait":
 		waitHelper()
+	case "ended":
+		endedGroupHelper()
 	}
 }
 
@@ -87,6 +92,10 @@ func consoleHelper() {
 	before := visibleWindows()
 	c := exec.Command(os.Args[0])
 	c.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=wait")
+	newConsole := os.Getenv("CF_CHILD_NEW_CONSOLE") != ""
+	if newConsole { // the control: a child that does open a window
+		c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
+	}
 	if err := startChild(c); err != nil {
 		rep.Error = err.Error()
 		return
@@ -107,9 +116,14 @@ func consoleHelper() {
 		rep.ConsoleVisible = windows.IsWindowVisible(windows.HWND(w))
 	}
 	// A terminal program would own its window itself, so every new one counts.
-	for w, about := range visibleWindows() {
-		if _, ok := before[w]; !ok {
-			rep.Windows = append(rep.Windows, about)
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		for w, about := range visibleWindows() {
+			if _, ok := before[w]; !ok {
+				rep.Windows = append(rep.Windows, about)
+			}
+		}
+		if !newConsole || len(rep.Windows) > 0 || time.Now().After(end) {
+			break
 		}
 	}
 	if err := terminate(c.Process); err != nil {
@@ -117,6 +131,36 @@ func consoleHelper() {
 	}
 	_ = c.Wait()
 	rep.Exit = c.ProcessState.ExitCode()
+}
+
+// endedGroupHelper asks Windows for a Ctrl+Break to a process group that has
+// ended and reports who gets it. It runs on a console of its own, so that
+// nothing else can be reached.
+func endedGroupHelper() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt)
+	for _, state := range []string{"not waited for", "waited for"} {
+		c := exec.Command("cmd", "/c", "exit 0")
+		c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+		if err := c.Start(); err != nil {
+			fmt.Println("error", err)
+			return
+		}
+		pid := c.Process.Pid
+		if state == "waited for" {
+			_ = c.Wait()
+		} else {
+			time.Sleep(2 * time.Second)
+		}
+		err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
+		got := false
+		select {
+		case <-ch:
+			got = true
+		case <-time.After(2 * time.Second):
+		}
+		fmt.Printf("%s: error %v, reached this process %v\n", state, err, got)
+	}
 }
 
 // visibleWindows maps each visible window to its owner and class.
@@ -384,11 +428,11 @@ func TestWindowsChildDiesWithParent(t *testing.T) {
 // A daemon without a console (DETACHED_PROCESS) or with one without a window
 // (CREATE_NO_WINDOW) starts a child without a window and can still stop it.
 func TestWindowsNoConsoleWindow(t *testing.T) {
-	run := func(t *testing.T, flags uint32) (rep consoleReport) {
+	run := func(t *testing.T, flags uint32, env ...string) (rep consoleReport) {
 		t.Helper()
 		ready := filepath.Join(t.TempDir(), "ready")
 		cmd := exec.Command(os.Args[0])
-		cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=console", "CF_READY="+ready)
+		cmd.Env = append(os.Environ(), append(env, "CF_PDEATHSIG_PARENT=console", "CF_READY="+ready)...)
 		cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: flags}
 		out, err := cmd.Output()
 		if err != nil {
@@ -400,10 +444,15 @@ func TestWindowsNoConsoleWindow(t *testing.T) {
 		t.Logf("%+v", rep)
 		return rep
 	}
-	// The control: with a console of its own, this check does see a window.
+	// The controls: these checks do see a window.
 	t.Run("control", func(t *testing.T) {
 		if rep := run(t, windows.CREATE_NEW_CONSOLE); !rep.ConsoleVisible {
 			t.Fatal("a new console is not seen as visible here, so the other cases prove nothing")
+		}
+	})
+	t.Run("control, a new window", func(t *testing.T) {
+		if rep := run(t, windows.CREATE_NO_WINDOW, "CF_CHILD_NEW_CONSOLE=1"); len(rep.Windows) == 0 {
+			t.Fatal("a window that appears is not seen here, so the other cases prove nothing")
 		}
 	})
 	for name, flags := range map[string]uint32{"detached": windows.DETACHED_PROCESS, "no window": windows.CREATE_NO_WINDOW} {
@@ -419,6 +468,83 @@ func TestWindowsNoConsoleWindow(t *testing.T) {
 	}
 }
 
+// defaultLog collects what the default logger writes during a test.
+func defaultLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := slog.Default()
+	out, flags := log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(old)
+		log.SetOutput(out) // SetDefault redirected the log package too
+		log.SetFlags(flags)
+	})
+	return &buf
+}
+
+// A child on another console cannot get Ctrl+Break: it is killed, so that it
+// ends, and the log says that it was.
+func TestWindowsTerminateOtherConsole(t *testing.T) {
+	ready := filepath.Join(t.TempDir(), "ready")
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=wait", "CF_READY="+ready)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
+	if err := startChild(cmd); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	waitFor(t, "the child", func() bool { _, err := os.Stat(ready); return err == nil })
+
+	logged := defaultLog(t)
+	if err := terminate(cmd.Process); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child still runs")
+	}
+	if code := cmd.ProcessState.ExitCode(); code == 7 {
+		t.Errorf("exit %d: the child got Ctrl+Break, so this test proves nothing", code)
+	}
+	if !strings.Contains(logged.String(), "Ctrl+Break") {
+		t.Errorf("the hard stop is not logged: %q", logged.String())
+	}
+}
+
+// What the comment in terminate says about a group that has ended.
+func TestWindowsCtrlBreakToAnEndedGroup(t *testing.T) {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=ended")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	out, err := cmd.Output()
+	t.Logf("%s", out)
+	if err != nil || !strings.Contains(string(out), "reached this process true") {
+		t.Errorf("the event of an ended group reaches nobody else: the comment in terminate is wrong (%v)", err)
+	}
+}
+
+// A lock stays when its process is the rclone that CloudFerry runs, whatever
+// that program is called.
+func TestWindowsConfiguredRcloneLockStays(t *testing.T) {
+	dir := t.TempDir()
+	cmd := running(t, "engine")
+	lock := writeLock(t, dir, "a..b.lck", fmt.Sprintf(`{"PID":"%d"}`, cmd.Process.Pid))
+	upper := strings.ToUpper(cmd.Path)
+	for _, configured := range []string{cmd.Path, upper} {
+		if removed, err := (&Runner{RclonePath: configured}).ClearStaleLock(dir); removed || err != nil {
+			t.Fatalf("configured %s: removed=%v err=%v", configured, removed, err)
+		}
+	}
+	// The control: with another program configured, the lock is stale.
+	if removed, err := (&Runner{RclonePath: `C:\tools\rclone.exe`}).ClearStaleLock(dir); !removed || err != nil {
+		t.Fatalf("control: removed=%v err=%v, %s", removed, err, lock)
+	}
+}
+
 // A child that already ended must not turn terminate into a Ctrl+Break for the
 // whole console, this process included.
 func TestWindowsTerminateEndedChild(t *testing.T) {
@@ -430,12 +556,16 @@ func TestWindowsTerminateEndedChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "cmd to end", func() bool { return !processRuns(t, cmd.Process.Pid) })
+	logged := defaultLog(t)
 	_ = terminate(cmd.Process) // the runner ignores the error
 	_ = cmd.Wait()
 	select {
 	case <-ch:
 		t.Fatal("this process got the Ctrl+Break")
 	case <-time.After(time.Second):
+	}
+	if logged.Len() != 0 { // nothing was stopped the hard way
+		t.Errorf("logged: %q", logged.String())
 	}
 }
 

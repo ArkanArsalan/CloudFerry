@@ -1,5 +1,3 @@
-//go:build unix && !solaris && !illumos && !aix
-
 package journal
 
 import (
@@ -11,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -38,7 +35,7 @@ func helperMain(mode string) {
 	}
 	if u := os.Getenv("JQ_UMASK"); u != "" {
 		n, _ := strconv.ParseInt(u, 8, 32)
-		syscall.Umask(int(n))
+		setUmask(int(n))
 	}
 	if mode == "opener" {
 		// Try to Open in a loop for JQ_DUR_MS; report any success.
@@ -177,7 +174,7 @@ func startChild(t *testing.T, mode string, env ...string) *child {
 }
 
 func (c *child) kill() {
-	c.cmd.Process.Signal(syscall.SIGKILL)
+	c.cmd.Process.Kill() // a hard kill on every system
 	<-c.done
 	c.cmd.Wait()
 }

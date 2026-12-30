@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -32,9 +31,6 @@ var ignoreList = []string{".cloudferry-*", "*.partial", "*.tmp"}
 
 func newReal(t *testing.T) *realEnv {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("real rclone tests are unix only")
-	}
 	bin, err := exec.LookPath("rclone")
 	if err != nil {
 		t.Skip("rclone not installed")
@@ -45,6 +41,9 @@ func newReal(t *testing.T) *realEnv {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "xdg"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(base, "cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "data"))
+	for _, v := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA"} { // Windows
+		t.Setenv(v, filepath.Join(base, "profile"))
+	}
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "RCLONE_") {
 			t.Setenv(name, "")

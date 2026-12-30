@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -16,26 +15,15 @@ import (
 // listings[<dir>] and fails for a dir listed in fail. Every call is logged.
 func newTwinFake(t *testing.T, listings map[string]string, fail ...string) (*fakeEnv, func() []string) {
 	t.Helper()
-	e := newFake(t, scenario{})
-	dir := t.TempDir()
-	calls := filepath.Join(dir, "calls.log")
-	var cases strings.Builder
-	keys := make([]string, 0, len(listings))
-	for k := range listings {
-		keys = append(keys, k)
+	calls := filepath.Join(t.TempDir(), "calls.log")
+	sc := scenario{CallsLog: calls, Listings: map[string]string{}}
+	for dir, out := range listings {
+		sc.Listings["lsf --dirs-only "+dir] = out
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		fmt.Fprintf(&cases, "  'lsf --dirs-only %s') printf '%%b' '%s' ;;\n", k, strings.ReplaceAll(listings[k], "\n", `\n`))
+	for _, dir := range fail {
+		sc.Failures = append(sc.Failures, "lsf --dirs-only "+dir)
 	}
-	for _, k := range fail {
-		fmt.Fprintf(&cases, "  'lsf --dirs-only %s') echo 'permission denied' >&2; exit 1 ;;\n", k)
-	}
-	script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> '%s'\ncase \"$*\" in\n%s  *) : ;;\nesac\n", calls, cases.String())
-	if err := os.WriteFile(e.runner.RclonePath, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return e, func() []string {
+	return newFake(t, sc), func() []string {
 		b, _ := os.ReadFile(calls)
 		_ = os.Remove(calls)
 		return strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' })

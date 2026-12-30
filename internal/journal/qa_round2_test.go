@@ -1,5 +1,3 @@
-//go:build unix && !solaris && !illumos && !aix
-
 package journal
 
 import (
@@ -11,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -347,17 +344,11 @@ func TestPermissionsRound2(t *testing.T) {
 		dir := filepath.Dir(p)
 		os.Chmod(dir, 0o755)
 		j := openT(t, p)
-		if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
-			t.Errorf("pre-existing %o journal has mode %o after Open", mode, st.Mode().Perm())
-		}
+		checkPerm(t, p, 0o600) // a looser journal is tightened
 		j.Compact()
 		j.Close()
-		if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
-			t.Errorf("mode %o after compaction", st.Mode().Perm())
-		}
-		if st, _ := os.Stat(dir); st.Mode().Perm() != 0o755 {
-			t.Errorf("existing directory mode changed to %o", st.Mode().Perm())
-		}
+		checkPerm(t, p, 0o600)   // after compaction
+		checkPerm(t, dir, 0o755) // an existing directory keeps its mode
 		if _, err := os.Stat(p + ".tmp"); err == nil {
 			t.Errorf("leftover tmp")
 		}
@@ -378,22 +369,18 @@ func TestPermissionsRound2(t *testing.T) {
 			t.Error("failed Open modified the file")
 		}
 		if err != nil {
-			if st, _ := os.Stat(p); st.Mode().Perm() != 0o400 {
-				t.Errorf("failed Open changed mode to %o", st.Mode().Perm())
-			}
+			checkPerm(t, p, 0o400) // a failed Open changes nothing
 		}
 	}
 	// New nested directories are 0700 even under umask 0 (checked in
 	// TestPermissions through a child process, which sets the umask).
-	old := syscall.Umask(0)
-	defer syscall.Umask(old)
+	old := setUmask(0)
+	defer setUmask(old)
 	root := t.TempDir()
 	p := filepath.Join(root, "x", "y", "z", "j")
 	openT(t, p).Close()
 	for _, d := range []string{"x", "x/y", "x/y/z"} {
-		if st, _ := os.Stat(filepath.Join(root, d)); st.Mode().Perm() != 0o700 {
-			t.Errorf("%s mode %o", d, st.Mode().Perm())
-		}
+		checkPerm(t, filepath.Join(root, d), 0o700)
 	}
 }
 

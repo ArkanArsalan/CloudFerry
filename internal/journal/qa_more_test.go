@@ -7,7 +7,6 @@ import (
 	"io"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -296,12 +295,11 @@ func TestFailureReadOnlyDirBeforeCompaction(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		mustAppend(t, j, w(fmt.Sprintf("f%d", i)))
 	}
-	dir := filepath.Dir(p)
-	os.Chmod(dir, 0o500)
-	defer os.Chmod(dir, 0o700)
+	unblock := blockCompaction(t, p)
+	defer unblock()
 	err := j.Compact()
 	if err == nil {
-		t.Fatal("Compact succeeded in read-only dir")
+		t.Fatal("Compact succeeded although it was blocked")
 	}
 	t.Logf("Compact error: %v", err)
 	if j.PendingCount() != 5 {
@@ -316,7 +314,7 @@ func TestFailureReadOnlyDirBeforeCompaction(t *testing.T) {
 	if _, e := os.Stat(p + ".tmp"); e == nil {
 		t.Error("tmp left behind")
 	}
-	os.Chmod(dir, 0o700)
+	unblock()
 	if err := j.Compact(); err != nil {
 		t.Fatalf("Compact after dir restored: %v", err)
 	}
@@ -338,15 +336,14 @@ func TestAutoCompactFailureDoesNotBreakAppend(t *testing.T) {
 	j := openT(t, p, WithCompactSize(500))
 	defer j.Close()
 	mustAppend(t, j, w("a"))
-	dir := filepath.Dir(p)
-	os.Chmod(dir, 0o500)
-	defer os.Chmod(dir, 0o700)
+	unblock := blockCompaction(t, p)
+	defer unblock()
 	for i := 0; i < 50; i++ {
 		if _, err := j.Append(w(fmt.Sprintf("f%d", i))); err != nil {
 			t.Fatalf("append %d: %v", i, err)
 		}
 	}
-	os.Chmod(dir, 0o700)
+	unblock()
 	j.Close()
 	j2 := openT(t, p)
 	defer j2.Close()
@@ -355,12 +352,18 @@ func TestAutoCompactFailureDoesNotBreakAppend(t *testing.T) {
 	}
 }
 
-// The journal file is unlinked while open. Records the behaviour.
+// The journal file is unlinked while open. Records the behaviour. Windows does
+// not let an open file be removed, which the test then checks.
 func TestFileRemovedUnderOpenJournal(t *testing.T) {
 	p := newPath(t)
 	j := openT(t, p)
 	mustAppend(t, j, w("a"))
-	if err := os.Remove(p); err != nil {
+	err := os.Remove(p)
+	if runtime.GOOS == "windows" {
+		if err == nil {
+			t.Error("the journal was removed while it was open")
+		}
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	s, err := j.Append(w("b"))

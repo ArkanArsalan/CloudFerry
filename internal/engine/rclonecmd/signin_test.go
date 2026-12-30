@@ -3,8 +3,6 @@ package rclonecmd
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
@@ -38,12 +36,9 @@ func TestClassifyFailure(t *testing.T) {
 	}
 }
 
-// SAFETY: a shell script stands in for rclone.
+// SAFETY: a fake stands in for rclone.
 func TestNonBisyncCallsReturnAuthError(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "rclone")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'ERROR : invalid_grant' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, t.TempDir(), "rclone", scenario{Lines: []string{"ERROR : invalid_grant"}, Exit: 1})
 	r := &Runner{RclonePath: script}
 	ctx := context.Background()
 	calls := map[string]func() error{

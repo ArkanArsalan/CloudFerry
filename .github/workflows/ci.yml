@@ -38,9 +38,14 @@ jobs:
       - name: Sandbox self-tests (real binary, fake home, local folder as the cloud)
         run: make selftest
 
+  # The groups run at the same time; together they are every Windows test.
   windows:
-    name: Windows
+    name: Windows (${{ matrix.group }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [end-to-end, sync safety, the rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -56,16 +61,28 @@ jobs:
           grep " $zip\$" SHA256SUMS | sha256sum -c -
           7z x -bd "$zip"
           cygpath -w "$PWD/${zip%.zip}" >> "$GITHUB_PATH"
-      - run: go vet ./...
-      - run: go build ./...
-      # Only the packages that already work on Windows; the list grows with the port.
-      - name: Go tests
-        run: go test -count=1 -v -run Windows ./internal/engine/rclonecmd ./cmd/cloudferry
+      # The end-to-end tests would pass without an rclone: they skip themselves.
+      - run: rclone version
+      - name: End-to-end and fault tests
+        if: matrix.group == 'end-to-end'
+        run: go test -count=1 -v ./test/e2e
+      - name: Journal, trash, syncer and engine tests
+        if: matrix.group == 'sync safety'
+        run: go test -count=1 -v ./internal/journal ./internal/trash ./internal/syncer ./internal/engine/...
+      - name: Vet and build
+        if: matrix.group == 'the rest'
+        run: |
+          go vet ./...
+          go build ./...
+      # Only the parts of cmd and of the app that already work on Windows; the list grows with the port.
+      - name: Daemon command tests
+        if: matrix.group == 'the rest' && !cancelled()
+        run: go test -count=1 -v -run 'Windows|InstallCopy|StopsGently|SpecialFolder' ./cmd/cloudferry
       - name: Go tests (packages that pass whole on Windows)
-        if: '!cancelled()'
+        if: matrix.group == 'the rest' && !cancelled()
         run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/testutil ./internal/archtest
       - name: Desktop app tests
-        if: '!cancelled()'
+        if: matrix.group == 'the rest' && !cancelled()
         working-directory: app
         shell: bash
         run: CGO_ENABLED=0 go test -count=1 -v -tags purego -run Windows ./internal/bridge

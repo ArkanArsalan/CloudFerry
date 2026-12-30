@@ -13,6 +13,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // testStore is an in-memory credential store; the real Secret Service is
@@ -45,6 +46,10 @@ func (s *testStore) Delete(context.Context, string) error { return nil }
 
 // TestMain keeps every test away from the real Secret Service and systemctl.
 func TestMain(m *testing.M) {
+	if testutil.ProgramName() == "rclone-stop" {
+		rcloneToStop()
+		return
+	}
 	newSecrets = func() platform.Secrets { return &testStore{err: platform.ErrSecretsUnavailable} }
 	newService = func() (serviceOps, error) { return nil, platform.ErrUnsupported }
 	os.Exit(m.Run())

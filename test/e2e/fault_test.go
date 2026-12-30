@@ -1,7 +1,7 @@
 package e2e
 
 // Targeted fault-injection tests (T-0.2.8). Real rclone, local directories as
-// the "cloud", the isolated environment of env(). A small sh wrapper stands in
+// the "cloud", the isolated environment of env(). The test binary stands in
 // for rclone (daemon.rclone_path): it logs every bisync call and, depending on
 // the content of a control file, slows the real rclone down or fakes a failure.
 // Every kill targets the exact PID of a process this test started.
@@ -12,11 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // useWrapper points the pair's config at the wrapper rclone. Control file
@@ -28,24 +31,10 @@ func (e *testEnv) useWrapper() {
 	if err := os.MkdirAll(ctl, 0o700); err != nil {
 		e.t.Fatal(err)
 	}
-	script := fmt.Sprintf(`#!/bin/sh
-CTL=%q
-REAL=%q
-case " $* " in *" bisync "*) ;; *) exec "$REAL" "$@" ;; esac
-echo "$*" >> "$CTL/calls.log"
-mode=; code=
-[ -f "$CTL/mode" ] && read mode code < "$CTL/mode"
-case "$mode" in
-  slow) exec "$REAL" "$@" --bwlimit 60k ;;
-  kill) kill -9 $$ ;;
-  exit) cat "$CTL/stderr" >&2; exit "$code" ;;
-esac
-exec "$REAL" "$@"
-`, ctl, rclonePath)
-	wrapper := filepath.Join(ctl, "rclone")
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(ctl, "real"), []byte(rclonePath), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
+	wrapper := testutil.SelfAs(e.t, ctl, "rclone")
 	b, err := os.ReadFile(e.cfg)
 	if err != nil {
 		e.t.Fatal(err)
@@ -57,6 +46,44 @@ exec "$REAL" "$@"
 	if err := os.WriteFile(e.cfg, []byte(nb), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
+}
+
+// rcloneWrapper is what useWrapper puts in place of rclone. It takes its
+// control files from its own folder, because the daemon passes rclone only a
+// small environment.
+func rcloneWrapper() {
+	ctl := filepath.Dir(os.Args[0])
+	real, err := os.ReadFile(filepath.Join(ctl, "real"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "wrapper:", err)
+		os.Exit(99)
+	}
+	args := os.Args[1:]
+	if !slices.Contains(args, "bisync") {
+		execReal(string(real), args)
+	}
+	f, err := os.OpenFile(filepath.Join(ctl, "calls.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		os.Exit(99)
+	}
+	fmt.Fprintln(f, strings.Join(args, " "))
+	f.Close()
+	b, _ := os.ReadFile(filepath.Join(ctl, "mode"))
+	switch mode := append(strings.Fields(string(b)), "", ""); mode[0] {
+	case "slow":
+		args = append(args, "--bwlimit", "60k")
+	case "kill":
+		killSelf()
+	case "exit":
+		text, _ := os.ReadFile(filepath.Join(ctl, "stderr"))
+		os.Stderr.Write(text)
+		code, err := strconv.Atoi(mode[1])
+		if err != nil {
+			os.Exit(99)
+		}
+		os.Exit(code)
+	}
+	execReal(string(real), args)
 }
 
 func (e *testEnv) setMode(mode, stderr string) {
@@ -112,6 +139,7 @@ func (e *testEnv) startDaemon() *daemon {
 	e.t.Helper()
 	d := &daemon{e: e, done: make(chan error, 1)}
 	d.cmd = e.command("run")
+	d.cmd.SysProcAttr = daemonAttr()
 	d.cmd.Stdout, d.cmd.Stderr = &d.out, &d.out
 	if err := d.cmd.Start(); err != nil {
 		e.t.Fatal(err)
@@ -134,20 +162,22 @@ func (e *testEnv) startDaemon() *daemon {
 	return d
 }
 
-// kill sends SIGKILL to the daemon (not to the rclone it spawned).
+// kill ends the daemon at once, as a crash does: it cannot react.
 func (d *daemon) kill() {
 	d.e.t.Helper()
-	_ = d.cmd.Process.Signal(syscall.SIGKILL)
+	_ = d.cmd.Process.Kill()
 	select {
 	case <-d.done:
 	case <-time.After(10 * time.Second):
-		d.e.t.Fatal("daemon did not die after SIGKILL")
+		d.e.t.Fatal("daemon did not die after being killed")
 	}
 }
 
 func (d *daemon) stop() {
 	d.e.t.Helper()
-	_ = d.cmd.Process.Signal(syscall.SIGTERM)
+	if err := stopDaemon(d.cmd.Process); err != nil {
+		d.e.t.Errorf("cannot ask the daemon to stop: %v", err)
+	}
 	select {
 	case err := <-d.done:
 		if err != nil {
@@ -218,10 +248,11 @@ func (e *testEnv) waitSlowBisync(after int) {
 	time.Sleep(1200 * time.Millisecond)
 }
 
-// SCENARIO 1 (I1, I6, FR-3, FR-11): SIGKILL the daemon while a sync with several
-// transfers (both directions) is running. The rclone child gets SIGTERM from the
-// kernel (Pdeathsig, FX-1), so it releases its lock; the restarted daemon must
-// converge without waiting out a lock.
+// SCENARIO 1 (I1, I6, FR-3, FR-11): kill the daemon while a sync with several
+// transfers (both directions) is running. On Linux the rclone child gets SIGTERM
+// from the kernel (Pdeathsig, FX-1), so it releases its lock; on Windows the job
+// object ends it with the daemon, and its lock is found stale. Either way the
+// restarted daemon must converge without waiting out a lock.
 func TestFaultKillDaemonMidSync(t *testing.T) {
 	e := env(t)
 	e.useWrapper()
@@ -400,8 +431,14 @@ func TestFaultRcloneFailureMatrix(t *testing.T) {
 		{"exit2-critical", "exit 2", "ERROR : Bisync critical error: boom\nERROR : Bisync aborted. Must run --resync to recover.", "repair"},
 		{"exit7-access", "exit 7", "ERROR : Bisync critical error: path1 check file check failed: Access test failed: Path1 count 0, Path2 count 1 - RCLONE_TEST", "access check"},
 		{"exit9-out-of-sync", "exit 9", "ERROR : Bisync critical error: out of sync, run --resync", "re-link"},
-		{"killed", "kill", "", "interrupted"},
+		{"killed", "kill", "", killedText},
 		{"garbage-json", "exit 1", "{\"level\":\"error\",\"msg\":\x01\x02 not json {{{\n\xff\xfe\n{\"time\":", "exit code 1"},
+	}
+	for name, mode := range extraFailures { // endings only one system has
+		cases = append(cases, struct {
+			name, mode, stderr string
+			wantText           string
+		}{name, mode.mode, "", mode.wantText})
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

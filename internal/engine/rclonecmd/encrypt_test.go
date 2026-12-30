@@ -153,15 +153,10 @@ func TestKeyUnavailableOutcome(t *testing.T) {
 // command, and a wrong key fails safely with nothing deleted.
 func TestRealEncryptedRoundTrip(t *testing.T) {
 	e := newReal(t)
-	dir := t.TempDir()
-	script := func(name, key string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\necho "+key+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return PasswordCommand(p)
+	script := func(key string) string { // a program that prints the key
+		return PasswordCommand(fakeProgram(t, t.TempDir(), "other", scenario{Stdout: key + "\n"}))
 	}
-	good, bad := script("good.sh", "KEYVALUE"), script("bad.sh", "WRONGKEY")
+	good, bad := script("KEYVALUE"), script("WRONGKEY")
 	if err := os.WriteFile(e.cfg, []byte("[cf-x]\ntype = local\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

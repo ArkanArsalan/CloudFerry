@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,15 +30,13 @@ type realPair struct {
 
 func newRealPair(t *testing.T, folders ...string) *realPair {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("unix only")
-	}
 	bin, err := exec.LookPath("rclone")
 	if err != nil {
 		t.Skip("rclone not installed")
 	}
 	base := t.TempDir()
-	for _, kv := range []string{"HOME=home", "XDG_CONFIG_HOME=xdg", "XDG_CACHE_HOME=cache", "XDG_DATA_HOME=data"} {
+	for _, kv := range []string{"HOME=home", "XDG_CONFIG_HOME=xdg", "XDG_CACHE_HOME=cache", "XDG_DATA_HOME=data",
+		"USERPROFILE=home", "APPDATA=appdata", "LOCALAPPDATA=localappdata"} {
 		k, v, _ := strings.Cut(kv, "=")
 		t.Setenv(k, filepath.Join(base, v))
 	}

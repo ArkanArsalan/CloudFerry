@@ -6,10 +6,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
@@ -23,38 +22,51 @@ func writeLock(t *testing.T, dir, name, content string) string {
 	return p
 }
 
-func TestClearStaleLock(t *testing.T) {
-	if _, ok := pidCmdline(os.Getpid()); !ok {
+// deadPID returns the PID of a process of this test that has ended.
+func deadPID(t *testing.T) int {
+	t.Helper()
+	c := exec.Command(fakeProgram(t, t.TempDir(), "other", scenario{}))
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return c.ProcessState.Pid()
+}
+
+// running starts a fake of this name that stays until the test ends.
+func running(t *testing.T, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	c := exec.Command(fakeProgram(t, t.TempDir(), name, scenario{SleepMs: 30000}), args...)
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Process.Kill(); c.Wait() }) // only the PID we started
+	return c
+}
+
+// needsProcessCheck skips where the product cannot look at other processes.
+func needsProcessCheck(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		t.Skip("no process command lines on this platform")
 	}
+}
+
+func TestClearStaleLock(t *testing.T) {
+	needsProcessCheck(t)
 	dir := t.TempDir()
 	r := &Runner{}
 	lockJSON := func(pid int) string {
 		return fmt.Sprintf(`{"Session":"x","PID":"%d","TimeRenewed":"","TimeExpires":""}`, pid)
 	}
 
-	// A PID that is certainly dead: a child we started and reaped.
-	c := exec.Command("true")
-	if err := c.Run(); err != nil {
-		t.Fatal(err)
-	}
-	dead := writeLock(t, dir, "dead.lck", lockJSON(c.ProcessState.Pid()))
-	// Alive, but this test binary is not "rclone bisync <workdir>".
-	notRclone := writeLock(t, dir, "notrclone.lck", lockJSON(os.Getpid()))
-	// Alive and looks like rclone bisync on this workdir: $0=rclone, $1=bisync, $2=workdir.
-	sh := exec.Command("sh", "-c", "sleep 30; :", "rclone", "bisync", dir)
-	if err := sh.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { sh.Process.Kill(); sh.Wait() }) // only the PID we started
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if cl, ok := pidCmdline(sh.Process.Pid); ok && strings.Contains(cl, "bisync") {
-			break
-		}
-	}
-	live := writeLock(t, dir, "live.lck", lockJSON(sh.Process.Pid))
+	gone := deadPID(t)
+	dead := writeLock(t, dir, "dead.lck", lockJSON(gone))
+	// Alive, but another program.
+	notRclone := writeLock(t, dir, "notrclone.lck", lockJSON(running(t, "other").Process.Pid))
+	// Alive and looks like rclone bisync on this workdir.
+	live := writeLock(t, dir, "live.lck", lockJSON(running(t, "rclone", "bisync", dir).Process.Pid))
 	// The numeric form is accepted too.
-	deadNum := writeLock(t, dir, "deadnum.lck", fmt.Sprintf(`{"PID":%d}`, c.ProcessState.Pid()))
+	deadNum := writeLock(t, dir, "deadnum.lck", fmt.Sprintf(`{"PID":%d}`, gone))
 	bad := writeLock(t, dir, "bad.lck", "not json")
 	other := writeLock(t, dir, "keep.lst", "listing") // never touched
 

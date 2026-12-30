@@ -164,7 +164,7 @@ func TestTrashDirs(t *testing.T) {
 		seen[d] = true // kept (empty but not removed here) so the next call must pick another
 	}
 	// Non-empty trash dir is kept by Sync.
-	e.runner.RclonePath = writeTrashWriter(t, e)
+	e.runner.RclonePath = fakeProgram(t, t.TempDir(), "rclone", scenario{TrashFile: true})
 	r2 := e.sync(context.Background())
 	if _, err := os.Stat(filepath.Join(r2.TrashDir, "f")); err != nil {
 		t.Fatalf("non-empty trash dir removed: %v", err)
@@ -172,16 +172,6 @@ func TestTrashDirs(t *testing.T) {
 	if seen[r2.TrashDir] || r2.TrashDir == r1.TrashDir {
 		t.Fatal("trash dir reused")
 	}
-}
-
-// writeTrashWriter makes a fake rclone that puts a file into its --backup-dir1.
-func writeTrashWriter(t *testing.T, e *fakeEnv) string {
-	p := filepath.Join(t.TempDir(), "rclone")
-	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --backup-dir1 ]; then echo x > \"$2/f\"; fi; shift; done\n"
-	if err := os.WriteFile(p, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 func TestCancelGraceful(t *testing.T) {

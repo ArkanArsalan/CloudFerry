@@ -8,16 +8,18 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
-// The test binary doubles as a fake rclone: a wrapper script sets
-// CF_FAKE_SCENARIO to a JSON file and re-executes the test binary.
+// The test binary doubles as a fake rclone: started as "rclone" (or as "other",
+// a program of another name, or "engine") it plays scenario.json next to it.
 
 type scenario struct {
 	Lines      []string // written to stderr, one per line
@@ -29,14 +31,18 @@ type scenario struct {
 	TermExit   int  // if >0, exit with this code on SIGTERM
 	DumpTo     string
 	ReadyFile  string
+	TrashFile  bool              // put a file into the folder of --backup-dir1
+	CallsLog   string            // append the arguments of each call to this file
+	Listings   map[string]string // stdout for the call with these arguments
+	Failures   []string          // calls that fail with "permission denied"
 }
 
 // pdeathsigParent is the helper process body (set by a platform test file).
 var pdeathsigParent func()
 
 func TestMain(m *testing.M) {
-	if f := os.Getenv("CF_FAKE_SCENARIO"); f != "" {
-		runFake(f)
+	if n := testutil.ProgramName(); n == "rclone" || n == "other" || n == "engine" {
+		runFake(filepath.Join(filepath.Dir(os.Args[0]), "scenario.json"))
 		return
 	}
 	if os.Getenv("CF_PDEATHSIG_PARENT") != "" && pdeathsigParent != nil {
@@ -60,11 +66,34 @@ func runFake(file string) {
 		d, _ := json.Marshal(map[string]any{"args": os.Args[1:], "env": os.Environ()})
 		os.WriteFile(sc.DumpTo, d, 0o600)
 	}
+	// Ctrl+Break arrives as os.Interrupt on Windows.
+	stop := os.Signal(syscall.SIGTERM)
+	if runtime.GOOS == "windows" {
+		stop = os.Interrupt
+	}
 	termCh := make(chan os.Signal, 1)
+	if sc.IgnoreTerm || sc.TermExit > 0 {
+		signal.Notify(termCh, stop)
+	}
 	if sc.IgnoreTerm {
-		signal.Ignore(syscall.SIGTERM)
-	} else if sc.TermExit > 0 {
-		signal.Notify(termCh, syscall.SIGTERM)
+		termCh = nil // taken and never read
+	}
+	call := strings.Join(os.Args[1:], " ")
+	if sc.CallsLog != "" {
+		f, err := os.OpenFile(sc.CallsLog, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+		if err != nil {
+			os.Exit(99)
+		}
+		fmt.Fprintln(f, call)
+		f.Close()
+	}
+	if slices.Contains(sc.Failures, call) {
+		fmt.Fprintln(os.Stderr, "permission denied")
+		os.Exit(1)
+	}
+	fmt.Fprint(os.Stdout, sc.Listings[call])
+	if i := slices.Index(os.Args, "--backup-dir1"); sc.TrashFile && i > 0 {
+		os.WriteFile(filepath.Join(os.Args[i+1], "f"), []byte("x"), 0o600)
 	}
 	if sc.Stdout != "" {
 		fmt.Fprint(os.Stdout, sc.Stdout)
@@ -92,35 +121,18 @@ type fakeEnv struct {
 	t       *testing.T
 	runner  *Runner
 	req     engine.Request
-	scen    string
 	dump    string
 	ready   string
 	trashRt string
 }
 
-// newFake builds a Runner pointing at a wrapper script for scenario sc.
+// newFake builds a Runner pointing at a fake rclone that plays scenario sc.
 func newFake(t *testing.T, sc scenario) *fakeEnv {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fake rclone uses a shell wrapper")
-	}
 	dir := t.TempDir()
 	e := &fakeEnv{t: t, dump: filepath.Join(dir, "dump.json"), ready: filepath.Join(dir, "ready")}
 	sc.DumpTo, sc.ReadyFile = e.dump, e.ready
-	e.scen = filepath.Join(dir, "scenario.json")
-	b, _ := json.Marshal(sc)
-	if err := os.WriteFile(e.scen, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapper := filepath.Join(dir, "rclone")
-	script := fmt.Sprintf("#!/bin/sh\nCF_FAKE_SCENARIO='%s' exec '%s' \"$@\"\n", e.scen, exe)
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	wrapper := fakeProgram(t, dir, "rclone", sc)
 	local := filepath.Join(dir, "local")
 	os.Mkdir(local, 0o700)
 	filters := filepath.Join(dir, "filters.txt")
@@ -130,6 +142,19 @@ func newFake(t *testing.T, sc scenario) *fakeEnv {
 	e.req = engine.Request{Local: local, Dest: filepath.Join(dir, "remote"), WorkDir: filepath.Join(dir, "wd"),
 		TrashRoot: e.trashRt, FiltersFile: filters, MaxDeletePercent: 25}
 	return e
+}
+
+// fakeProgram puts a fake of this name into dir and returns its path.
+func fakeProgram(t *testing.T, dir, name string, sc scenario) string {
+	t.Helper()
+	b, err := json.Marshal(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scenario.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return testutil.SelfAs(t, dir, name)
 }
 
 func (e *fakeEnv) sync(ctx context.Context) engine.Result {

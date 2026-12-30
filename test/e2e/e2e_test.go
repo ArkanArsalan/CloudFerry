@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 var (
@@ -25,7 +27,14 @@ var (
 	rclonePath string
 )
 
+// The test binary also stands in for rclone (useWrapper) and, on Windows, for
+// the sender of Ctrl+Break (stopDaemon).
 func TestMain(m *testing.M) {
+	if testutil.ProgramName() == "rclone" {
+		rcloneWrapper()
+		return
+	}
+	runStopHelper()
 	os.Exit(testMain(m))
 }
 
@@ -47,6 +56,9 @@ func testMain(m *testing.M) int {
 	}
 	defer os.RemoveAll(dir)
 	binPath = filepath.Join(dir, "cloudferry")
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", binPath, "./cmd/cloudferry")
 	build.Dir = filepath.Join("..", "..")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -93,6 +105,7 @@ func env(t *testing.T) *testEnv {
 		"XDG_DATA_HOME=" + e.dataHome,
 		"XDG_RUNTIME_DIR=" + filepath.Join(root, "xr"),
 	}
+	e.environ = append(e.environ, systemEnv(t, root, e.home)...)
 	conf := fmt.Sprintf("[testremote]\ntype = alias\nremote = %s\n", e.remote)
 	if err := os.WriteFile(e.rc, []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
@@ -135,12 +148,13 @@ func (e *testEnv) cf(args ...string) (string, string, int) {
 	return out.String(), errb.String(), code
 }
 
-// startRun starts "cloudferry run" and returns a stop function that sends
-// SIGTERM to that PID only and asserts a clean exit.
+// startRun starts "cloudferry run" and returns a stop function that asks that
+// PID only to stop and asserts a clean exit.
 func (e *testEnv) startRun() func() {
 	e.t.Helper()
 	var errb bytes.Buffer
 	cmd := e.command("run")
+	cmd.SysProcAttr = daemonAttr()
 	cmd.Stdout, cmd.Stderr = &errb, &errb
 	if err := cmd.Start(); err != nil {
 		e.t.Fatal(err)
@@ -153,7 +167,9 @@ func (e *testEnv) startRun() func() {
 			return
 		}
 		stopped = true
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		if err := stopDaemon(cmd.Process); err != nil {
+			e.t.Errorf("cannot ask the daemon to stop: %v", err)
+		}
 		select {
 		case err := <-done:
 			if err != nil {
@@ -229,7 +245,7 @@ func files(t *testing.T, dir string) map[string]string {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, p)
-		m[rel] = string(b)
+		m[filepath.ToSlash(rel)] = string(b)
 		return nil
 	})
 	if err != nil {

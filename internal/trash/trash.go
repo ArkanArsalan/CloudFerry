@@ -20,6 +20,12 @@ const runStamp = "20060102T150405Z"
 
 var runIDRe = regexp.MustCompile(`^(\d{8}T\d{6}Z)-\d+$`)
 
+// Variables so that tests can act as another drive or a failing disk.
+var (
+	rename      = os.Rename
+	copyContent = io.Copy
+)
+
 // Item is one trashed file.
 type Item struct {
 	RunID   string    // directory name
@@ -225,7 +231,7 @@ func (t Trash) Restore(item Item, localRoot string) (restoredAs string, err erro
 	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(src, dst); err != nil {
+	if err := rename(src, dst); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return "", err
 		}
@@ -301,7 +307,7 @@ func (t Trash) Move(runID, rel, src string) error {
 	if _, err := os.Lstat(dst); err == nil {
 		return fmt.Errorf("trash: %s already exists in the trash", rel)
 	}
-	if err := os.Rename(src, dst); err != nil {
+	if err := rename(src, dst); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return err
 		}
@@ -358,7 +364,7 @@ func copyFile(src, dst string, fi fs.FileInfo) (err error) {
 			os.Remove(dst)
 		}
 	}()
-	if _, err = io.Copy(out, in); err != nil {
+	if _, err = copyContent(out, in); err != nil {
 		return err
 	}
 	if err = out.Sync(); err != nil { // the original is removed next: make the copy durable first

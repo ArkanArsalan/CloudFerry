@@ -1,5 +1,3 @@
-//go:build unix && !solaris && !illumos && !aix
-
 package journal
 
 import (
@@ -215,26 +213,14 @@ func TestPermissions(t *testing.T) {
 		c := startChild(t, "umask", "JQ_PATH="+p, "JQ_UMASK="+um)
 		c.waitLine(t, "done")
 		c.cmd.Wait()
-		chk := func(path string, want os.FileMode) {
-			st, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if st.Mode().Perm() != want {
-				t.Errorf("umask %s: %s mode %o want %o", um, path, st.Mode().Perm(), want)
-			}
-		}
-		chk(p, 0o600)
-		chk(filepath.Dir(p), 0o700)
-		chk(filepath.Join(root, "newdir"), 0o700)
+		checkPerm(t, p, 0o600)
+		checkPerm(t, filepath.Dir(p), 0o700)
+		checkPerm(t, filepath.Join(root, "newdir"), 0o700)
 	}
 	// pre-existing loose file is not tightened: observation
 	p := filepath.Join(t.TempDir(), "p.jsonl")
 	os.WriteFile(p, nil, 0o644)
 	j := openT(t, p)
 	j.Close()
-	st, _ := os.Stat(p)
-	if st.Mode().Perm() != 0o600 {
-		t.Errorf("pre-existing journal with mode %o is left as is (not tightened to 0600)", st.Mode().Perm())
-	}
+	checkPerm(t, p, 0o600)
 }

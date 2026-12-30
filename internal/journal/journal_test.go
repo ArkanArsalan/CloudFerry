@@ -55,12 +55,8 @@ func TestBasicsAndI6(t *testing.T) {
 	if len(pend) != 1 || pend[0].Seq != c || pend[0].OldPath != "o" {
 		t.Fatalf("I6 violated: %+v", pend)
 	}
-	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v", st.Mode())
-	}
-	if st, _ := os.Stat(filepath.Dir(p)); st.Mode().Perm() != 0o700 {
-		t.Fatalf("dir mode %v", st.Mode())
-	}
+	checkPerm(t, p, 0o600)
+	checkPerm(t, filepath.Dir(p), 0o700)
 	pend[0].Path = "changed" // copy semantics
 	if j.Pending()[0].Path != "n" {
 		t.Fatal("Pending not a copy")

@@ -20,16 +20,11 @@ import (
 // ClearStaleLock decodes it into an int, so every real lock is "unparsable"
 // and is never cleared (defect M01-1).
 func TestM01StaleLockWithRealRcloneFormat(t *testing.T) {
-	if _, ok := pidCmdline(os.Getpid()); !ok {
-		t.Skip("no process command lines on this platform")
-	}
-	c := exec.Command("true")
-	if err := c.Run(); err != nil {
-		t.Fatal(err)
-	}
+	needsProcessCheck(t)
+	gone := deadPID(t)
 	dir := t.TempDir()
 	lock := writeLock(t, dir, "pair.lck",
-		`{"Session":"`+dir+`/pair","PID":"`+itoa(c.ProcessState.Pid())+`","TimeRenewed":"2026-11-13T23:55:09.859205257+07:00","TimeExpires":"2226-09-26T23:55:09.8592053+07:00"}`)
+		`{"Session":"`+dir+`/pair","PID":"`+itoa(gone)+`","TimeRenewed":"2026-11-13T23:55:09.859205257+07:00","TimeExpires":"2226-09-26T23:55:09.8592053+07:00"}`)
 	removed, err := (&Runner{}).ClearStaleLock(dir)
 	if err != nil || !removed {
 		t.Fatalf("a lock of a dead PID in rclone's real format was not cleared: removed=%v err=%v", removed, err)
