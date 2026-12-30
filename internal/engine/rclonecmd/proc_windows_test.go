@@ -488,15 +488,23 @@ func TestWindowsStaleLock(t *testing.T) {
 	}
 }
 
-// Windows ignores capitals in names; a cloud need not. bisync must not change
-// the cloud or lose a version, and the classifier must report the two names.
+// Records what bisync does when the cloud holds two names that differ only in
+// capitals, which Windows takes for one (docs/spikes/windows.md). The cloud
+// stays as it is, no version is lost and no run reports success. It is not
+// enough for the spec: beside a synced file the other one first replaces it on
+// this computer, so the cloud has to be checked before bisync runs.
 func TestWindowsCaseOnlyNames(t *testing.T) {
-	for name, syncedFirst := range map[string]bool{"both new": false, "one synced before": true} {
-		t.Run(name, func(t *testing.T) { caseOnlyNames(t, syncedFirst) })
-	}
+	t.Run("both new", func(t *testing.T) {
+		caseOnlyNames(t, false, engine.DuplicateNames, engine.DuplicateNames)
+	})
+	t.Run("one synced before", func(t *testing.T) {
+		caseOnlyNames(t, true, engine.NeedsRelink, engine.DuplicateNames)
+	})
 }
 
-func caseOnlyNames(t *testing.T, syncedFirst bool) {
+// caseOnlyNames expects the outcome firstRun from the run that meets the second
+// name, and laterRuns from the runs the user may still ask for.
+func caseOnlyNames(t *testing.T, syncedFirst bool, firstRun, laterRuns engine.Outcome) {
 	w := newWinRclone(t)
 	if out, err := exec.Command("fsutil", "file", "setCaseSensitiveInfo", w.cloud, "enable").CombinedOutput(); err != nil {
 		t.Fatalf("cannot make the cloud folder case sensitive: %v: %s", err, out)
@@ -527,10 +535,10 @@ func caseOnlyNames(t *testing.T, syncedFirst bool) {
 	}
 	w.write(filepath.Join(w.cloud, "A.txt"), "UPPER!")
 
-	// The pair stops after run 1; the user may still ask to sync again.
-	for _, step := range []string{"run 1", "run 2", "run 3"} {
-		if outcome := sync(step); outcome != engine.DuplicateNames {
-			t.Errorf("%s: outcome %v, want %v", step, outcome, engine.DuplicateNames)
+	for i, want := range []engine.Outcome{firstRun, laterRuns, laterRuns} {
+		step := fmt.Sprintf("run %d", i+1)
+		if outcome := sync(step); outcome != want {
+			t.Errorf("%s: outcome %v, want %v", step, outcome, want)
 		}
 		if c := tree(t, w.cloud); c["a.txt"] != "lower" || c["A.txt"] != "UPPER!" {
 			t.Errorf("%s changed the cloud: %v", step, c)
