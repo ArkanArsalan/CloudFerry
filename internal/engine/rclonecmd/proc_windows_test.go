@@ -67,7 +67,7 @@ func waitHelper() {
 
 type consoleReport struct {
 	ConsoleVisible bool     // the console of the parent, shared with the child
-	Windows        []string // visible windows of the parent or the child
+	Windows        []string // visible windows that appeared, whoever owns them
 	Exit           int      // of the child, after terminate
 	Error          string
 }
@@ -83,6 +83,7 @@ func consoleHelper() {
 		fmt.Println(string(b))
 	}()
 	ready := os.Getenv("CF_READY")
+	before := visibleWindows()
 	c := exec.Command(os.Args[0])
 	c.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=wait")
 	if err := startChild(c); err != nil {
@@ -104,7 +105,12 @@ func consoleHelper() {
 	if w, _, _ := procTestConsoleWindow.Call(); w != 0 {
 		rep.ConsoleVisible = windows.IsWindowVisible(windows.HWND(w))
 	}
-	rep.Windows = visibleWindows(uint32(os.Getpid()), uint32(c.Process.Pid))
+	// A terminal program would own its window itself, so every new one counts.
+	for w, about := range visibleWindows() {
+		if _, ok := before[w]; !ok {
+			rep.Windows = append(rep.Windows, about)
+		}
+	}
 	if err := terminate(c.Process); err != nil {
 		rep.Error = err.Error()
 	}
@@ -112,14 +118,16 @@ func consoleHelper() {
 	rep.Exit = c.ProcessState.ExitCode()
 }
 
-func visibleWindows(pids ...uint32) (found []string) {
+// visibleWindows maps each visible window to its owner and class.
+func visibleWindows() map[windows.HWND]string {
+	found := map[windows.HWND]string{}
 	cb := windows.NewCallback(func(w windows.HWND, _ uintptr) uintptr {
-		var pid uint32
-		_, _ = windows.GetWindowThreadProcessId(w, &pid)
-		if slices.Contains(pids, pid) && windows.IsWindowVisible(w) {
+		if windows.IsWindowVisible(w) {
+			var pid uint32
+			_, _ = windows.GetWindowThreadProcessId(w, &pid)
 			class := make([]uint16, 256)
 			n, _ := windows.GetClassName(w, &class[0], int32(len(class)))
-			found = append(found, fmt.Sprintf("%d %s", pid, windows.UTF16ToString(class[:n])))
+			found[w] = fmt.Sprintf("%d %s", pid, windows.UTF16ToString(class[:n]))
 		}
 		return 1
 	})
