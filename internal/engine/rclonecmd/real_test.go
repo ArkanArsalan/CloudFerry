@@ -325,12 +325,15 @@ func TestRealFilterSemantics(t *testing.T) {
 		for _, n := range names {
 			files = append(files, "ign/"+n)
 		}
-		// Expected by path.Match on any element of the path.
+		// Expected by path.Match on any element of the path, for the pattern and
+		// for those the system adds to every filters file.
 		ex := map[string]bool{}
-		for _, f := range files {
-			for _, el := range strings.Split(f, "/") {
-				if ok, _ := path.Match(p, el); ok {
-					ex[f] = true
+		for _, q := range append([]string{p}, systemIgnores...) {
+			for _, f := range files {
+				for _, el := range strings.Split(f, "/") {
+					if ok, _ := path.Match(q, el); ok {
+						ex[f] = true
+					}
 				}
 			}
 		}

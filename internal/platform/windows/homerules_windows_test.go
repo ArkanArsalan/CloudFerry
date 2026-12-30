@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
 func setAttributes(t *testing.T, path string, attrs uint32) {
@@ -150,5 +152,38 @@ func TestHiddenLinks(t *testing.T) {
 	// What cannot be checked is an error.
 	if _, err := HiddenLinks(`C:\a<b`, names); err == nil {
 		t.Error("a folder that cannot be checked passed")
+	}
+}
+
+// The rules that leave the shortcuts out match any capitals with Go's case
+// folding (engine.ShortcutRules). Every other spelling that NTFS takes for one
+// of the names must be among them: it would be written through the junction.
+func TestShortcutRulesCoverWhatNTFSTakesForTheName(t *testing.T) {
+	d := t.TempDir()
+	proc := windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlUpcaseUnicodeChar")
+	upper := func(r rune) rune {
+		v, _, _ := proc.Call(uintptr(r))
+		return rune(uint16(v))
+	}
+	for _, name := range engine.ShortcutNames() {
+		mkdir(t, filepath.Join(d, name))
+		if _, err := os.Stat(filepath.Join(d, strings.ToLower(name))); err != nil {
+			t.Fatalf("this drive does not ignore capitals: %v", err)
+		}
+		rule := regexp.MustCompile("^(?:(?i)" + name + ")$")
+		for i, letter := range name { // the names are ASCII
+			want := upper(letter)
+			for r := rune(1); r <= 0xFFFF; r++ {
+				if r == letter || upper(r) != want {
+					continue
+				}
+				other := name[:i] + string(r) + name[i+1:]
+				_, err := os.Stat(filepath.Join(d, other))
+				t.Logf("%q (U+%04X) is %q: %v, left out: %v", other, r, name, err == nil, rule.MatchString(other))
+				if err == nil && !rule.MatchString(other) {
+					t.Errorf("%q is %q on this drive and is not left out", other, name)
+				}
+			}
+		}
 	}
 }

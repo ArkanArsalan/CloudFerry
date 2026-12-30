@@ -14,6 +14,7 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 func openCopy(t *testing.T, cl *api.Client, rel string) string {
@@ -130,6 +131,7 @@ func TestCloudPruneKeepsChangedCopies(t *testing.T) {
 // A folder name with "[" in it, as a Windows user name may have, is a name and
 // not a pattern: copies there are listed, pruned and cleaned up.
 func TestCloudCopiesInAFolderWithGlobCharacters(t *testing.T) {
+	testutil.NeedsShell(t) // the fake rclone
 	b := fakeCloud(t, `[{"Name":"a","Size":3}]`, `echo old > "$3"`)
 	b.openDir = filepath.Join(t.TempDir(), "open [1]")
 	j, err := b.CloudStartJob(t.Context(), "t", api.CloudJobRequest{Kind: api.JobOpen, Paths: []string{"a"}})
