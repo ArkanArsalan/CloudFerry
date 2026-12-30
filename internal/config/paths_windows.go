@@ -5,7 +5,40 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/windows"
 )
+
+// LongPath is p with the short 8.3 names Windows may use in it written out, so
+// that two spellings of one folder compare equal. The part of p that does not
+// exist, or cannot be read, stays as it is.
+func LongPath(p string) string {
+	rest := ""
+	for current := p; ; {
+		if long, err := longName(current); err == nil {
+			return filepath.Join(long, rest)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(current), rest)
+		current = parent
+	}
+}
+
+func longName(p string) (string, error) {
+	in, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return "", err
+	}
+	out := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(in, &out[0], uint32(len(out)))
+	if err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(out[:n]), nil
+}
 
 // foldPath ignores capital letters, as NTFS does by default.
 func foldPath(p string) string { return strings.ToUpper(p) }

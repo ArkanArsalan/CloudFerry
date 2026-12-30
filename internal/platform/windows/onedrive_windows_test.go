@@ -3,10 +3,15 @@ package windows
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
 )
 
 // testKey creates a key under HKCU\Software\CloudFerry-test-<random> and
@@ -94,5 +99,72 @@ func TestOneDriveRootsFailsOnAnUnreadableValue(t *testing.T) {
 	}
 	if got, err := oneDriveRoots(nil, root); err == nil {
 		t.Errorf("got %v and no error", got)
+	}
+}
+
+// Every folder inside a OneDrive folder is refused, and the folder itself and
+// every folder that holds one; only the home folder may hold one. The roots come
+// from the variables and from the accounts.
+func TestCheckCloudFolders(t *testing.T) {
+	home := config.LongPath(t.TempDir())
+	one := filepath.Join(home, "OneDrive")
+	work := filepath.Join(home, "Firm", "OneDrive - Firm")
+	for _, p := range []string{one, work, filepath.Join(home, "docs")} {
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := testKey(t, "Business1")
+	setValue(t, root+`\Business1`, work, false)
+	environ := []string{"UserProfile=" + home, "OneDrive=" + one}
+	for _, tt := range []struct{ path, want string }{
+		{one, "in a folder that OneDrive manages"},
+		{strings.ToUpper(filepath.Join(one, "sub")), "in a folder that OneDrive manages"},
+		{filepath.Join(work, "not", "there"), "in a folder that OneDrive manages"},
+		{filepath.Join(home, "Firm"), "holds a folder that OneDrive manages"},
+		{filepath.Dir(home), "holds a folder that OneDrive manages"},
+		{home, ""},
+		{strings.ToLower(home), ""},
+		{filepath.Join(home, "docs"), ""},
+		{filepath.Join(home, "OneDrive2"), ""},
+	} {
+		err := checkManaged(tt.path, environ, root)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: got %v, want %q", tt.path, err, tt.want)
+		}
+	}
+	// A home folder that is itself in OneDrive is refused.
+	if err := checkManaged(one, []string{"USERPROFILE=" + one, "OneDrive=" + one}, root); err == nil {
+		t.Error("the OneDrive folder passed as a home folder")
+	}
+}
+
+// Accounts that cannot be read are a refusal, never an empty list.
+func TestCheckCloudFoldersRefusesWhatItCannotRead(t *testing.T) {
+	root := testKey(t, "Personal")
+	k, err := registry.OpenKey(registry.CURRENT_USER, root+`\Personal`, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	if err := k.SetDWordValue("UserFolder", 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManaged(t.TempDir(), nil, root); err == nil || !strings.Contains(err.Error(), "cannot tell which folders") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// CheckSyncDir reads the variables of this process.
+func TestCheckSyncDirRefusesAOneDriveFolder(t *testing.T) {
+	d := config.LongPath(t.TempDir())
+	t.Setenv("OneDriveConsumer", filepath.Join(d, "cloud"))
+	for _, p := range []string{filepath.Join(d, "cloud"), filepath.Join(d, "cloud", "docs"), d} {
+		if err := CheckSyncDir(p); err == nil || !strings.Contains(err.Error(), "OneDrive") {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if err := CheckSyncDir(filepath.Join(d, "docs")); err != nil {
+		t.Errorf("a folder beside it: %v", err)
 	}
 }

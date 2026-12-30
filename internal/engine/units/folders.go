@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -80,6 +81,7 @@ func needPaths(pr engine.LinkRequest) error {
 // lines of its filters file) match a top-level folder name.
 func ignoreMatcher(filters []byte) func(string) bool {
 	var pats []string
+	var exprs []*regexp.Regexp // the "{{...}}" lines, which only CloudFerry writes
 	for _, line := range strings.Split(string(filters), "\n") {
 		p, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "- ")
 		if !ok || p == "" || strings.HasSuffix(p, "/**") {
@@ -89,9 +91,20 @@ func ignoreMatcher(filters []byte) func(string) bool {
 		if strings.Contains(p, "/") {
 			continue
 		}
+		if inner, ok := strings.CutPrefix(p, "{{"); ok && strings.HasSuffix(inner, "}}") {
+			if re, err := regexp.Compile("^(?:" + strings.TrimSuffix(inner, "}}") + ")$"); err == nil {
+				exprs = append(exprs, re)
+				continue
+			}
+		}
 		pats = append(pats, p)
 	}
 	return func(name string) bool {
+		for _, re := range exprs {
+			if re.MatchString(name) {
+				return true
+			}
+		}
 		for _, p := range pats {
 			if ok, _ := path.Match(p, name); ok {
 				return true
@@ -233,6 +246,11 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 	}
 	sort.Slice(folders, func(i, j int) bool { return folders[i].Name < folders[j].Name })
 	return st.Mode, folders, nil
+}
+
+// FiltersFile is the filters file of the unit of a folder, next to the pair's.
+func FiltersFile(pairFilters, folder string) string {
+	return unitFiltersPath(pairFilters, FolderID(folder))
 }
 
 // unitReq is the link request of one unit. folder is "" for the root unit.

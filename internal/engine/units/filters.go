@@ -3,6 +3,8 @@ package units
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
 // rootExcludes are the fixed lines that keep the root unit out of every
@@ -39,6 +41,9 @@ func folderFilters(pair []byte, folder string) ([]byte, error) {
 			continue
 		}
 		text := strings.TrimRight(line, "\r\n")
+		if engine.IsShortcutRule(text) { // of the top of the pair only
+			continue
+		}
 		if len(text) < 3 || (text[0] != '+' && text[0] != '-') || text[1] != ' ' || text[2] != '/' {
 			out.WriteString(strings.TrimRight(line, "\r\n") + "\n")
 			continue

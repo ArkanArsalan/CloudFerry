@@ -98,3 +98,24 @@ func TestSyncPassesEffectivePercent(t *testing.T) {
 		t.Error("no --max-delete")
 	}
 }
+
+// A work dir with characters that a glob reads as a pattern: the listings are
+// still found (the delete guard) and rewritten (newest wins).
+func TestListingsInAFolderWithGlobCharacters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state [1]")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeListing(t, dir, 10)
+	if got := effectiveMaxDelete(dir, 25); got != 40 {
+		t.Errorf("effective percent %d, want 40", got)
+	}
+	dropFromListings(dir, []string{"f1"})
+	b, err := os.ReadFile(filepath.Join(dir, "a..b.path1.lst"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"f1"`) || !strings.Contains(string(b), `"f2"`) {
+		t.Errorf("listing not rewritten:\n%s", b)
+	}
+}

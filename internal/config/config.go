@@ -810,26 +810,38 @@ func checkHomeLocal(local string, env Env, rcloneConfig string) []error {
 	if isRoot(local) {
 		fail("must not be the file system root")
 	}
+	long, syncErr := checkedLongPath(local, env)
 	for _, d := range []struct{ name, dir string }{
 		{"config", env.Dirs.Config}, {"state", env.Dirs.State},
 		{"data", env.Dirs.Data}, {"runtime", env.Dirs.Runtime},
 	} {
-		if localWithin(local, filepath.Clean(d.dir)) {
+		if localWithin(long, LongPath(filepath.Clean(d.dir))) {
 			fail("must not be equal to or inside CloudFerry's %s directory %s", d.name, d.dir)
 		}
 	}
 	if rcloneConfig != "" {
 		rc := filepath.Clean(rcloneConfig)
-		if SamePath(filepath.Dir(rc), local) && !strings.HasPrefix(filepath.Base(rc), ".") {
+		if SamePath(LongPath(filepath.Dir(rc)), long) && !strings.HasPrefix(filepath.Base(rc), ".") {
 			fail("the rclone config file %s holds credentials and would be uploaded as a file of your home folder: move it into a hidden or CloudFerry folder", rcloneConfig)
 		}
 	}
-	if env.CheckSyncDir == nil {
-		fail("cannot check the folder: no sync-folder check configured")
-	} else if err := env.CheckSyncDir(local); err != nil {
-		fail("not usable as a sync folder: %v", err)
+	if syncErr != nil {
+		errs = append(errs, syncErr)
 	}
 	return errs
+}
+
+// checkedLongPath runs env.CheckSyncDir on local and returns the long form of
+// local to compare with. Only a folder that passed is looked at again: nothing
+// on a network drive is opened.
+func checkedLongPath(local string, env Env) (string, error) {
+	if env.CheckSyncDir == nil {
+		return local, errors.New("cannot check the folder: no sync-folder check configured")
+	}
+	if err := env.CheckSyncDir(local); err != nil {
+		return local, fmt.Errorf("not usable as a sync folder: %v", err)
+	}
+	return LongPath(local), nil
 }
 
 // checkLocal is the part of CheckLocal that does not depend on other pairs.
@@ -841,13 +853,14 @@ func checkLocal(local string, env Env, rcloneConfig string) []error {
 	fail := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf(format, args...))
 	}
+	long, syncErr := checkedLongPath(local, env)
 	if isRoot(local) {
 		fail("must not be the file system root")
 	} else {
 		home := filepath.Clean(env.Dirs.Home)
-		if SamePath(local, home) {
+		if homeLong := LongPath(home); SamePath(long, homeLong) {
 			fail("must not be the home directory itself")
-		} else if localWithin(home, local) {
+		} else if localWithin(homeLong, long) {
 			fail("must not contain the home directory %s", home)
 		}
 	}
@@ -855,17 +868,15 @@ func checkLocal(local string, env Env, rcloneConfig string) []error {
 		{"config", env.Dirs.Config}, {"state", env.Dirs.State},
 		{"data", env.Dirs.Data}, {"runtime", env.Dirs.Runtime},
 	} {
-		if pathsOverlap(local, filepath.Clean(d.dir)) {
+		if dir := LongPath(filepath.Clean(d.dir)); localWithin(long, dir) || localWithin(dir, long) {
 			fail("must not be equal to, inside or contain CloudFerry's %s directory %s", d.name, d.dir)
 		}
 	}
-	if rcloneConfig != "" && localWithin(filepath.Clean(rcloneConfig), local) {
+	if rcloneConfig != "" && localWithin(LongPath(filepath.Clean(rcloneConfig)), long) {
 		fail("must not contain the rclone config file %s: it holds credentials and must not be inside a sync folder", rcloneConfig)
 	}
-	if env.CheckSyncDir == nil {
-		fail("cannot check the folder: no sync-folder check configured")
-	} else if err := env.CheckSyncDir(local); err != nil {
-		fail("not usable as a sync folder: %v", err)
+	if syncErr != nil {
+		errs = append(errs, syncErr)
 	}
 	return errs
 }

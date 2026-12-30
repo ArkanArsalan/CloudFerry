@@ -64,8 +64,14 @@ func (m *Manager) ListHome(pr engine.LinkRequest) (mode string, out []HomeFolder
 			continue
 		}
 		hf := HomeFolder{Name: n, State: "off"}
-		if i := indexOf(st.Units, n); i >= 0 && st.Units[i].On && st.Units[i].Home != "" {
+		i := indexOf(st.Units, n)
+		on := i >= 0 && st.Units[i].On && st.Units[i].Home != ""
+		if hidden(e) && !on { // one that is on stays listed, so that it can be switched off
+			continue
+		}
+		if on {
 			hf.State, hf.Outcome = "on", st.Units[i].LastOutcome
+			hf.Note = leftOutNote(pr.FiltersFile, st.Units[i].ID)
 		} else if _, err := m.homeJob(context.Background(), pr, n, true, false); err != nil {
 			hf.Reason = err.Error()
 		}
@@ -89,8 +95,14 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 	if strings.HasPrefix(name, ".") {
 		return engine.LinkRequest{}, refuse("%s is a hidden folder; only visible folders of your home folder can be switched on", name)
 	}
-	if m.HomeDir != "" && isMount(filepath.Join(m.HomeDir, name)) {
-		return engine.LinkRequest{}, refuse("%s", mountReason)
+	if m.HomeDir != "" {
+		p := filepath.Join(m.HomeDir, name)
+		if isMount(p) {
+			return engine.LinkRequest{}, refuse("%s", mountReason)
+		}
+		if why := refusal(name, p); why != "" {
+			return engine.LinkRequest{}, refuse("%s", why)
+		}
 	}
 	st, err := Store{pr.WorkDir}.Load()
 	if err != nil {
@@ -262,7 +274,7 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 	for _, e := range ents {
 		n := e.Name()
 		switch {
-		case strings.HasPrefix(n, ".") || ignored(n):
+		case strings.HasPrefix(n, ".") || ignored(n) || hidden(e):
 		case e.Type().IsDir() && checkFolder(n) == nil:
 			local[n] = true
 		case e.Type().IsRegular():
@@ -311,11 +323,16 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 		}
 		if i := indexOf(st.Units, n); i >= 0 && st.Units[i].On && st.Units[i].Home != "" {
 			hf.State, hf.Outcome = "on", st.Units[i].LastOutcome
+			hf.Note = leftOutNote(pr.FiltersFile, st.Units[i].ID)
 		} else if hf.Where != "cloud" {
 			if _, err := m.homeJob(ctx, pr, n, true, false); err != nil {
 				hf.Reason = err.Error()
 			} else if hf.Where == "both" && (contains(st.Held, n) || st.Baselined && !seen[n]) {
 				hf.Note = "A folder with this name already exists in the cloud. Switching it on checks both sides first; nothing starts until you press Start."
+			}
+		} else if p := filepath.Join(m.HomeDir, n); !isMount(p) {
+			if why := refusal(n, p); why != "" {
+				hf.Reason, hf.Note = why, ""
 			}
 		}
 		out.Folders = append(out.Folders, hf)
@@ -354,10 +371,14 @@ func (m *Manager) rootJob(pr engine.LinkRequest) (engine.LinkRequest, error) {
 	if err != nil {
 		return engine.LinkRequest{}, err
 	}
+	filters := homeRootFilters(pairFilters)
+	if err := checkRootFiles(real, filters); err != nil {
+		return engine.LinkRequest{}, refuse("%v", err)
+	}
 	req := unitReq(pr, "")
 	req.TopLevelOnly = true
 	req.Quick, req.OnCheck = pr.Quick, pr.OnCheck
-	if err := writeIfChanged(req.FiltersFile, homeRootFilters(pairFilters)); err != nil {
+	if err := writeIfChanged(req.FiltersFile, filters); err != nil {
 		return engine.LinkRequest{}, err
 	}
 	if _, err := moveAside(req.WorkDir, "old", stamp()); err != nil { // D-040 (3): always a fresh first link
@@ -495,7 +516,7 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 		fresh = nil
 	}
 	for _, n := range fresh {
-		if twins[n] != "" || isMount(filepath.Join(e.HomeDir, n)) {
+		if p := filepath.Join(e.HomeDir, n); twins[n] != "" || isMount(p) || refusal(n, p) != "" {
 			hold(n)
 			continue
 		}

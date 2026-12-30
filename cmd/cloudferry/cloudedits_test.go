@@ -127,6 +127,31 @@ func TestCloudPruneKeepsChangedCopies(t *testing.T) {
 	}
 }
 
+// A folder name with "[" in it, as a Windows user name may have, is a name and
+// not a pattern: copies there are listed, pruned and cleaned up.
+func TestCloudCopiesInAFolderWithGlobCharacters(t *testing.T) {
+	b := fakeCloud(t, `[{"Name":"a","Size":3}]`, `echo old > "$3"`)
+	b.openDir = filepath.Join(t.TempDir(), "open [1]")
+	j, err := b.CloudStartJob(t.Context(), "t", api.CloudJobRequest{Kind: api.JobOpen, Paths: []string{"a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCond(t, "the open", func() bool { return jobState(b, j.ID).State == api.JobDone })
+	local := jobState(b, j.ID).Results[0]
+	if l, err := b.CloudEdits(t.Context(), "t"); err != nil || len(l) != 1 || l[0].Local != local {
+		t.Fatalf("edits %+v %v", l, err)
+	}
+	snapshot := filepath.Join(b.openDir, snapshotPrefix+"left")
+	writeFile(t, snapshot, "x")
+	removeUploadSnapshots(b.openDir)
+	week := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(filepath.Dir(local), week, week)
+	b.pruneCopies()
+	if exists(snapshot) || exists(filepath.Dir(local)) {
+		t.Errorf("left behind: snapshot %v, copy %v", exists(snapshot), exists(filepath.Dir(local)))
+	}
+}
+
 func TestCloudDeleteNeedsTheRealRemoteType(t *testing.T) {
 	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, "exit 1")
 	list := func() string {

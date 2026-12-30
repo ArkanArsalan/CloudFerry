@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // DeleteFloor is the number of deletes that never trip the delete guard
@@ -56,7 +58,7 @@ func effectiveMaxDelete(workdir string, configured int) int {
 func listingEntries(workdir string) int {
 	var files []string
 	for _, pat := range []string{"*.path1.lst", "*.path2.lst"} {
-		m, err := filepath.Glob(filepath.Join(workdir, pat))
+		m, err := filepath.Glob(filepath.Join(fsutil.GlobEscape(workdir), pat))
 		if err != nil {
 			return 0
 		}

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
 )
 
 // OneDrive is named here although provider names belong in internal/provider:
@@ -16,6 +18,37 @@ import (
 
 // oneDriveAccounts holds one key per signed-in account, under HKEY_CURRENT_USER.
 const oneDriveAccounts = `Software\Microsoft\OneDrive\Accounts`
+
+// checkCloudFolders refuses a folder that OneDrive manages: one inside a
+// OneDrive folder, that folder itself, or a folder that holds one. The home
+// folder itself may hold one: in home mode its folders are judged one by one
+// (and no ordinary pair may be the home folder). Folders that cannot be read are
+// a refusal.
+func checkCloudFolders(path string, environ []string) error {
+	return checkManaged(path, environ, oneDriveAccounts)
+}
+
+func checkManaged(path string, environ []string, accountsKey string) error {
+	roots, err := oneDriveRoots(environ, accountsKey)
+	if err != nil {
+		return fmt.Errorf("CloudFerry cannot tell which folders OneDrive manages, so it does not sync %s (%v)", path, err)
+	}
+	home := ""
+	for _, e := range environ {
+		if name, value, ok := strings.Cut(e, "="); ok && strings.EqualFold(name, "USERPROFILE") {
+			home = value
+		}
+	}
+	for _, root := range roots {
+		switch {
+		case config.LocalWithin(path, root):
+			return fmt.Errorf("%s is in a folder that OneDrive manages (%s), so CloudFerry does not sync it", path, root)
+		case config.LocalWithin(root, path) && !config.SamePath(config.LongPath(path), config.LongPath(home)):
+			return fmt.Errorf("%s holds a folder that OneDrive manages (%s), so CloudFerry does not sync it", path, root)
+		}
+	}
+	return nil
+}
 
 // OneDriveRoots lists the folders that OneDrive manages, sorted: those named by
 // the OneDrive* variables of environ (as os.Environ returns it) and by the

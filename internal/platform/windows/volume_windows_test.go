@@ -41,6 +41,8 @@ func TestJudgeVolume(t *testing.T) {
 		{"MMC card", facts(func(f *volumeFacts) { f.busType = busMMC }), "memory card"},
 		{"virtual disk", facts(func(f *volumeFacts) { f.busType = busVirtual }), "virtual"},
 		{"mounted VHD file", facts(func(f *volumeFacts) { f.busType = busFileBackedVirtual }), "virtual"},
+		{"unknown bus", facts(func(f *volumeFacts) { f.busType = 0 }), "cannot tell"},
+		{"iSCSI disk", facts(func(f *volumeFacts) { f.busType = 9 }), "network"},
 		{"substituted drive", facts(func(f *volumeFacts) { f.device = `\??\C:\Users\Ann` }), "substituted"},
 		{"FAT32", facts(func(f *volumeFacts) { f.fileSystem = "FAT32" }), "FAT32"},
 		{"exFAT", facts(func(f *volumeFacts) { f.fileSystem = "exFAT" }), "exFAT"},
@@ -60,7 +62,7 @@ func TestCheckSyncDirForms(t *testing.T) {
 		return fixedNTFS, nil
 	}
 	for _, p := range []string{"", "docs", `\docs`, "C:docs", `C:\`, `\\server\share`, `\\server\share\docs`, `\\?\C:\docs`, `\\.\C:\docs`} {
-		if err := checkSyncDir(p, never); err == nil {
+		if err := checkSyncDir(p, never, unmanaged); err == nil {
 			t.Errorf("%q passed", p)
 		}
 	}
@@ -68,11 +70,24 @@ func TestCheckSyncDirForms(t *testing.T) {
 
 func TestCheckSyncDirRefusesWhatItCannotCheck(t *testing.T) {
 	boom := errors.New("boom")
-	err := checkSyncDir(t.TempDir(), func(string) (volumeFacts, error) { return volumeFacts{}, boom })
+	err := checkSyncDir(t.TempDir(), func(string) (volumeFacts, error) { return volumeFacts{}, boom }, unmanaged)
+	if !errors.Is(err, boom) {
+		t.Errorf("got %v", err)
+	}
+	// The same for the folders that another cloud program manages.
+	d := t.TempDir()
+	err = checkSyncDir(d, readVolume, func(p string) error {
+		if p != filepath.Clean(d) {
+			t.Errorf("asked about %s, want %s", p, d)
+		}
+		return boom
+	})
 	if !errors.Is(err, boom) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func unmanaged(string) error { return nil }
 
 func TestCheckSyncDirOnThisDrive(t *testing.T) {
 	d := t.TempDir()

@@ -1,9 +1,12 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func windowsEnv() Env {
@@ -94,5 +97,62 @@ func TestWindowsTildeWithBackslash(t *testing.T) {
 		if got := cfg.Pairs[0].Local; got != `C:\Users\Ann\Documents` {
 			t.Errorf("%s: %s", in, got)
 		}
+	}
+}
+
+// shortName is the 8.3 form of an existing path.
+func shortName(t *testing.T, p string) string {
+	t.Helper()
+	in, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(in, &buf[0], uint32(len(buf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+// The environment may name CloudFerry's folders by their short 8.3 names: a
+// sync folder that holds them or lies in them is still refused.
+func TestWindowsShortNamesDoNotHideAnOverlap(t *testing.T) {
+	base := LongPath(t.TempDir())
+	long := filepath.Join(base, "a folder with a long name")
+	data := filepath.Join(long, "CloudFerry data folder")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	short := shortName(t, data)
+	if short == data {
+		t.Fatalf("this drive keeps no short names, so the test proves nothing: %s", data)
+	}
+	if got := LongPath(short); !strings.EqualFold(got, data) {
+		t.Errorf("LongPath(%s) = %s, want %s", short, got, data)
+	}
+	if got := LongPath(filepath.Join(short, "not there", "yet")); !strings.EqualFold(got, filepath.Join(data, "not there", "yet")) {
+		t.Errorf("a path that does not exist yet: %s", got)
+	}
+	env := windowsEnv()
+	env.Dirs.Data = short
+	for _, local := range []string{long, data, filepath.Join(data, "inside")} {
+		errs := CheckLocal(local, env, nil, "")
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "CloudFerry's data") {
+			t.Errorf("%s: %v", local, errs)
+		}
+	}
+	if errs := CheckLocal(filepath.Join(base, "other"), env, nil, ""); len(errs) != 0 {
+		t.Errorf("another folder: %v", errs)
+	}
+	// Written by hand in the short form, against the long folders.
+	env.Dirs.Data = data
+	if errs := CheckLocal(shortName(t, long), env, nil, ""); len(errs) != 1 {
+		t.Errorf("a short sync folder: %v", errs)
+	}
+	// The home folder of a home mode pair must not lie in a CloudFerry folder.
+	env.Dirs.Data = short
+	if errs := CheckHomeLocal(filepath.Join(data, "home"), env, nil); len(errs) != 1 {
+		t.Errorf("home inside a CloudFerry folder: %v", errs)
 	}
 }

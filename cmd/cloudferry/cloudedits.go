@@ -274,7 +274,7 @@ func (b *daemonBackend) pruneOpenCache(ctx context.Context) {
 func (b *daemonBackend) pruneCopies() {
 	b.editMu.Lock()
 	defer b.editMu.Unlock()
-	dirs, _ := filepath.Glob(filepath.Join(b.openDir, "*", "*"))
+	dirs, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(b.openDir), "*", "*"))
 	for _, dir := range dirs {
 		fi, err := os.Lstat(dir)
 		if err != nil || !fi.IsDir() || time.Since(fi.ModTime()) <= openKeepFor {
@@ -304,7 +304,7 @@ func removeUploadSnapshots(openDir string) {
 	if openDir == "" {
 		return
 	}
-	old, _ := filepath.Glob(filepath.Join(openDir, snapshotPrefix+"*"))
+	old, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(openDir), snapshotPrefix+"*"))
 	for _, p := range old {
 		_ = os.RemoveAll(p)
 	}
@@ -345,7 +345,7 @@ func (b *daemonBackend) CloudEdits(ctx context.Context, name string) (_ []api.Cl
 		return out, nil
 	}
 	b.editMu.Lock()
-	files, _ := filepath.Glob(filepath.Join(b.openDir, d.pair.Name, "*.json"))
+	files, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(b.openDir), d.pair.Name, "*.json"))
 	for _, f := range files {
 		dir := strings.TrimSuffix(f, ".json")
 		rec, ok := readEdit(dir)

@@ -44,6 +44,9 @@ type Runner struct {
 	PasswordCommand string
 	// InnerMounts lists mount points strictly inside local. nil skips the check (tests).
 	InnerMounts func(local string) ([]string, error)
+	// Shortcuts names the hidden folder shortcuts that lie directly in local
+	// (engine.ShortcutNames). nil: the system has none.
+	Shortcuts func(local string) ([]string, error)
 	// DuplicatePlace names the cloud folder of dest in the message about two
 	// items with one name. "" means that cloud cannot hold them, so rclone's
 	// duplicate lines change nothing there. nil: every duplicate stops.
@@ -170,13 +173,9 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if err := ctx.Err(); err != nil {
 		return engine.Result{}, err
 	}
-	if r.InnerMounts != nil && !req.TopLevelOnly {
-		mounts, err := r.InnerMounts(req.Local)
-		if err != nil {
-			return engine.Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
-		}
-		if len(mounts) > 0 {
-			return engine.Result{}, &engine.InnerMountError{Mounts: mounts}
+	if !req.TopLevelOnly {
+		if err := r.checkMounts(req.Local, req.FiltersFile); err != nil {
+			return engine.Result{}, err
 		}
 	}
 	if err := os.MkdirAll(req.WorkDir, 0o700); err != nil {
@@ -198,6 +197,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if err == nil {
 		r.trashLosers(req, &res)
 	}
+	reportLeftOut(req.FiltersFile, &res)
 	return res, err
 }
 
