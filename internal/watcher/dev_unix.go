@@ -15,3 +15,6 @@ func deviceOf(_ string, fi os.FileInfo) (uint64, bool) {
 	}
 	return uint64(st.Dev), true //nolint:unconvert // Dev is int32 on some platforms
 }
+
+// sameVolume compares two results of deviceOf.
+func sameVolume(a, b uint64) bool { return a == b }

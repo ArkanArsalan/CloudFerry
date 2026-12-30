@@ -38,6 +38,17 @@ type Event struct {
 
 const eventBuffer = 1024
 
+// source is what tells a Watcher about changes: fsnotify, or on Windows one
+// watch on the root (see recursive).
+type source interface {
+	Add(dir string) error
+	Remove(dir string) error
+	Close() error
+}
+
+// errSourceEnded marks an error after which the source reports nothing more.
+var errSourceEnded = errors.New("watcher: watching stopped")
+
 // Watcher watches a directory tree recursively.
 type Watcher struct {
 	root    string
@@ -50,8 +61,9 @@ type Watcher struct {
 	shallow   bool // watch only the root directory, never a folder inside it (D-048)
 	events    chan Event
 
-	fsw  *fsnotify.Watcher
+	src  source
 	dirs map[string]bool // relative paths of watched directories (Run goroutine only)
+	off  map[string]bool // relative paths of directories not entered (Run goroutine only)
 
 	mu      sync.Mutex
 	skipped []string
@@ -86,6 +98,7 @@ func New(root string, ignore []string) (*Watcher, error) {
 		rootDev: dev,
 		events:  make(chan Event, eventBuffer),
 		dirs:    make(map[string]bool),
+		off:     make(map[string]bool),
 	}, nil
 }
 
@@ -178,20 +191,20 @@ func (w *Watcher) Run(ctx context.Context) error {
 	w.mu.Unlock()
 	defer close(w.events)
 
-	fsw, err := fsnotify.NewWatcher()
+	src, evs, errs, err := newSource(w.shallow)
 	if err != nil {
 		return err
 	}
-	defer fsw.Close()
-	w.fsw = fsw
+	defer src.Close()
+	w.src = src
 
 	if err := w.scan(ctx, "", true); err != nil {
 		return err
 	}
-	return w.loop(ctx, fsw.Events, fsw.Errors)
+	return w.loop(ctx, evs, errs)
 }
 
-// loop pumps fsnotify events until ctx is done or a fatal condition occurs.
+// loop pumps the source's events until ctx is done or a fatal condition occurs.
 func (w *Watcher) loop(ctx context.Context, evs <-chan fsnotify.Event, errs <-chan error) error {
 	for {
 		select {
@@ -211,14 +224,20 @@ func (w *Watcher) loop(ctx context.Context, evs <-chan fsnotify.Event, errs <-ch
 				return errors.New("watcher: fsnotify error channel closed")
 			}
 			w.handleError(ctx, err)
+			if errors.Is(err, errSourceEnded) {
+				return err
+			}
 		}
 	}
 }
 
-// handleError reports any fsnotify error, including queue overflow, as
+// handleError reports any error of the source, including queue overflow, as
 // "unknown changes". Nothing is dropped silently.
 func (w *Watcher) handleError(ctx context.Context, err error) {
 	w.setErr(err)
+	if recursive {
+		clear(w.off) // the events that would lift a skip may be among the lost ones
+	}
 	w.emit(ctx, OpOverflow, "", false)
 }
 
@@ -236,14 +255,14 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 		}
 		return nil
 	}
-	if w.ignored(rel) {
+	if w.ignored(rel) || recursive && w.notEntered(rel) {
 		return nil
 	}
 	switch {
 	case ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename):
 		wasDir := w.dropTree(rel)
-		if !w.emit(ctx, OpRemove, rel, wasDir) {
-			return nil
+		if !w.emit(ctx, OpRemove, rel, wasDir) || recursive {
+			return nil // one recursive watch reports a recreation itself
 		}
 		// A directory may have been recreated (rename-over, quick rm+mkdir)
 		// without a Create event we could act on: pick it up now.
@@ -254,6 +273,7 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 			return w.scan(ctx, rel, false)
 		}
 	case ev.Has(fsnotify.Create):
+		delete(w.off, rel) // judged again
 		if w.SkipMount != nil && w.SkipMount(ev.Name) {
 			w.skip(rel)
 			return nil
@@ -268,7 +288,7 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 			return nil
 		}
 		if !w.sameDevice(ev.Name, fi) {
-			w.skip(rel)
+			w.skipOtherDevice(ctx, rel)
 			return nil
 		}
 		if !w.emit(ctx, OpCreate, rel, true) {
@@ -279,6 +299,11 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 		}
 		return w.scan(ctx, rel, false)
 	case ev.Has(fsnotify.Write):
+		// A recursive watch also calls a folder written when its entries
+		// change; those are reported themselves.
+		if recursive && w.isDir(rel, ev.Name) {
+			return nil
+		}
 		w.emit(ctx, OpWrite, rel, false)
 	}
 	return nil
@@ -290,18 +315,47 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 func SameDevice(root string, rootFi os.FileInfo, path string, fi os.FileInfo) bool {
 	r, ok1 := deviceOf(root, rootFi)
 	d, ok2 := deviceOf(path, fi)
-	return !ok1 || !ok2 || r == d
+	return !ok1 || !ok2 || sameVolume(r, d)
 }
 
 func (w *Watcher) sameDevice(path string, fi os.FileInfo) bool {
 	d, ok := deviceOf(path, fi)
-	return !ok || d == w.rootDev
+	return !ok || sameVolume(w.rootDev, d)
 }
 
 func (w *Watcher) skip(rel string) {
+	w.off[rel] = true
 	w.mu.Lock()
 	w.skipped = append(w.skipped, rel)
 	w.mu.Unlock()
+}
+
+// skipOtherDevice skips a folder found after the initial walk. A recursive
+// source leaves mounted folders out by itself, so there this happens only when
+// the volume cannot be told: what goes on inside may be missed.
+func (w *Watcher) skipOtherDevice(ctx context.Context, rel string) {
+	w.skip(rel)
+	if recursive {
+		w.emit(ctx, OpOverflow, "", false)
+	}
+}
+
+// notEntered reports whether rel lies inside a directory that is not entered.
+func (w *Watcher) notEntered(rel string) bool {
+	for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
+		if w.off[dir] {
+			return true
+		}
+	}
+	return false
+}
+
+// isDir asks the file system, and what was seen before if the path is gone.
+func (w *Watcher) isDir(rel, abs string) bool {
+	if fi, err := os.Lstat(abs); err == nil {
+		return fi.IsDir()
+	}
+	return w.dirs[rel]
 }
 
 // scan adds a watch for the directory rel and then walks it, adding watches
@@ -313,7 +367,7 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	if err := w.fsw.Add(w.abs(rel)); err != nil {
+	if err := w.src.Add(w.abs(rel)); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil // vanished
 		}
@@ -346,7 +400,11 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 			continue
 		}
 		if fi, err := e.Info(); err == nil && !w.sameDevice(w.abs(child), fi) {
-			w.skip(child)
+			if initial {
+				w.skip(child)
+			} else {
+				w.skipOtherDevice(ctx, child)
+			}
 			continue
 		}
 		if !initial && !w.emit(ctx, OpCreate, child, true) {
@@ -383,8 +441,13 @@ func (w *Watcher) dropTree(rel string) bool {
 	prefix := rel + "/"
 	for d := range w.dirs {
 		if d == rel || strings.HasPrefix(d, prefix) {
-			_ = w.fsw.Remove(w.abs(d)) // may already be gone with the directory
+			_ = w.src.Remove(w.abs(d)) // may already be gone with the directory
 			delete(w.dirs, d)
+		}
+	}
+	for d := range w.off {
+		if d == rel || strings.HasPrefix(d, prefix) {
+			delete(w.off, d)
 		}
 	}
 	return wasDir

@@ -2,14 +2,19 @@ package watcher
 
 import (
 	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
+	"github.com/fsnotify/fsnotify"
 	"golang.org/x/sys/windows"
 )
 
@@ -319,5 +324,130 @@ func TestWindowsStopWhileFilesChange(t *testing.T) {
 		if err := os.RemoveAll(h.root); err != nil {
 			t.Fatalf("the folder is still held: %v", err)
 		}
+	}
+}
+
+// notify builds the FILE_NOTIFY_INFORMATION data of one read.
+func notify(records ...record) []byte {
+	var out []byte
+	for i, r := range records {
+		name := utf16.Encode([]rune(r.name))
+		entry := binary.LittleEndian.AppendUint32(nil, 0)
+		entry = binary.LittleEndian.AppendUint32(entry, r.action)
+		entry = binary.LittleEndian.AppendUint32(entry, uint32(2*len(name)))
+		for _, c := range name {
+			entry = binary.LittleEndian.AppendUint16(entry, c)
+		}
+		for len(entry)%4 != 0 {
+			entry = append(entry, 0)
+		}
+		if i < len(records)-1 {
+			binary.LittleEndian.PutUint32(entry, uint32(len(entry)))
+		}
+		out = append(out, entry...)
+	}
+	return out
+}
+
+func TestWindowsDecode(t *testing.T) {
+	want := []record{{windows.FILE_ACTION_ADDED, `a\bc`}, {windows.FILE_ACTION_MODIFIED, "d"}}
+	data := notify(want...)
+	if got, ok := decode(data); !ok || !slices.Equal(got, want) {
+		t.Errorf("decode = %v, %v, want %v", got, ok, want)
+	}
+	// Nothing, which is how Windows says that changes were lost, and data
+	// that does not add up.
+	bad := map[string][]byte{
+		"empty":     nil,
+		"cut":       data[:len(data)-4],
+		"header":    data[:8],
+		"long name": binary.LittleEndian.AppendUint32(make([]byte, 8), 100),
+		"bad next":  append(binary.LittleEndian.AppendUint32(nil, 4), data[4:]...),
+	}
+	for name, d := range bad {
+		if got, ok := decode(d); ok {
+			t.Errorf("%s: decoded as %v", name, got)
+		}
+	}
+}
+
+func TestWindowsLooksShort(t *testing.T) {
+	for _, name := range []string{"PROGRA~1", "TE1234~1.TXT", "A~12.c", "longna~1"} {
+		if !looksShort(name) {
+			t.Errorf("%q: not short", name)
+		}
+	}
+	for _, name := range []string{"", "file.txt", "~$report.docx", "~$a.doc", "~WRD0001.tmp", "name~", "a long name~1", "LONGNAME~1", "A~1.html", "A~1.tar.gz"} {
+		if looksShort(name) {
+			t.Errorf("%q: short", name)
+		}
+	}
+}
+
+// A name that cannot be expanded is a lost change, never a short name.
+func TestWindowsNamesThatCannotBeExpanded(t *testing.T) {
+	s := &winSource{root: t.TempDir()}
+	for _, r := range []record{
+		{windows.FILE_ACTION_ADDED, "GONE~1"},
+		{windows.FILE_ACTION_MODIFIED, `GONE~1\f`},
+		{windows.FILE_ACTION_REMOVED, "GONE~1.TXT"},
+		{windows.FILE_ACTION_RENAMED_OLD_NAME, `GONE~1\f`},
+		{99, "f"},
+	} {
+		if ev, err := s.event(r); !errors.Is(err, fsnotify.ErrEventOverflow) {
+			t.Errorf("%+v: %+v, %v, want an overflow", r, ev, err)
+		}
+	}
+	// A removed short name is not looked up even if it now leads somewhere.
+	if err := os.WriteFile(filepath.Join(s.root, "KEPT~1"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.event(record{windows.FILE_ACTION_REMOVED, "KEPT~1"}); !errors.Is(err, fsnotify.ErrEventOverflow) {
+		t.Errorf("removal of a short name: %v", err)
+	}
+	ev, err := s.event(record{windows.FILE_ACTION_REMOVED, "~$report.docx"})
+	if err != nil || ev.Name != filepath.Join(s.root, "~$report.docx") {
+		t.Errorf("a long name with a tilde: %+v, %v", ev, err)
+	}
+}
+
+// A failed or empty read reaches the watcher as "unknown changes".
+func TestWindowsLostReadIsOverflow(t *testing.T) {
+	src, _, errs, err := newSource(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	go src.(*winSource).deliver(nil, true)
+	select {
+	case err := <-errs:
+		if !errors.Is(err, fsnotify.ErrEventOverflow) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing delivered")
+	}
+}
+
+// Run ends, loudly, when the source cannot go on.
+func TestWindowsFailedReadEndsRun(t *testing.T) {
+	w, err := New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 1)
+	errs <- fmt.Errorf("%w: it broke", errSourceEnded)
+	done := make(chan error, 1)
+	go func() { done <- w.loop(context.Background(), nil, errs) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errSourceEnded) {
+			t.Errorf("loop = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("loop goes on")
+	}
+	if ev := <-w.Events(); ev.Op != OpOverflow {
+		t.Errorf("got %+v", ev)
 	}
 }
