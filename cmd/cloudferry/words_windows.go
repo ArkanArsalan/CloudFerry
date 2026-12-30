@@ -32,7 +32,7 @@ const (
 	textCannotOpenConfig = "cannot open CloudFerry's encrypted rclone config (is its key in Windows Credential Manager?)"
 
 	unlockThenCheck = "Sign in to Windows on this PC, then check again"
-	// The app matches this text: cloud.ts isKeyringError, tested in cloud.test.ts.
+	// The app must not take this for a locked key: cloud.ts isKeyringError, tested in cloud.test.ts.
 	keyMissingText = "CloudFerry's saved sign-in can no longer be opened because its key was removed from Windows Credential Manager; sign in again. Nothing was changed."
 	// The app matches this text: cloud.ts isKeyringError, tested in cloud.test.ts.
 	keyringLockedText = "Windows Credential Manager cannot be used: sign in to Windows on this PC, then try again. Nothing was changed."
