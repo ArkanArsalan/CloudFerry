@@ -163,9 +163,17 @@ func (b *daemonBackend) keepsCopy(dir, file string) bool {
 	return !disposable(file, nil)
 }
 
+// replaceCopy is fsutil.ReplaceReadOnly; tests make it fail.
+var replaceCopy = fsutil.ReplaceReadOnly
+
+var errCopyChanged = errors.New("the copy changed")
+
 // installCopy puts the downloaded part in place as a tracked, writable copy,
-// unless the copy there holds changes. The file stays read-only until its
+// unless the copy there holds changes. The new file stays read-only until its
 // record is written, so a crash never leaves a writable file with a wrong one.
+// The old record stays until the new file is there: an editor that has the copy
+// open may still save to it, and without a record a read-only copy counts as
+// disposable.
 func (b *daemonBackend) installCopy(part, dir, final string, rec editRecord) error {
 	sum, err := hashFile(part, io.Discard)
 	if err != nil {
@@ -184,19 +192,66 @@ func (b *daemonBackend) installCopy(part, dir, final string, rec editRecord) err
 	if !disposable(final, old) {
 		return nil // changed while we downloaded
 	}
-	if err := os.Chmod(final, 0o400); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	seen, release, err := holdCopy(final, old)
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(dir + ".json"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	// A save between a check and its rename, through a handle opened before
+	// holdCopy or by renaming a file over the copy, cannot be seen.
+	err = replaceCopy(part, final, func() error {
+		if !disposable(final, seen) {
+			return errCopyChanged
+		}
+		return nil
+	})
+	if errors.Is(err, errCopyChanged) {
+		return release() // saved while we waited for the file: keep that
 	}
-	if err := fsutil.ReplaceReadOnly(part, final); err != nil {
-		return err
+	if err != nil {
+		return errors.Join(err, release())
 	}
 	if err := writeEdit(dir, rec); err != nil {
-		return err
+		// With the old record the new copy would pass for an edited one.
+		return errors.Join(err, os.Remove(dir+".json"))
 	}
 	return os.Chmod(final, 0o600)
+}
+
+// holdCopy makes the disposable copy at final read-only, so that nothing opens
+// it for writing while it is replaced. seen is what disposable must still agree
+// with just before the rename. release is for a copy that was not replaced: it
+// makes it writable again if it has a record or has changed (a read-only file
+// without a record counts as disposable), and otherwise restores its mode.
+func holdCopy(final string, old *editRecord) (seen *editRecord, release func() error, err error) {
+	fi, err := os.Lstat(final)
+	if errors.Is(err, fs.ErrNotExist) {
+		return old, func() error { return nil }, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	seen = old
+	if seen == nil {
+		sum, err := hashFile(final, io.Discard)
+		if err != nil {
+			return nil, nil, err
+		}
+		seen = &editRecord{SHA256: sum}
+	}
+	if err := os.Chmod(final, 0o400); err != nil {
+		return nil, nil, err
+	}
+	release = func() error {
+		mode := fi.Mode().Perm()
+		if old != nil || !disposable(final, seen) {
+			mode = 0o600
+		}
+		if err := os.Chmod(final, mode); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return seen, release, nil
 }
 
 // pruneOpenCache removes opened copies older than a week, now and daily.

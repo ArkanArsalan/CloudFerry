@@ -100,7 +100,7 @@ func TestReplaceReadOnly(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { _, _ = os.Chmod(from, 0o600), os.Chmod(to, 0o600) })
-	if err := ReplaceReadOnly(from, to); err != nil {
+	if err := ReplaceReadOnly(from, to, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, to); got != "new" {
@@ -121,7 +121,7 @@ func TestReplaceReadOnlyOfAHeldFileChangesNothing(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(to, 0o600) })
 	held(t, to)
-	if err := ReplaceReadOnly(from, to); err == nil {
+	if err := ReplaceReadOnly(from, to, func() error { return nil }); err == nil {
 		t.Fatal("replaced a file that another program holds")
 	}
 	if read(t, to) != "old" || read(t, from) != "new" {

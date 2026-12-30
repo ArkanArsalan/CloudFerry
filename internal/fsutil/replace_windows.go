@@ -25,9 +25,14 @@ func Replace(from, to string) error {
 // ReplaceReadOnly renames from over to although to is read-only. to stays
 // read-only until it is replaced, so nothing can write to it in between. It
 // needs Windows 10 1809 and NTFS; where that is missing it fails and both
-// files are unchanged. Held files are waited for as in Replace.
-func ReplaceReadOnly(from, to string) error {
+// files are unchanged. Held files are waited for as in Replace. check is called
+// before each attempt, as the files may change during the wait; its error ends
+// the wait and is returned, and nothing is renamed.
+func ReplaceReadOnly(from, to string, check func() error) error {
 	return WhileHeld(func() error {
+		if err := check(); err != nil {
+			return err
+		}
 		if err := renameReadOnly(from, to); err != nil {
 			return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 		}
