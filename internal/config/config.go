@@ -723,7 +723,7 @@ func parseDuration(s string) (time.Duration, error) {
 // expandLocal expands a leading "~" or "~/" with home, requires an absolute
 // result and cleans it.
 func expandLocal(p, home string) (string, error) {
-	if p == "~" || strings.HasPrefix(p, "~/") {
+	if p == "~" || len(p) > 1 && p[0] == '~' && os.IsPathSeparator(p[1]) {
 		if home == "" {
 			return "", errors.New("cannot expand ~: home directory unknown")
 		}
@@ -802,23 +802,25 @@ func CheckHomeLocal(local string, env Env, cfg *Config) []error {
 }
 
 func checkHomeLocal(local string, env Env, rcloneConfig string) []error {
+	if err := checkPathForm(local); err != nil {
+		return []error{err}
+	}
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	sep := string(filepath.Separator)
-	if local == sep {
+	if isRoot(local) {
 		fail("must not be the file system root")
 	}
 	for _, d := range []struct{ name, dir string }{
 		{"config", env.Dirs.Config}, {"state", env.Dirs.State},
 		{"data", env.Dirs.Data}, {"runtime", env.Dirs.Runtime},
 	} {
-		if within(local, filepath.Clean(d.dir), sep) {
+		if localWithin(local, filepath.Clean(d.dir)) {
 			fail("must not be equal to or inside CloudFerry's %s directory %s", d.name, d.dir)
 		}
 	}
 	if rcloneConfig != "" {
 		rc := filepath.Clean(rcloneConfig)
-		if filepath.Dir(rc) == local && !strings.HasPrefix(filepath.Base(rc), ".") {
+		if SamePath(filepath.Dir(rc), local) && !strings.HasPrefix(filepath.Base(rc), ".") {
 			fail("the rclone config file %s holds credentials and would be uploaded as a file of your home folder: move it into a hidden or CloudFerry folder", rcloneConfig)
 		}
 	}
@@ -832,18 +834,20 @@ func checkHomeLocal(local string, env Env, rcloneConfig string) []error {
 
 // checkLocal is the part of CheckLocal that does not depend on other pairs.
 func checkLocal(local string, env Env, rcloneConfig string) []error {
+	if err := checkPathForm(local); err != nil {
+		return []error{err}
+	}
 	var errs []error
 	fail := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf(format, args...))
 	}
-	sep := string(filepath.Separator)
-	if local == sep {
+	if isRoot(local) {
 		fail("must not be the file system root")
 	} else {
 		home := filepath.Clean(env.Dirs.Home)
-		if local == home {
+		if SamePath(local, home) {
 			fail("must not be the home directory itself")
-		} else if within(home, local, sep) {
+		} else if localWithin(home, local) {
 			fail("must not contain the home directory %s", home)
 		}
 	}
@@ -855,7 +859,7 @@ func checkLocal(local string, env Env, rcloneConfig string) []error {
 			fail("must not be equal to, inside or contain CloudFerry's %s directory %s", d.name, d.dir)
 		}
 	}
-	if rcloneConfig != "" && within(filepath.Clean(rcloneConfig), local, sep) {
+	if rcloneConfig != "" && localWithin(filepath.Clean(rcloneConfig), local) {
 		fail("must not contain the rclone config file %s: it holds credentials and must not be inside a sync folder", rcloneConfig)
 	}
 	if env.CheckSyncDir == nil {
@@ -918,8 +922,7 @@ func within(p, base string, sep string) bool {
 // pathsOverlap reports whether two clean absolute local paths are equal or
 // one contains the other.
 func pathsOverlap(a, b string) bool {
-	sep := string(filepath.Separator)
-	return within(a, b, sep) || within(b, a, sep)
+	return localWithin(a, b) || localWithin(b, a)
 }
 
 // remoteOverlap reports whether two clean remote paths are equal or nested.

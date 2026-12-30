@@ -56,7 +56,7 @@ func TestR3QAExplore(t *testing.T) {
 		{"empty", ""},
 	}
 	for _, c := range cases {
-		_, err := Parse([]byte(c.toml), testEnv())
+		_, err := Parse(nativeTOML(c.toml), testEnv())
 		t.Logf("%-28s -> %s", c.name, r3msgs(err))
 	}
 }
@@ -71,14 +71,14 @@ func TestR3QARemote(t *testing.T) {
 		{"icloud", "a", "iCloud", "a"}, {"icloud", "É", "icloud", "é"}, {"icloud", "I", "icloud", "ı"},
 		{"icloud", "ß", "icloud", "SS"}, {"icloud", "K", "icloud", "K"},
 	} {
-		_, err := Parse([]byte(mk(c[0], c[1], c[2], c[3])), testEnv())
+		_, err := Parse(nativeTOML(mk(c[0], c[1], c[2], c[3])), testEnv())
 		t.Logf("%v -> rejected=%v", c, err != nil)
 	}
 }
 
 func TestR3QAIgnore(t *testing.T) {
 	for _, p := range []string{"{a,b}", "a{", "}", "**", "a**b", "*.bak", `\{`, "[{]", `a\}`} {
-		_, err := Parse([]byte(pairWith(fmt.Sprintf("ignore=[%q]", p))), testEnv())
+		_, err := Parse(nativeTOML(pairWith(fmt.Sprintf("ignore=[%q]", p))), testEnv())
 		t.Logf("%q -> %s", p, r3msgs(err))
 	}
 }
@@ -89,7 +89,7 @@ func TestR3QARcloneContain(t *testing.T) {
 		{"~/cf", "~/cf2/rclone.conf"}, {"~/cf", ""}, {"~/cf", "/home/u/cf/x.conf"}, {"~/cf", "~/cf"}, {"~/cf", "~/cf/../cf/r.conf"},
 	} {
 		s := fmt.Sprintf("[daemon]\nrclone_config=%q\n[[pair]]\nname=\"a\"\nlocal=%q\nprovider=\"icloud\"\nremote=\"icloud\"\n", c.rc, c.local)
-		_, err := Parse([]byte(s), testEnv())
+		_, err := Parse(nativeTOML(s), testEnv())
 		t.Logf("local=%s rc=%q -> %s", c.local, c.rc, r3msgs(err))
 	}
 }
@@ -111,27 +111,27 @@ func TestR3QAEnv(t *testing.T) {
 	for _, m := range mut {
 		e := testEnv()
 		m.f(&e)
-		cfg, err := Parse([]byte(okPair), e)
+		cfg, err := Parse(nativeTOML(okPair), e)
 		var ve *ValidationError
 		if err == nil || cfg != nil || errors.As(err, &ve) {
 			t.Errorf("%s: err=%v cfg=%v", m.n, err, cfg)
 		}
 		// CheckLocal with incomplete env must not skip safety checks silently
-		errs := CheckLocal("/home/u/x", e, nil, "")
+		errs := CheckLocal(native("/home/u/x"), e, nil, "")
 		t.Logf("%s: CheckLocal -> %v", m.n, errs)
 	}
 }
 
 func TestR3QATrash(t *testing.T) {
 	for _, s := range []string{"forever", "Forever", " forever", "forever ", "FOREVER", "0", "0s", "0d", "23h59m59.999999999s", "24h", "1d", "0.99d", "1m", "30s", "30d", "36500d", "36501d", "", "-1d", "1d-1h", "inf"} {
-		cfg, err := Parse([]byte(pairWith(fmt.Sprintf("trash_retention=%q", s))), testEnv())
+		cfg, err := Parse(nativeTOML(pairWith(fmt.Sprintf("trash_retention=%q", s))), testEnv())
 		if err != nil {
 			t.Logf("%q -> ERR %s", s, r3msgs(err))
 		} else {
 			t.Logf("%q -> forever=%v ret=%v", s, cfg.Pairs[0].TrashForever, cfg.Pairs[0].TrashRetention)
 		}
 	}
-	cfg, _ := Parse([]byte(okPair), testEnv())
+	cfg, _ := Parse(nativeTOML(okPair), testEnv())
 	if p := cfg.Pairs[0]; p.TrashForever || p.TrashRetention != 30*24*time.Hour {
 		t.Errorf("default %+v", p)
 	}
@@ -171,26 +171,26 @@ func FuzzR3QATrash(f *testing.F) {
 func TestR3QACheckLocal(t *testing.T) {
 	env := testEnv()
 	cfgText := "[daemon]\nrclone_config=\"/home/u/rc/rclone.conf\"\n" + okPair + "[[pair]]\nname=\"two\"\nlocal=\"~/two\"\nprovider=\"icloud\"\nremote=\"icloud\"\nremote_path=\"T\"\n"
-	cfg, err := Parse([]byte(cfgText), env)
+	cfg, err := Parse(nativeTOML(cfgText), env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	show := func(n string, errs []error) { t.Logf("%-28s -> %v", n, errs) }
 	show("relative", CheckLocal("rel/x", env, cfg, ""))
-	show("overlap other", CheckLocal("/home/u/CloudFerry/sub", env, cfg, "two"))
-	show("self excluded", CheckLocal("/home/u/CloudFerry/sub", env, cfg, "icloud"))
-	show("self no match", CheckLocal("/home/u/CloudFerry/sub", env, cfg, "nope"))
-	show("self empty", CheckLocal("/home/u/CloudFerry/sub", env, cfg, ""))
-	show("cfg nil", CheckLocal("/home/u/ok", env, nil, ""))
-	show("contains rclone cfg", CheckLocal("/home/u/rc", env, cfg, ""))
-	show("home", CheckLocal("/home/u", env, cfg, ""))
-	show("state", CheckLocal("/home/u/.local/state/cloudferry/x", env, cfg, ""))
-	show("root", CheckLocal("/", env, cfg, ""))
-	show("uncleaned", CheckLocal("/home/u/ok/../CloudFerry", env, cfg, ""))
+	show("overlap other", CheckLocal(native("/home/u/CloudFerry/sub"), env, cfg, "two"))
+	show("self excluded", CheckLocal(native("/home/u/CloudFerry/sub"), env, cfg, "icloud"))
+	show("self no match", CheckLocal(native("/home/u/CloudFerry/sub"), env, cfg, "nope"))
+	show("self empty", CheckLocal(native("/home/u/CloudFerry/sub"), env, cfg, ""))
+	show("cfg nil", CheckLocal(native("/home/u/ok"), env, nil, ""))
+	show("contains rclone cfg", CheckLocal(native("/home/u/rc"), env, cfg, ""))
+	show("home", CheckLocal(native("/home/u"), env, cfg, ""))
+	show("state", CheckLocal(native("/home/u/.local/state/cloudferry/x"), env, cfg, ""))
+	show("root", CheckLocal(native("/"), env, cfg, ""))
+	show("uncleaned", CheckLocal(native("/home/u/ok/../CloudFerry"), env, cfg, ""))
 	env.CheckSyncDir = func(p string) error { return fmt.Errorf("fake reject %s", p) }
-	show("fake reject", CheckLocal("/mnt/x", env, cfg, ""))
+	show("fake reject", CheckLocal(native("/mnt/x"), env, cfg, ""))
 	env.CheckSyncDir = nil
-	show("nil check", CheckLocal("/mnt/x", env, cfg, ""))
+	show("nil check", CheckLocal(native("/mnt/x"), env, cfg, ""))
 }
 
 func TestR3QALoad(t *testing.T) {

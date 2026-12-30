@@ -16,6 +16,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // onboarder is what the daemon needs to set up a first folder while it runs
@@ -76,7 +77,7 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return fsutil.Replace(tmp.Name(), path)
 }
 
 // AddPair adds a pair in own-config mode: the new config text is validated

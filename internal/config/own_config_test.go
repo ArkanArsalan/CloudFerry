@@ -9,7 +9,7 @@ import (
 // Own-config mode (D-035): no remote and no rclone_config.
 func TestOwnConfigMode(t *testing.T) {
 	env := testEnv()
-	cfg, err := Parse([]byte(strings.Replace(okPair, `remote = "icloud"`, "", 1)), env)
+	cfg, err := Parse(nativeTOML(strings.Replace(okPair, `remote = "icloud"`, "", 1)), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +19,7 @@ func TestOwnConfigMode(t *testing.T) {
 		t.Fatalf("own mode: daemon=%+v pair=%+v", cfg.Daemon, p)
 	}
 	// An explicit remote keeps advanced mode and the user's rclone config.
-	cfg, err = Parse([]byte(okPair+"\n[daemon]\nnotifications = false\n"), env)
+	cfg, err = Parse(nativeTOML(okPair+"\n[daemon]\nnotifications = false\n"), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ local = "~/Two"
 provider = "icloud"
 remote = "x"
 `
-	if _, err := Parse([]byte(mixed), env); err == nil || !strings.Contains(err.Error(), "cannot be mixed") {
+	if _, err := Parse(nativeTOML(mixed), env); err == nil || !strings.Contains(err.Error(), "cannot be mixed") {
 		t.Fatalf("mixed: %v", err)
 	}
 }

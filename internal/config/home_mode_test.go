@@ -16,11 +16,11 @@ name = "home"
 home_mode = true
 provider = "icloud"
 `
-	cfg, err := Parse([]byte(hm), testEnv())
+	cfg, err := Parse(nativeTOML(hm), testEnv())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := cfg.Pairs[0]; !p.HomeMode || p.Local != "/home/u" || p.RemotePath != "Fedora Link" {
+	if p := cfg.Pairs[0]; !p.HomeMode || unix(p.Local) != "/home/u" || p.RemotePath != "Fedora Link" {
 		t.Fatalf("pair: %+v", p)
 	}
 	for name, text := range map[string]string{
@@ -29,15 +29,15 @@ provider = "icloud"
 		"two home mode pairs":    hm + "[[pair]]\nname = \"h2\"\nhome_mode = true\nprovider = \"icloud\"\nremote_path = \"Other\"\n",
 		"rclone config visible":  "[daemon]\nrclone_config = \"~/rclone.conf\"\n[[pair]]\nname = \"h\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"r\"\n",
 	} {
-		if _, err := Parse([]byte(text), testEnv()); err == nil {
+		if _, err := Parse(nativeTOML(text), testEnv()); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	both := hm + "[[pair]]\nname = \"old\"\nlocal = \"~/Fedora Link\"\nprovider = \"icloud\"\nremote_path = \"Elsewhere\"\n"
-	if _, err := Parse([]byte(both), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(both), testEnv()); err != nil {
 		t.Errorf("an old pair next to a home mode pair: %v", err)
 	}
-	_, err = Parse([]byte("[[pair]]\nname = \"a\"\nlocal = \"~\"\nprovider = \"icloud\"\n"), testEnv())
+	_, err = Parse(nativeTOML("[[pair]]\nname = \"a\"\nlocal = \"~\"\nprovider = \"icloud\"\n"), testEnv())
 	if err == nil || !strings.Contains(err.Error(), "home directory itself") {
 		t.Errorf("plain home local: %v", err)
 	}

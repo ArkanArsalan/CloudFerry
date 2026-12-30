@@ -15,6 +15,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 const loginSynopsis = "cloudferry login [--config file] [--new-key] <pair>"
@@ -225,7 +226,7 @@ func upsertRemote(path, name, remoteType, appleID, obscured string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return fsutil.Replace(tmp.Name(), path)
 }
 
 // loginResult is where the sign-in stands: done, or waiting for the answer to Question.

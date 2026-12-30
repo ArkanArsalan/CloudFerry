@@ -116,7 +116,7 @@ func FuzzQATimingFields(f *testing.F) {
 			return
 		}
 		for _, field := range []string{"debounce", "max_wait", "poll_interval", "trash_retention"} {
-			cfg, err := Parse([]byte(pairWith(field+` = "`+s+`"`)), testEnv())
+			cfg, err := Parse(nativeTOML(pairWith(field+` = "`+s+`"`)), testEnv())
 			if err != nil {
 				continue
 			}
@@ -160,21 +160,21 @@ func TestQAParseDurationNeverNegativeSweep(t *testing.T) {
 func TestQA2TimingFieldsViaParse(t *testing.T) {
 	for _, field := range []string{"debounce", "max_wait", "poll_interval", "trash_retention"} {
 		for _, v := range []string{"-1s", "-1d", "1d-1h", "99999999999d", "9223372036854775808ns", "NaNd", "1e3d"} {
-			if _, err := Parse([]byte(pairWith(field+` = "`+v+`"`)), testEnv()); err == nil {
+			if _, err := Parse(nativeTOML(pairWith(field+` = "`+v+`"`)), testEnv()); err == nil {
 				t.Errorf("%s = %q accepted", field, v)
 			}
 		}
 	}
-	cfg, err := Parse([]byte(pairWith(`trash_retention = "36500d"`)), testEnv())
+	cfg, err := Parse(nativeTOML(pairWith(`trash_retention = "36500d"`)), testEnv())
 	if err != nil || cfg.Pairs[0].TrashRetention != 36500*24*time.Hour {
 		t.Errorf("36500d: %v %+v", err, cfg)
 	}
-	cfg, err = Parse([]byte(pairWith(`trash_retention = "2562047h"`)), testEnv())
+	cfg, err = Parse(nativeTOML(pairWith(`trash_retention = "2562047h"`)), testEnv())
 	if err != nil || cfg.Pairs[0].TrashRetention != 2562047*time.Hour {
 		t.Errorf("2562047h: %v", err)
 	}
 	// poll_interval with days: 1d ok, over the cap rejected
-	if _, err := Parse([]byte(pairWith(`poll_interval = "36501d"`)), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(pairWith(`poll_interval = "36501d"`)), testEnv()); err == nil {
 		t.Error("poll_interval 36501d accepted")
 	}
 }
@@ -199,7 +199,7 @@ remote="icloud"
 			{"rclone_path", "[daemon]\nrclone_path=\"r" + c.esc + "c\"\n" + okPair},
 			{"rclone_config", "[daemon]\nrclone_config=\"/r" + c.esc + "c\"\n" + okPair},
 		} {
-			_, err := Parse([]byte(f.build), testEnv())
+			_, err := Parse(nativeTOML(f.build), testEnv())
 			if c.reject && (err == nil || !strings.Contains(err.Error(), "control")) {
 				t.Errorf("%s in %s: want control-char error, got %v", c.name, f.field, err)
 			}
@@ -209,11 +209,11 @@ remote="icloud"
 		}
 	}
 	// remote: ZWSP is rejected by the name regexp even if not by the control check
-	if _, err := Parse([]byte(strings.Replace(okPair, `remote = "icloud"`, `remote = "ic​loud"`, 1)), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(strings.Replace(okPair, `remote = "icloud"`, `remote = "ic​loud"`, 1)), testEnv()); err == nil {
 		t.Error("ZWSP in remote accepted")
 	}
 	for _, esc := range []string{`\t`, `\u0085`, `\u007F`} {
-		if _, err := Parse([]byte(strings.Replace(okPair, `remote = "icloud"`, `remote = "ic`+esc+`loud"`, 1)), testEnv()); err == nil || !strings.Contains(err.Error(), "control") {
+		if _, err := Parse(nativeTOML(strings.Replace(okPair, `remote = "icloud"`, `remote = "ic`+esc+`loud"`, 1)), testEnv()); err == nil || !strings.Contains(err.Error(), "control") {
 			t.Errorf("remote %s: %v", esc, err)
 		}
 	}
@@ -245,8 +245,8 @@ func TestQA2AncestorOfHome(t *testing.T) {
 	}
 	for _, tt := range tests {
 		env := testEnv()
-		env.Dirs = Dirs{Home: tt.home, Config: "/c/cf", State: "/s/cf", Data: "/d/cf", Runtime: "/r/cf"}
-		_, err := Parse([]byte(qaPair("a", tt.local, "icloud", "")), env)
+		env.Dirs = Dirs{Home: native(tt.home), Config: native("/c/cf"), State: native("/s/cf"), Data: native("/d/cf"), Runtime: native("/r/cf")}
+		_, err := Parse(nativeTOML(qaPair("a", tt.local, "icloud", "")), env)
 		switch {
 		case tt.want == "" && err != nil:
 			t.Errorf("home %q local %q rejected: %v", tt.home, tt.local, err)
@@ -268,7 +268,7 @@ func TestQA2UnknownKeys(t *testing.T) {
 	}
 	t.Run("first and third", func(t *testing.T) {
 		cfg := pair("a", "debonce = \"1s\"\n") + pair("b", "") + pair("c", "max_delete_precent = 5\n")
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil {
 			t.Fatal("accepted")
 		}
@@ -279,41 +279,41 @@ func TestQA2UnknownKeys(t *testing.T) {
 	})
 	t.Run("unnamed pair", func(t *testing.T) {
 		cfg := pair("a", "") + pair("", "zzz = 1\n")
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || countOcc(err.Error(), `pair #2: unknown key "zzz"`) != 1 {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("same key in two pairs", func(t *testing.T) {
 		cfg := pair("a", "x = 1\n") + pair("b", "x = 2\n")
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || countOcc(err.Error(), `pair "a": unknown key "x"`) != 1 || countOcc(err.Error(), `pair "b": unknown key "x"`) != 1 {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("several keys in one pair, once each", func(t *testing.T) {
-		_, err := Parse([]byte(pair("a", "x = 1\ny = 2\nz = 3\n")), testEnv())
+		_, err := Parse(nativeTOML(pair("a", "x = 1\ny = 2\nz = 3\n")), testEnv())
 		if err == nil || countOcc(err.Error(), "unknown key") != 3 {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("nested table in pair", func(t *testing.T) {
 		cfg := pair("a", "") + "[pair.extra]\nk = 1\n"
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || countOcc(err.Error(), "unknown key") != 1 || !strings.Contains(err.Error(), `pair "a": unknown key "extra"`) {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("nested table in second pair", func(t *testing.T) {
 		cfg := pair("a", "") + pair("b", "") + "[pair.extra]\nk = 1\n"
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || countOcc(err.Error(), "unknown key") != 1 || !strings.Contains(err.Error(), `pair "b": unknown key "extra"`) {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("unknown top-level table", func(t *testing.T) {
 		cfg := "[foo]\nk = 1\n[foo.bar]\nz = 2\n" + pair("a", "")
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		// D-022: an unknown table is one error, its children are not reported
 		if err == nil || countOcc(err.Error(), "unknown key") != 1 || !strings.Contains(err.Error(), `unknown key "foo"`) {
 			t.Fatalf("want exactly one error for foo: %v", err)
@@ -321,7 +321,7 @@ func TestQA2UnknownKeys(t *testing.T) {
 	})
 	t.Run("unknown daemon key and table", func(t *testing.T) {
 		cfg := "[daemon]\nrclone_pth = \"x\"\n[daemon.sub]\nq = 1\n" + pair("a", "")
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		t.Logf("daemon: %v", err)
 		if err == nil || countOcc(err.Error(), `daemon: unknown key "rclone_pth"`) != 1 || !strings.Contains(err.Error(), `daemon: unknown key "sub`) {
 			t.Errorf("%v", err)
@@ -329,19 +329,19 @@ func TestQA2UnknownKeys(t *testing.T) {
 	})
 	t.Run("inline table pair", func(t *testing.T) {
 		cfg := `pair = [{name="a", local="/data/a", provider="icloud", remote="r", typo=1}, {name="b", local="/data/b", provider="icloud", remote="r2", typo2=2}]` + "\n"
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || countOcc(err.Error(), "unknown key") != 2 || !strings.Contains(err.Error(), `pair "a": unknown key "typo"`) || !strings.Contains(err.Error(), `pair "b": unknown key "typo2"`) {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("dotted key in pair", func(t *testing.T) {
-		_, err := Parse([]byte(pair("a", "foo.bar = 1\n")), testEnv())
+		_, err := Parse(nativeTOML(pair("a", "foo.bar = 1\n")), testEnv())
 		if err == nil || countOcc(err.Error(), "unknown key") != 1 {
 			t.Errorf("%v", err)
 		}
 	})
 	t.Run("unknown key plus bad value both reported", func(t *testing.T) {
-		_, err := Parse([]byte(pair("a", "typo = 1\nmax_delete_percent = 100\n")), testEnv())
+		_, err := Parse(nativeTOML(pair("a", "typo = 1\nmax_delete_percent = 100\n")), testEnv())
 		if err == nil || !strings.Contains(err.Error(), "unknown key") || !strings.Contains(err.Error(), "max_delete_percent") {
 			t.Errorf("%v", err)
 		}
@@ -350,14 +350,14 @@ func TestQA2UnknownKeys(t *testing.T) {
 		// BurntSushi/toml matches field names case-insensitively, so the first
 		// decode accepts "Local"; the generic pass must not disagree silently.
 		cfg := "[[pair]]\nname=\"a\"\nLocal=\"/data/a\"\nprovider=\"icloud\"\nremote=\"r\"\n"
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || !strings.Contains(err.Error(), `unknown key "Local"`) {
 			t.Errorf("D-022: capitalised key must be rejected: %v", err)
 		}
 	})
 	t.Run("first decode fails: single error", func(t *testing.T) {
 		cfg := "[[pair]]\nname = 5\ntypo = 1\n"
-		_, err := Parse([]byte(cfg), testEnv())
+		_, err := Parse(nativeTOML(cfg), testEnv())
 		if err == nil || strings.Contains(err.Error(), "unknown key") {
 			t.Errorf("%v", err)
 		}
@@ -369,19 +369,19 @@ func TestQA2IgnoreEverything(t *testing.T) {
 		if p == "" {
 			continue
 		}
-		_, err := Parse([]byte(pairWith(`ignore = ['`+p+`']`)), testEnv())
+		_, err := Parse(nativeTOML(pairWith(`ignore = ['`+p+`']`)), testEnv())
 		if err == nil || !(strings.Contains(err.Error(), "would ignore every file") || strings.Contains(err.Error(), "must not contain '/'") || strings.Contains(err.Error(), "not supported")) {
 			t.Errorf("%q not rejected: %v", p, err)
 		}
 	}
 	for _, p := range []string{"*.*", ".*", "*.bak", "a*", "[!x]*", "[^x]*", "*a", "??", "?", "[!a-z]*"} {
-		_, err := Parse([]byte(pairWith(`ignore = ['`+p+`']`)), testEnv())
+		_, err := Parse(nativeTOML(pairWith(`ignore = ['`+p+`']`)), testEnv())
 		if err != nil {
 			t.Errorf("%q rejected: %v", p, err)
 		}
 	}
 	// the error names the pair
-	_, err := Parse([]byte(pairWith(`ignore = ["*"]`)), testEnv())
+	_, err := Parse(nativeTOML(pairWith(`ignore = ["*"]`)), testEnv())
 	if err == nil || !strings.Contains(err.Error(), `pair "icloud": ignore:`) {
 		t.Errorf("%v", err)
 	}
@@ -411,28 +411,28 @@ func TestQA2RcloneConfig(t *testing.T) {
 		if strings.Contains(tt.in, `\t`) {
 			toml = "[daemon]\nrclone_config = \"/a\\tb\"\n" + okPair
 		}
-		cfg, err := Parse([]byte(toml), testEnv())
+		cfg, err := Parse(nativeTOML(toml), testEnv())
 		if tt.err != "" {
 			if err == nil || !strings.Contains(err.Error(), tt.err) {
 				t.Errorf("%q: want %q, got %v", tt.in, tt.err, err)
 			}
 			continue
 		}
-		if err != nil || cfg.Daemon.RcloneConfig != tt.want {
+		if err != nil || unix(cfg.Daemon.RcloneConfig) != tt.want {
 			t.Errorf("%q: got %q, %v; want %q", tt.in, cfg.Daemon.RcloneConfig, err, tt.want)
 		}
 	}
 	// no home known
 	env := testEnv()
 	env.Dirs.Home = ""
-	if _, err := Parse([]byte("[daemon]\nrclone_config = '~/x'\n"+strings.Replace(okPair, "~/CloudFerry", "/data/x", 1)), env); err == nil {
+	if _, err := Parse(nativeTOML("[daemon]\nrclone_config = '~/x'\n"+strings.Replace(okPair, "~/CloudFerry", "/data/x", 1)), env); err == nil {
 		t.Error("~ with empty home accepted")
 	}
 }
 
 func TestQA2MaxDeletePercent(t *testing.T) {
 	for v, ok := range map[string]bool{"-1": false, "0": false, "1": true, "25": true, "99": true, "100": false, "101": false} {
-		_, err := Parse([]byte(pairWith("max_delete_percent = "+v)), testEnv())
+		_, err := Parse(nativeTOML(pairWith("max_delete_percent = "+v)), testEnv())
 		if ok != (err == nil) {
 			t.Errorf("%s: ok=%v err=%v", v, ok, err)
 		}
@@ -444,7 +444,7 @@ func TestQA2MaxDeletePercent(t *testing.T) {
 
 func TestQA2CrossPairLabels(t *testing.T) {
 	cfg := "[[pair]]\nlocal='/a'\nprovider='icloud'\nremote='r'\nremote_path='p'\n[[pair]]\nlocal='/a/b'\nprovider='icloud'\nremote='r'\nremote_path='p/q'\n"
-	_, err := Parse([]byte(cfg), testEnv())
+	_, err := Parse(nativeTOML(cfg), testEnv())
 	if err == nil {
 		t.Fatal("accepted")
 	}
@@ -455,11 +455,11 @@ func TestQA2CrossPairLabels(t *testing.T) {
 }
 
 func TestQA2MaxWaitMessage(t *testing.T) {
-	_, err := Parse([]byte(pairWith(`debounce = "2m"`)), testEnv())
+	_, err := Parse(nativeTOML(pairWith(`debounce = "2m"`)), testEnv())
 	if err == nil || !strings.Contains(err.Error(), "default 1m0s") {
 		t.Errorf("%v", err)
 	}
-	_, err = Parse([]byte(pairWith("debounce = \"2m\"\nmax_wait = \"90s\"")), testEnv())
+	_, err = Parse(nativeTOML(pairWith("debounce = \"2m\"\nmax_wait = \"90s\"")), testEnv())
 	if err == nil || strings.Contains(err.Error(), "default") {
 		t.Errorf("explicit max_wait should not mention default: %v", err)
 	}

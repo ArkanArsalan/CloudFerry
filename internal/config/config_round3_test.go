@@ -64,7 +64,7 @@ func TestEnvIncomplete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := testEnv()
 			tt.tweak(&e)
-			cfg, err := Parse([]byte(okPair), e)
+			cfg, err := Parse(nativeTOML(okPair), e)
 			if err == nil || cfg != nil {
 				t.Fatalf("accepted: %v", cfg)
 			}
@@ -77,34 +77,34 @@ func TestEnvIncomplete(t *testing.T) {
 			}
 		})
 	}
-	if _, err := Parse([]byte(okPair), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(okPair), testEnv()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestTrashRetentionRules(t *testing.T) {
-	cfg, err := Parse([]byte(okPair), testEnv())
+	cfg, err := Parse(nativeTOML(okPair), testEnv())
 	if err != nil || cfg.Pairs[0].TrashForever || cfg.Pairs[0].TrashRetention != 30*24*time.Hour {
 		t.Fatalf("default: %v %+v", err, cfg)
 	}
-	cfg, err = Parse([]byte(pairWith(`trash_retention = "forever"`)), testEnv())
+	cfg, err = Parse(nativeTOML(pairWith(`trash_retention = "forever"`)), testEnv())
 	if err != nil || !cfg.Pairs[0].TrashForever || cfg.Pairs[0].TrashRetention != 0 {
 		t.Fatalf("forever: %v %+v", err, cfg)
 	}
 	for _, v := range []string{"0", "0s", "0d"} {
-		_, err := Parse([]byte(pairWith(`trash_retention = "`+v+`"`)), testEnv())
+		_, err := Parse(nativeTOML(pairWith(`trash_retention = "`+v+`"`)), testEnv())
 		if err == nil || !strings.Contains(err.Error(), `use "forever" to keep trash indefinitely`) {
 			t.Errorf("%q: %v", v, err)
 		}
 	}
 	for _, v := range []string{"1s", "1m", "30m", "23h", "23h59m59s", "0.5d", "1h"} {
-		_, err := Parse([]byte(pairWith(`trash_retention = "`+v+`"`)), testEnv())
+		_, err := Parse(nativeTOML(pairWith(`trash_retention = "`+v+`"`)), testEnv())
 		if err == nil || !strings.Contains(err.Error(), `must be at least 24h (use "d" for days; "m" means minutes)`) {
 			t.Errorf("%q: %v", v, err)
 		}
 	}
 	for _, v := range []string{"24h", "1d", "30d", "36500d"} {
-		if _, err := Parse([]byte(pairWith(`trash_retention = "`+v+`"`)), testEnv()); err != nil {
+		if _, err := Parse(nativeTOML(pairWith(`trash_retention = "`+v+`"`)), testEnv()); err != nil {
 			t.Errorf("%q: %v", v, err)
 		}
 	}
@@ -151,7 +151,7 @@ func TestUnknownKeysExactCase(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Parse([]byte(tt.toml), testEnv())
+			_, err := Parse(nativeTOML(tt.toml), testEnv())
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("want %q, got %v", tt.want, err)
 			}
@@ -171,7 +171,7 @@ func TestPairShape(t *testing.T) {
 		"mixed array":      "pair = [{name=\"a\", local=\"/a\", provider=\"icloud\", remote=\"r\"}, 3]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Parse([]byte(in), testEnv())
+			_, err := Parse(nativeTOML(in), testEnv())
 			if err == nil || !strings.Contains(err.Error(), "pair") {
 				t.Fatalf("accepted or odd error: %v", err)
 			}
@@ -179,11 +179,11 @@ func TestPairShape(t *testing.T) {
 	}
 	// an inline array of tables is fine
 	in := `pair = [{name="a", local="/data/a", provider="icloud", remote="r"}]` + "\n"
-	if _, err := Parse([]byte(in), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(in), testEnv()); err != nil {
 		t.Errorf("inline array of tables: %v", err)
 	}
 	// daemon must be a table
-	if _, err := Parse([]byte("daemon = 1\n"+okPair), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML("daemon = 1\n"+okPair), testEnv()); err == nil {
 		t.Error("daemon = 1 accepted")
 	}
 }
@@ -205,33 +205,33 @@ remote = "` + remote2 + `"
 remote_path = "` + path2 + `"
 `
 	}
-	if _, err := Parse([]byte(two("icloud", "Docs", "docs")), testEnv()); err == nil || !strings.Contains(err.Error(), "remote_path") {
+	if _, err := Parse(nativeTOML(two("icloud", "Docs", "docs")), testEnv()); err == nil || !strings.Contains(err.Error(), "remote_path") {
 		t.Errorf("Docs vs docs on the same remote accepted: %v", err)
 	}
-	if _, err := Parse([]byte(two("icloud", "Docs", "DOCS/sub")), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(two("icloud", "Docs", "DOCS/sub")), testEnv()); err == nil {
 		t.Error("Docs vs DOCS/sub on the same remote accepted")
 	}
-	if _, err := Parse([]byte(two("other", "Docs", "docs")), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(two("other", "Docs", "docs")), testEnv()); err != nil {
 		t.Errorf("Docs vs docs on different remotes rejected: %v", err)
 	}
 	// the remote NAME stays exact
-	if _, err := Parse([]byte(two("ICloud", "Docs", "docs")), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(two("ICloud", "Docs", "docs")), testEnv()); err != nil {
 		t.Errorf("remote names differing in case are different remotes: %v", err)
 	}
-	if _, err := Parse([]byte(two("icloud", "Docs", "Docs2")), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(two("icloud", "Docs", "Docs2")), testEnv()); err != nil {
 		t.Errorf("Docs vs Docs2: %v", err)
 	}
 }
 
 func TestIgnorePatternRestrictions(t *testing.T) {
 	for _, p := range []string{"{a,b}", "a{", "}a", "*.{jpg,png}", "a**b", "x**", "{}"} {
-		_, err := Parse([]byte(pairWith(`ignore = ['`+p+`']`)), testEnv())
+		_, err := Parse(nativeTOML(pairWith(`ignore = ['`+p+`']`)), testEnv())
 		if err == nil || !strings.Contains(err.Error(), "not supported; write one pattern per entry") {
 			t.Errorf("%q: %v", p, err)
 		}
 	}
 	for _, p := range []string{"*.bak", "a*b", "[ab]c", "?x", "~$*"} {
-		if _, err := Parse([]byte(pairWith(`ignore = ['`+p+`']`)), testEnv()); err != nil {
+		if _, err := Parse(nativeTOML(pairWith(`ignore = ['`+p+`']`)), testEnv()); err != nil {
 			t.Errorf("%q rejected: %v", p, err)
 		}
 	}
@@ -248,7 +248,7 @@ func TestLocalContainingRcloneConfig(t *testing.T) {
 		"local contains tilde":   rc("~/.config/rclone/rclone.conf", "~/.config"),
 		"local is the file path": rc("/data/rclone.conf", "/data/rclone.conf"),
 	} {
-		_, err := Parse([]byte(in), testEnv())
+		_, err := Parse(nativeTOML(in), testEnv())
 		if err == nil || !strings.Contains(err.Error(), "rclone config") || !strings.Contains(err.Error(), "credentials") {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -259,7 +259,7 @@ func TestLocalContainingRcloneConfig(t *testing.T) {
 		"config in parent only": rc("/data/rclone.conf", "/data/sync"),
 		"no config set":         "[daemon]\n" + okPair,
 	} {
-		if _, err := Parse([]byte(in), testEnv()); err != nil {
+		if _, err := Parse(nativeTOML(in), testEnv()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -267,7 +267,7 @@ func TestLocalContainingRcloneConfig(t *testing.T) {
 
 func TestCheckLocal(t *testing.T) {
 	env := testEnv()
-	cfg, err := Parse([]byte(okPair+`
+	cfg, err := Parse(nativeTOML(okPair+`
 [[pair]]
 name = "two"
 local = "/data/two"
@@ -289,30 +289,30 @@ remote = "other"
 		return false
 	}
 	// against another pair
-	if errs := CheckLocal("/data/two/sub", env, cfg, "icloud"); !has(errs, `overlaps pair "two"`) {
+	if errs := CheckLocal(native("/data/two/sub"), env, cfg, "icloud"); !has(errs, `overlaps pair "two"`) {
 		t.Errorf("nested in other pair: %v", errs)
 	}
-	if errs := CheckLocal("/data", env, cfg, "icloud"); !has(errs, `overlaps pair "two"`) {
+	if errs := CheckLocal(native("/data"), env, cfg, "icloud"); !has(errs, `overlaps pair "two"`) {
 		t.Errorf("containing other pair: %v", errs)
 	}
-	if errs := CheckLocal("/data/two", env, cfg, "icloud"); !has(errs, `overlaps pair "two"`) {
+	if errs := CheckLocal(native("/data/two"), env, cfg, "icloud"); !has(errs, `overlaps pair "two"`) {
 		t.Errorf("equal to other pair: %v", errs)
 	}
 	// own path is not "another pair"
-	if errs := CheckLocal("/data/two", env, cfg, "two"); len(errs) != 0 {
+	if errs := CheckLocal(native("/data/two"), env, cfg, "two"); len(errs) != 0 {
 		t.Errorf("self excluded: %v", errs)
 	}
-	if errs := CheckLocal("/data/elsewhere", env, cfg, "icloud"); len(errs) != 0 {
+	if errs := CheckLocal(native("/data/elsewhere"), env, cfg, "icloud"); len(errs) != 0 {
 		t.Errorf("clean path: %v", errs)
 	}
 	// the same single-pair rules as in Parse
-	if errs := CheckLocal("/", env, nil, ""); !has(errs, "file system root") {
+	if errs := CheckLocal(native("/"), env, nil, ""); !has(errs, "file system root") {
 		t.Errorf("root: %v", errs)
 	}
-	if errs := CheckLocal("/home", env, nil, ""); !has(errs, "must not contain the home directory") {
+	if errs := CheckLocal(native("/home"), env, nil, ""); !has(errs, "must not contain the home directory") {
 		t.Errorf("ancestor of home: %v", errs)
 	}
-	if errs := CheckLocal("/home/u/.local/state/cloudferry/x", env, nil, ""); !has(errs, "state directory") {
+	if errs := CheckLocal(native("/home/u/.local/state/cloudferry/x"), env, nil, ""); !has(errs, "state directory") {
 		t.Errorf("state dir: %v", errs)
 	}
 	if errs := CheckLocal("rel/path", env, nil, ""); len(errs) != 1 {
@@ -322,16 +322,16 @@ remote = "other"
 	var seen []string
 	e2 := env
 	e2.CheckSyncDir = func(p string) error { seen = append(seen, p); return errors.New("inside fuse.rclone mount /x") }
-	if errs := CheckLocal("/data//resolved/", e2, nil, ""); !has(errs, "fuse.rclone") || len(seen) != 1 || seen[0] != "/data/resolved" {
+	if errs := CheckLocal(native("/data//resolved/"), e2, nil, ""); !has(errs, "fuse.rclone") || len(seen) != 1 || unix(seen[0]) != "/data/resolved" {
 		t.Errorf("sync dir check: %v %v", errs, seen)
 	}
 	e2.CheckSyncDir = nil
-	if errs := CheckLocal("/data/x", e2, nil, ""); len(errs) == 0 {
+	if errs := CheckLocal(native("/data/x"), e2, nil, ""); len(errs) == 0 {
 		t.Error("nil checker must fail closed")
 	}
 	// rclone config from cfg
-	cfg.Daemon.RcloneConfig = "/data/elsewhere/rclone.conf"
-	if errs := CheckLocal("/data/elsewhere", env, cfg, "icloud"); !has(errs, "rclone config") {
+	cfg.Daemon.RcloneConfig = native("/data/elsewhere/rclone.conf")
+	if errs := CheckLocal(native("/data/elsewhere"), env, cfg, "icloud"); !has(errs, "rclone config") {
 		t.Errorf("rclone config: %v", errs)
 	}
 }
@@ -389,17 +389,17 @@ func TestTrashExpiredNeverPurgesInvalidPair(t *testing.T) {
 }
 
 func TestCheckLocalFixes(t *testing.T) {
-	errs := CheckLocal("/x", Env{}, nil, "")
+	errs := CheckLocal(native("/x"), Env{}, nil, "")
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "internal error") {
 		t.Errorf("empty Env: %v", errs)
 	}
 	e := testEnv()
 	e.Dirs.State = ""
-	errs = CheckLocal("/x", e, nil, "")
+	errs = CheckLocal(native("/x"), e, nil, "")
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "internal error") {
 		t.Errorf("empty State: %v", errs)
 	}
-	errs = CheckLocal("/home/u/a\nb", testEnv(), nil, "")
+	errs = CheckLocal(native("/home/u/a\nb"), testEnv(), nil, "")
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "control characters") {
 		t.Errorf("control char: %v", errs)
 	}

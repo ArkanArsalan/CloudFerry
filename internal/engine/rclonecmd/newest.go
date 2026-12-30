@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 	"github.com/ArkanArsalan/CloudFerry/internal/trash"
 )
 
@@ -129,7 +130,7 @@ func dropFromListings(workdir string, paths []string) {
 				out = append(out, line)
 			}
 			tmp := f + ".cf-tmp"
-			if os.WriteFile(tmp, []byte(strings.Join(out, "")), 0o600) != nil || os.Rename(tmp, f) != nil {
+			if os.WriteFile(tmp, []byte(strings.Join(out, "")), 0o600) != nil || fsutil.Replace(tmp, f) != nil {
 				os.Remove(tmp)
 			}
 		}

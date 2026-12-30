@@ -17,7 +17,7 @@ func qaPair(name, local, remote, extra string) string {
 
 func qaEnvXDGElsewhere() Env {
 	e := testEnv()
-	e.Dirs = Dirs{Home: "/home/u", Config: "/c/cloudferry", State: "/s/cloudferry", Data: "/d/cloudferry", Runtime: "/r/cloudferry"}
+	e.Dirs = Dirs{Home: native("/home/u"), Config: native("/c/cloudferry"), State: native("/s/cloudferry"), Data: native("/d/cloudferry"), Runtime: native("/r/cloudferry")}
 	return e
 }
 
@@ -58,12 +58,12 @@ func TestQALocalPathTricks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, err := Parse([]byte(qaPair("a", tt.local, "icloud", "")), testEnv())
+			cfg, err := Parse(nativeTOML(qaPair("a", tt.local, "icloud", "")), testEnv())
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("want accepted, got %v", err)
 				}
-				if cfg.Pairs[0].Local != tt.wantLocal {
+				if unix(cfg.Pairs[0].Local) != tt.wantLocal {
 					t.Errorf("Local = %q want %q", cfg.Pairs[0].Local, tt.wantLocal)
 				}
 				return
@@ -84,8 +84,8 @@ func TestQAMountPointSeesCleanedPaths(t *testing.T) {
 	e := testEnv()
 	e.CheckSyncDir = func(p string) error { calls = append(calls, p); return nil }
 	in := qaPair("a", "~/x/../y//z/", "icloud", "") + qaPair("b", "rel/path", "icloud", "") + qaPair("c", "", "icloud", "")
-	_, _ = Parse([]byte(in), e)
-	if len(calls) != 1 || calls[0] != "/home/u/y/z" {
+	_, _ = Parse(nativeTOML(in), e)
+	if len(calls) != 1 || unix(calls[0]) != "/home/u/y/z" {
 		t.Errorf("CheckSyncDir calls = %q, want exactly [/home/u/y/z]", calls)
 	}
 }
@@ -94,7 +94,7 @@ func TestQAMountPointSeesCleanedPaths(t *testing.T) {
 func TestQALocalControlChars(t *testing.T) {
 	for name, lit := range map[string]string{"NUL": `/home/u/a\u0000b`, "newline": `/home/u/a\nb`, "CR": `/home/u/a\rb`} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Parse([]byte(qaPair("a", lit, "icloud", "")), testEnv()); err == nil {
+			if _, err := Parse(nativeTOML(qaPair("a", lit, "icloud", "")), testEnv()); err == nil {
 				t.Errorf("local with %s accepted; later syscalls will fail or truncate (NUL) and it is likely a typo", name)
 			}
 		})
@@ -103,7 +103,7 @@ func TestQALocalControlChars(t *testing.T) {
 
 func TestQAVeryLongLocal(t *testing.T) {
 	long := "/home/u/" + strings.Repeat("a/", 3000) + "z"
-	cfg, err := Parse([]byte(qaPair("a", long, "icloud", "")), testEnv())
+	cfg, err := Parse(nativeTOML(qaPair("a", long, "icloud", "")), testEnv())
 	if err != nil {
 		t.Fatalf("long path rejected: %v", err) // acceptable either way; note PATH_MAX
 	}
@@ -115,7 +115,7 @@ func TestQAVeryLongLocal(t *testing.T) {
 // pulls in the whole home directory.
 func TestQALocalContainingHomeWithXDGElsewhere(t *testing.T) {
 	for _, l := range []string{"/home", "/"} {
-		if _, err := Parse([]byte(qaPair("a", l, "icloud", "")), qaEnvXDGElsewhere()); err == nil {
+		if _, err := Parse(nativeTOML(qaPair("a", l, "icloud", "")), qaEnvXDGElsewhere()); err == nil {
 			t.Errorf("local %q (ancestor of Home) accepted when XDG dirs live elsewhere", l)
 		}
 	}
@@ -123,23 +123,23 @@ func TestQALocalContainingHomeWithXDGElsewhere(t *testing.T) {
 
 func TestQADirsOddEntries(t *testing.T) {
 	e := testEnv()
-	e.Dirs.State = "/home/u/.local/state/cloudferry/" // trailing slash
-	e.Dirs.Config = "/home/u/x/../.config/cloudferry" // un-cleaned
+	e.Dirs.State = native("/home/u/.local/state/cloudferry/") // trailing slash
+	e.Dirs.Config = native("/home/u/x/../.config/cloudferry") // un-cleaned
 	for _, l := range []string{"~/.local/state/cloudferry", "~/.config/cloudferry"} {
-		if _, err := Parse([]byte(qaPair("a", l, "icloud", "")), e); err == nil {
+		if _, err := Parse(nativeTOML(qaPair("a", l, "icloud", "")), e); err == nil {
 			t.Errorf("%s accepted with un-cleaned Dirs", l)
 		}
 	}
 	// D-022: empty Dirs entries and an empty Home are now an internal error
 	// (previously skipped / tolerated).
 	e = testEnv()
-	e.Dirs = Dirs{Home: "/home/u"}
-	if _, err := Parse([]byte(qaPair("a", "~/ok", "icloud", "")), e); err == nil || !strings.Contains(err.Error(), "internal error") {
+	e.Dirs = Dirs{Home: native("/home/u")}
+	if _, err := Parse(nativeTOML(qaPair("a", "~/ok", "icloud", "")), e); err == nil || !strings.Contains(err.Error(), "internal error") {
 		t.Errorf("empty Dirs entries must be refused: %v", err)
 	}
 	e.Dirs.Home = ""
 	for _, l := range []string{"~/ok", "/abs/ok"} {
-		if _, err := Parse([]byte(qaPair("a", l, "icloud", "")), e); err == nil {
+		if _, err := Parse(nativeTOML(qaPair("a", l, "icloud", "")), e); err == nil {
 			t.Errorf("%s with empty Home accepted", l)
 		}
 	}
@@ -171,7 +171,7 @@ func TestQAOverlaps(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Parse([]byte(tt.in), testEnv())
+			_, err := Parse(nativeTOML(tt.in), testEnv())
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("want ok: %v", err)
@@ -187,7 +187,7 @@ func TestQAOverlaps(t *testing.T) {
 
 func TestQAFirstAndThirdOverlap(t *testing.T) {
 	in := qaPair("a", "/x/one", "r1", "") + qaPair("b", "/x/two", "r2", "") + qaPair("c", "/x/one/deep", "r3", "")
-	_, err := Parse([]byte(in), testEnv())
+	_, err := Parse(nativeTOML(in), testEnv())
 	if err == nil || !strings.Contains(err.Error(), `pair "a": local`) || !strings.Contains(err.Error(), `pair "c"`) {
 		t.Fatalf("got %v", err)
 	}
@@ -222,7 +222,7 @@ func TestQARemotePathVariants(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			cfg, err := Parse([]byte(qaPair("a", "/a", "icloud", `remote_path = "`+tt.in+`"`)), testEnv())
+			cfg, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `remote_path = "`+tt.in+`"`)), testEnv())
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("accepted as %q", cfg.Pairs[0].RemotePath)
@@ -244,21 +244,21 @@ func TestQARemotePathVariants(t *testing.T) {
 
 func TestQARemotePathSoftCases(t *testing.T) {
 	for _, in := range []string{`a\\b`, " a", "a "} {
-		cfg, err := Parse([]byte(qaPair("a", "/a", "icloud", `remote_path = "`+in+`"`)), testEnv())
+		cfg, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `remote_path = "`+in+`"`)), testEnv())
 		t.Logf("remote_path %q: err=%v (accepted verbatim=%v)", in, err, err == nil && cfg.Pairs[0].RemotePath == in)
 	}
 }
 
 func TestQAEmptyRemotePath(t *testing.T) {
-	if _, err := Parse([]byte(qaPair("a", "/a", "icloud", `remote_path = ""`)), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `remote_path = ""`)), testEnv()); err == nil {
 		t.Error(`"" accepted without allow_drive_root`)
 	}
-	cfg, err := Parse([]byte(qaPair("a", "/a", "icloud", "remote_path = \"\"\nallow_drive_root = true")), testEnv())
+	cfg, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", "remote_path = \"\"\nallow_drive_root = true")), testEnv())
 	if err != nil || cfg.Pairs[0].RemotePath != "" {
 		t.Errorf("drive root: %v %+v", err, cfg)
 	}
 	// allow_drive_root alone must not change the default path.
-	cfg, err = Parse([]byte(qaPair("a", "/a", "icloud", "allow_drive_root = true")), testEnv())
+	cfg, err = Parse(nativeTOML(qaPair("a", "/a", "icloud", "allow_drive_root = true")), testEnv())
 	if err != nil || cfg.Pairs[0].RemotePath != "Fedora Link" {
 		t.Errorf("allow_drive_root must not alter default: %v %+v", err, cfg)
 	}
@@ -266,12 +266,12 @@ func TestQAEmptyRemotePath(t *testing.T) {
 
 func TestQARemoteNames(t *testing.T) {
 	for _, r := range []string{"icloud:", "ic:loud", ":icloud", " icloud", "a/b", "a\\nb"} {
-		if _, err := Parse([]byte(qaPair("a", "/a", r, "")), testEnv()); err == nil {
+		if _, err := Parse(nativeTOML(qaPair("a", "/a", r, "")), testEnv()); err == nil {
 			t.Errorf("remote %q accepted", r)
 		}
 	}
 	// trailing space: rclone itself rejects remote names with trailing spaces
-	if _, err := Parse([]byte(qaPair("a", "/a", "icloud ", "")), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "icloud ", "")), testEnv()); err == nil {
 		t.Errorf("remote with trailing space accepted (rclone rejects trailing space in remote names)")
 	}
 }
@@ -280,17 +280,17 @@ func TestQAPairNames(t *testing.T) {
 	good := []string{"a", "0", "a-b_c", strings.Repeat("a", 32)}
 	bad := []string{"", "A", "-a", "_a", strings.Repeat("a", 33), "a b", "a.b", "é", "a\\n", "a/b"}
 	for _, n := range good {
-		if _, err := Parse([]byte(qaPair(n, "/a", "icloud", "")), testEnv()); err != nil {
+		if _, err := Parse(nativeTOML(qaPair(n, "/a", "icloud", "")), testEnv()); err != nil {
 			t.Errorf("name %q rejected: %v", n, err)
 		}
 	}
 	for _, n := range bad {
-		if _, err := Parse([]byte(qaPair(n, "/a", "icloud", "")), testEnv()); err == nil {
+		if _, err := Parse(nativeTOML(qaPair(n, "/a", "icloud", "")), testEnv()); err == nil {
 			t.Errorf("name %q accepted", n)
 		}
 	}
 	// "a\n" (trailing newline) must not slip through $ in the regexp
-	if _, err := Parse([]byte("[[pair]]\nname = \"a\\n\"\nlocal=\"/a\"\nprovider=\"icloud\"\nremote=\"r\"\n"), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML("[[pair]]\nname = \"a\\n\"\nlocal=\"/a\"\nprovider=\"icloud\"\nremote=\"r\"\n"), testEnv()); err == nil {
 		t.Error("name with trailing newline accepted")
 	}
 }
@@ -332,7 +332,7 @@ func TestQATOMLEdgeCases(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Parse([]byte(tt.in), testEnv())
+			_, err := Parse(nativeTOML(tt.in), testEnv())
 			if tt.wantErr != (err != nil) {
 				t.Fatalf("wantErr=%v got %v", tt.wantErr, err)
 			}
@@ -341,7 +341,7 @@ func TestQATOMLEdgeCases(t *testing.T) {
 }
 
 func TestQATypoDoesNotFallBackToDefault(t *testing.T) {
-	_, err := Parse([]byte(qaPair("a", "/a", "icloud", "max_delete_percnt = 100")), testEnv())
+	_, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", "max_delete_percnt = 100")), testEnv())
 	if err == nil || !strings.Contains(err.Error(), "max_delete_percnt") {
 		t.Fatalf("typo must be reported by name: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestQATypoDoesNotFallBackToDefault(t *testing.T) {
 // tell which one.
 func TestQAUnknownKeyIdentifiesPair(t *testing.T) {
 	in := qaPair("a", "/a", "icloud", "") + qaPair("b", "/b", "icloud2", "typo = 1")
-	_, err := Parse([]byte(in), testEnv())
+	_, err := Parse(nativeTOML(in), testEnv())
 	if err == nil {
 		t.Fatal("accepted")
 	}
@@ -363,7 +363,7 @@ func TestQAUnknownKeyIdentifiesPair(t *testing.T) {
 
 func TestQAMaxDeletePercentBoundaries(t *testing.T) {
 	for _, v := range []string{"1", "25", "99"} {
-		cfg, err := Parse([]byte(qaPair("a", "/a", "icloud", "max_delete_percent = "+v)), testEnv())
+		cfg, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", "max_delete_percent = "+v)), testEnv())
 		if err != nil {
 			t.Errorf("%s rejected: %v", v, err)
 		} else {
@@ -371,7 +371,7 @@ func TestQAMaxDeletePercentBoundaries(t *testing.T) {
 		}
 	}
 	// Round 2 decision: 100 would disable the delete guard, so it is rejected.
-	if _, err := Parse([]byte(qaPair("a", "/a", "icloud", "max_delete_percent = 100")), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", "max_delete_percent = 100")), testEnv()); err == nil {
 		t.Error("max_delete_percent = 100 accepted")
 	}
 }
@@ -429,7 +429,7 @@ func TestQADurations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			cfg, err := Parse([]byte(qaPair("a", "/a", "icloud", `trash_retention = "`+tt.in+`"`)), testEnv())
+			cfg, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `trash_retention = "`+tt.in+`"`)), testEnv())
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("accepted as %v", cfg.Pairs[0].TrashRetention)
@@ -487,14 +487,14 @@ func TestQATimingBoundaries(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Parse([]byte(qaPair("a", "/a", "icloud", tt.extra)), testEnv())
+			_, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", tt.extra)), testEnv())
 			if tt.wantErr != (err != nil) {
 				t.Fatalf("wantErr=%v got %v", tt.wantErr, err)
 			}
 		})
 	}
 	// an invalid debounce must not cascade into a bogus max_wait error
-	_, err := Parse([]byte(qaPair("a", "/a", "icloud", "debounce=\"1ms\"")), testEnv())
+	_, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", "debounce=\"1ms\"")), testEnv())
 	if err == nil || strings.Contains(err.Error(), "max_wait") {
 		t.Errorf("cascade: %v", err)
 	}
@@ -521,7 +521,7 @@ func TestQAIgnorePatterns(t *testing.T) {
 			t.Errorf("builtin %q invalid: %v", p, err)
 		}
 	}
-	cfg, err := Parse([]byte(qaPair("a", "/a", "icloud", `ignore=["*.bak","*.tmp","*.bak"]`)), testEnv())
+	cfg, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `ignore=["*.bak","*.tmp","*.bak"]`)), testEnv())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +543,7 @@ func TestQAIgnorePatterns(t *testing.T) {
 		t.Error("IgnorePatterns shares storage")
 	}
 	for _, bad := range []string{`[`, `[a-`, `\\`, `a[`, `[]a]x[`, ``} {
-		if _, err := Parse([]byte(qaPair("a", "/a", "icloud", `ignore=["`+bad+`"]`)), testEnv()); err == nil {
+		if _, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `ignore=["`+bad+`"]`)), testEnv()); err == nil {
 			t.Errorf("bad pattern %q accepted", bad)
 		} else if !strings.Contains(err.Error(), `pair "a": ignore`) {
 			t.Errorf("error does not name pair+field: %v", err)
@@ -551,18 +551,18 @@ func TestQAIgnorePatterns(t *testing.T) {
 	}
 	// Patterns that would hide everything.
 	for _, p := range []string{"*", "?*", "**", "[!x]*"} {
-		_, err := Parse([]byte(qaPair("a", "/a", "icloud", `ignore=["`+p+`"]`)), testEnv())
+		_, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `ignore=["`+p+`"]`)), testEnv())
 		t.Logf("catch-all pattern %q: err=%v", p, err)
 		if err == nil && p == "*" {
 			t.Errorf("pattern %q ignores every file: sync would silently do nothing; reject or warn", p)
 		}
 	}
 	// whitespace-only pattern
-	if _, err := Parse([]byte(qaPair("a", "/a", "icloud", `ignore=[" "]`)), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `ignore=[" "]`)), testEnv()); err != nil {
 		t.Logf("whitespace pattern rejected: %v", err)
 	}
 	// pattern that would match the marker/dir names of other features
-	if _, err := Parse([]byte(qaPair("a", "/a", "icloud", `ignore=["*.swp"]`)), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "icloud", `ignore=["*.swp"]`)), testEnv()); err != nil {
 		t.Errorf("duplicate of builtin must be accepted: %v", err)
 	}
 }
@@ -589,7 +589,7 @@ local = "/"
 provider = "icloud"
 remote = "r"
 `
-	_, err := Parse([]byte(in), testEnv())
+	_, err := Parse(nativeTOML(in), testEnv())
 	if err == nil {
 		t.Fatal("accepted")
 	}
@@ -610,7 +610,7 @@ remote = "r"
 // Overlap/duplicate errors for unnamed pairs must still be identifiable.
 func TestQAUnnamedPairsInCrossChecks(t *testing.T) {
 	in := "[[pair]]\nlocal=\"/a\"\nprovider=\"icloud\"\nremote=\"r\"\n[[pair]]\nlocal=\"/a\"\nprovider=\"icloud\"\nremote=\"r\"\n"
-	_, err := Parse([]byte(in), testEnv())
+	_, err := Parse(nativeTOML(in), testEnv())
 	if err == nil {
 		t.Fatal("accepted")
 	}
@@ -621,7 +621,7 @@ func TestQAUnnamedPairsInCrossChecks(t *testing.T) {
 
 func TestQADuplicateNames(t *testing.T) {
 	in := qaPair("a", "/a", "r1", "") + qaPair("a", "/b", "r2", "") + qaPair("a", "/c", "r3", "")
-	_, err := Parse([]byte(in), testEnv())
+	_, err := Parse(nativeTOML(in), testEnv())
 	if err == nil || strings.Count(err.Error(), "duplicate") != 1 {
 		t.Errorf("want one duplicate error, got %v", err)
 	}
@@ -630,14 +630,14 @@ func TestQADuplicateNames(t *testing.T) {
 func TestQAProviders(t *testing.T) {
 	e := testEnv()
 	e.Providers = nil
-	if _, err := Parse([]byte(qaPair("a", "/a", "r", "")), e); err == nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "r", "")), e); err == nil {
 		t.Error("accepted with empty provider list")
 	}
 	in := strings.Replace(qaPair("a", "/a", "r", ""), `"icloud"`, `"ICLOUD"`, 1)
-	if _, err := Parse([]byte(in), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML(in), testEnv()); err == nil {
 		t.Error("provider matching must be case-sensitive/exact")
 	}
-	if _, err := Parse([]byte(qaPair("a", "/a", "r", "")), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "r", "")), testEnv()); err != nil {
 		t.Error(err)
 	}
 }
@@ -645,11 +645,11 @@ func TestQAProviders(t *testing.T) {
 func TestQAMountPoint(t *testing.T) {
 	e := testEnv()
 	e.CheckSyncDir = func(string) error { return errors.New("is a mount point") }
-	if _, err := Parse([]byte(qaPair("a", "/a", "r", "")), e); err == nil || !strings.Contains(err.Error(), `pair "a": local`) {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "r", "")), e); err == nil || !strings.Contains(err.Error(), `pair "a": local`) {
 		t.Errorf("mount: %v", err)
 	}
 	e.CheckSyncDir = func(string) error { return errors.New("boom") }
-	if _, err := Parse([]byte(qaPair("a", "/a", "r", "")), e); err == nil || !strings.Contains(err.Error(), "boom") {
+	if _, err := Parse(nativeTOML(qaPair("a", "/a", "r", "")), e); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("mount error: %v", err)
 	}
 }
@@ -672,7 +672,7 @@ func TestQAParseDoesNotTouchFS(t *testing.T) {
 	}
 	e := testEnv()
 	e.Dirs.Home = filepath.Join(dir, "nonexistent-home")
-	if _, err := Parse([]byte(qaPair("a", "~/CloudFerry", "r", "")), e); err != nil {
+	if _, err := Parse(nativeTOML(qaPair("a", "~/CloudFerry", "r", "")), e); err != nil {
 		t.Fatal(err)
 	}
 	ents, _ := os.ReadDir(dir)
@@ -697,21 +697,21 @@ func TestQALoad(t *testing.T) {
 		t.Errorf("syntax error must name file: %v", err)
 	}
 	inv := filepath.Join(dir, "inv.toml")
-	os.WriteFile(inv, []byte(qaPair("a", "rel", "r", "")), 0o600)
+	os.WriteFile(inv, nativeTOML(qaPair("a", "rel", "r", "")), 0o600)
 	if _, err := Load(inv, testEnv()); err == nil || !strings.Contains(err.Error(), inv) || !strings.Contains(err.Error(), "local") {
 		t.Errorf("validation error must name file and field: %v", err)
 	}
 	// file with no read permission
 	np := filepath.Join(dir, "noperm.toml")
-	os.WriteFile(np, []byte(qaPair("a", "/a", "r", "")), 0o000)
-	if os.Geteuid() != 0 {
+	os.WriteFile(np, nativeTOML(qaPair("a", "/a", "r", "")), 0o000)
+	if canDenyRead && os.Geteuid() != 0 {
 		if _, err := Load(np, testEnv()); err == nil || !errors.Is(err, os.ErrPermission) {
 			t.Errorf("perm: %v", err)
 		}
 	}
 	// load of a good file works and is not shared between calls
 	good := filepath.Join(dir, "good.toml")
-	os.WriteFile(good, []byte(qaPair("a", "/a", "r", "")), 0o600)
+	os.WriteFile(good, nativeTOML(qaPair("a", "/a", "r", "")), 0o600)
 	if _, err := Load(good, testEnv()); err != nil {
 		t.Error(err)
 	}
@@ -722,15 +722,15 @@ func TestQALoad(t *testing.T) {
 }
 
 func TestQADaemon(t *testing.T) {
-	cfg, err := Parse([]byte("[daemon]\n"+qaPair("a", "/a", "r", "")), testEnv())
+	cfg, err := Parse(nativeTOML("[daemon]\n"+qaPair("a", "/a", "r", "")), testEnv())
 	if err != nil || cfg.Daemon.RclonePath != "rclone" {
 		t.Errorf("%v %+v", err, cfg)
 	}
-	if _, err := Parse([]byte("[daemon]\nrclone_path=\"\"\n"+qaPair("a", "/a", "r", "")), testEnv()); err == nil {
+	if _, err := Parse(nativeTOML("[daemon]\nrclone_path=\"\"\n"+qaPair("a", "/a", "r", "")), testEnv()); err == nil {
 		t.Error("empty rclone_path accepted")
 	}
 	// rclone_config is not ~-expanded: record what it does
-	cfg, err = Parse([]byte("[daemon]\nrclone_config=\"~/rc.conf\"\n"+qaPair("a", "/a", "r", "")), testEnv())
+	cfg, err = Parse(nativeTOML("[daemon]\nrclone_config=\"~/rc.conf\"\n"+qaPair("a", "/a", "r", "")), testEnv())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +757,7 @@ func TestQAExampleMatchesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	def, err := Parse([]byte(okPair), testEnv())
+	def, err := Parse(nativeTOML(okPair), testEnv())
 	if err != nil {
 		t.Fatal(err)
 	}

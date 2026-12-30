@@ -37,6 +37,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // Op is the kind of local change an Entry records.
@@ -815,7 +817,7 @@ func (j *Journal) compact() error {
 	if err := nf.Sync(); err != nil {
 		return abort(err)
 	}
-	if err := os.Rename(tmp, j.path); err != nil {
+	if err := fsutil.Replace(tmp, j.path); err != nil {
 		return abort(err)
 	}
 	old := j.f

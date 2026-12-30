@@ -20,10 +20,12 @@ type pkg struct {
 	Imports    []string
 }
 
-func listPackages(t *testing.T) []pkg {
+// listPackages lists the packages as goos builds them.
+func listPackages(t *testing.T, goos string) []pkg {
 	t.Helper()
 	cmd := exec.Command("go", "list", "-json", "./...")
 	cmd.Dir = "../.."
+	cmd.Env = append(os.Environ(), "GOOS="+goos)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -62,7 +64,8 @@ func isStd(imp string) bool { return !strings.Contains(strings.SplitN(imp, "/", 
 
 func TestImportRules(t *testing.T) {
 	core := []string{"internal/syncer", "internal/journal", "internal/watcher", "internal/config", "internal/history", "internal/ipc"}
-	for _, p := range listPackages(t) {
+	// The files of one system do not show in the other's list: check both.
+	for _, p := range append(listPackages(t, "linux"), listPackages(t, "windows")...) {
 		for _, imp := range p.Imports {
 			bad := func(why string) { t.Errorf("%s imports %s: %s", p.ImportPath, imp, why) }
 			rel := strings.TrimPrefix(imp, mod)
@@ -86,6 +89,9 @@ func TestImportRules(t *testing.T) {
 			if rel == "internal/platform/linux" && !anyUnder(p.ImportPath, "internal/platform", "cmd") {
 				bad("only cmd and internal/platform may use the Linux platform")
 			}
+			if rel == "internal/platform/windows" && !anyUnder(p.ImportPath, "internal/platform", "cmd") {
+				bad("only cmd and internal/platform may use the Windows platform")
+			}
 		}
 	}
 }
@@ -107,6 +113,11 @@ func TestNoProviderNames(t *testing.T) {
 			return err
 		}
 		for _, cloud := range []string{"icloud", "onedrive"} {
+			// The Windows platform names OneDrive as a program of the system,
+			// whose folders are never synced; it is not a cloud of a pair there.
+			if cloud == "onedrive" && rel == "internal/platform/windows/onedrive_windows.go" {
+				continue
+			}
 			if strings.Contains(strings.ToLower(string(b)), cloud) {
 				t.Errorf("%s mentions %q: provider names belong in internal/provider", rel, cloud)
 			}

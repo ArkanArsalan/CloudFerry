@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // Pair modes.
@@ -125,7 +126,7 @@ func writeFileAtomic(path string, content []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return fsutil.Replace(tmp.Name(), path)
 }
 
 func (st State) validate() error {

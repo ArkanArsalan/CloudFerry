@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
@@ -52,7 +51,11 @@ func mountLookup() func(string) bool {
 	m, err := mountTable()
 	switch {
 	case err == nil:
-		return func(p string) bool { return m[filepath.Clean(p)] }
+		points := make(map[string]bool, len(m))
+		for p, is := range m {
+			points[config.PathKey(p)] = is
+		}
+		return func(p string) bool { return points[config.PathKey(p)] }
 	case errors.Is(err, platform.ErrUnsupported):
 		return func(string) bool { return false }
 	default:

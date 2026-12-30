@@ -14,11 +14,11 @@ import (
 func testEnv() Env {
 	return Env{
 		Dirs: Dirs{
-			Home:    "/home/u",
-			Config:  "/home/u/.config/cloudferry",
-			State:   "/home/u/.local/state/cloudferry",
-			Data:    "/home/u/.local/share/cloudferry",
-			Runtime: "/run/user/1000/cloudferry",
+			Home:    native("/home/u"),
+			Config:  native("/home/u/.config/cloudferry"),
+			State:   native("/home/u/.local/state/cloudferry"),
+			Data:    native("/home/u/.local/share/cloudferry"),
+			Runtime: native("/run/user/1000/cloudferry"),
 		},
 		Providers:    []string{"icloud", "fake"},
 		CheckSyncDir: func(string) error { return nil },
@@ -37,7 +37,7 @@ remote = "icloud"
 func pairWith(extra string) string { return okPair + extra + "\n" }
 
 func TestDefaults(t *testing.T) {
-	cfg, err := Parse([]byte(okPair), testEnv())
+	cfg, err := Parse(nativeTOML(okPair), testEnv())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("daemon defaults: %+v", cfg.Daemon)
 	}
 	want := Pair{
-		Name: "icloud", Local: "/home/u/CloudFerry", Provider: "icloud", Remote: "icloud",
+		Name: "icloud", Local: native("/home/u/CloudFerry"), Provider: "icloud", Remote: "icloud",
 		RemotePath: "Fedora Link", Debounce: 5 * time.Second, MaxWait: 60 * time.Second,
 		PollInterval: 2 * time.Minute, MaxDeletePercent: 25, TrashRetention: 30 * 24 * time.Hour,
 		Conflicts: ConflictsNewest,
@@ -56,7 +56,7 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestExplicitValues(t *testing.T) {
-	cfg, err := Parse([]byte(`
+	cfg, err := Parse(nativeTOML(`
 [daemon]
 rclone_path = "/opt/rclone"
 rclone_config = "/tmp/rc.conf"
@@ -77,10 +77,10 @@ ignore = ["*.bak", ".DS_Store", "*.bak"]
 		t.Fatal(err)
 	}
 	p := cfg.Pairs[0]
-	if cfg.Daemon.RclonePath != "/opt/rclone" || cfg.Daemon.RcloneConfig != "/tmp/rc.conf" {
+	if cfg.Daemon.RclonePath != "/opt/rclone" || unix(cfg.Daemon.RcloneConfig) != "/tmp/rc.conf" {
 		t.Errorf("daemon: %+v", cfg.Daemon)
 	}
-	if p.Local != "/data/sync" || p.RemotePath != "a/b/c" || p.Debounce != 1500*time.Millisecond ||
+	if unix(p.Local) != "/data/sync" || p.RemotePath != "a/b/c" || p.Debounce != 1500*time.Millisecond ||
 		p.MaxWait != time.Minute || p.PollInterval != time.Hour || p.MaxDeletePercent != 99 || p.TrashRetention != 0 || !p.TrashForever {
 		t.Errorf("got %+v", p)
 	}
@@ -92,7 +92,7 @@ ignore = ["*.bak", ".DS_Store", "*.bak"]
 
 func TestTildeExpansion(t *testing.T) {
 	for in, want := range map[string]string{"~": "", "~/a/b": "/home/u/a/b", "/abs/x": "/abs/x"} {
-		cfg, err := Parse([]byte(strings.Replace(okPair, "~/CloudFerry", in, 1)), testEnv())
+		cfg, err := Parse(nativeTOML(strings.Replace(okPair, "~/CloudFerry", in, 1)), testEnv())
 		if want == "" { // "~" is the home directory: rejected
 			if err == nil || !strings.Contains(err.Error(), "home directory") {
 				t.Errorf("%q: want home error, got %v", in, err)
@@ -103,7 +103,7 @@ func TestTildeExpansion(t *testing.T) {
 			t.Errorf("%q: %v", in, err)
 			continue
 		}
-		if got := cfg.Pairs[0].Local; got != want {
+		if got := unix(cfg.Pairs[0].Local); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
 		}
 	}
@@ -139,7 +139,7 @@ func TestDurationParsing(t *testing.T) {
 func TestValidation(t *testing.T) {
 	mountAt := func(m string) func(string) error {
 		return func(p string) error {
-			if p == m {
+			if unix(p) == m {
 				return errors.New("is a mount point (fuse.rclone filesystem)")
 			}
 			return nil
@@ -239,7 +239,7 @@ allow_drive_root = true
 			if tt.tweak != nil {
 				tt.tweak(&env)
 			}
-			_, err := Parse([]byte(tt.toml), env)
+			_, err := Parse(nativeTOML(tt.toml), env)
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
@@ -274,7 +274,7 @@ remote_path = "CloudFerry2"
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := Parse([]byte(tt.toml), testEnv()); err != nil {
+			if _, err := Parse(nativeTOML(tt.toml), testEnv()); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -282,7 +282,7 @@ remote_path = "CloudFerry2"
 }
 
 func TestMultipleErrorsTogether(t *testing.T) {
-	_, err := Parse([]byte(`
+	_, err := Parse(nativeTOML(`
 [[pair]]
 name = "bad"
 local = "relative"
@@ -320,7 +320,7 @@ func TestPathsOverlapByElement(t *testing.T) {
 		{"/", "/a", true},
 	}
 	for _, tt := range tests {
-		if got := pathsOverlap(tt.a, tt.b); got != tt.want {
+		if got := pathsOverlap(native(tt.a), native(tt.b)); got != tt.want {
 			t.Errorf("pathsOverlap(%q,%q) = %v, want %v", tt.a, tt.b, got, tt.want)
 		}
 	}
@@ -375,7 +375,7 @@ func TestExampleConfigParses(t *testing.T) {
 
 func TestRound2Validation(t *testing.T) {
 	xdg := func(e *Env) {
-		e.Dirs = Dirs{Home: "/home/u", Config: "/c/cf", State: "/s/cf", Data: "/d/cf", Runtime: "/r/cf"}
+		e.Dirs = Dirs{Home: native("/home/u"), Config: native("/c/cf"), State: native("/s/cf"), Data: native("/d/cf"), Runtime: native("/r/cf")}
 	}
 	tests := []struct {
 		name  string
@@ -420,14 +420,14 @@ func TestRound2Validation(t *testing.T) {
 			if tt.tweak != nil {
 				tt.tweak(&env)
 			}
-			cfg, err := Parse([]byte(tt.toml), env)
+			cfg, err := Parse(nativeTOML(tt.toml), env)
 			if tt.want == "" {
 				if err != nil {
 					t.Fatalf("want accepted, got %v", err)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
+			if err == nil || !strings.Contains(unix(err.Error()), tt.want) {
 				t.Fatalf("want error containing %q, got %v (cfg %+v)", tt.want, err, cfg)
 			}
 		})
@@ -435,11 +435,11 @@ func TestRound2Validation(t *testing.T) {
 }
 
 func TestRcloneConfigExpanded(t *testing.T) {
-	cfg, err := Parse([]byte("[daemon]\nrclone_config = \"~/x/../rc.conf\"\n"+okPair), testEnv())
-	if err != nil || cfg.Daemon.RcloneConfig != "/home/u/rc.conf" {
+	cfg, err := Parse(nativeTOML("[daemon]\nrclone_config = \"~/x/../rc.conf\"\n"+okPair), testEnv())
+	if err != nil || unix(cfg.Daemon.RcloneConfig) != "/home/u/rc.conf" {
 		t.Fatalf("%v %+v", err, cfg)
 	}
-	cfg, err = Parse([]byte(okPair), testEnv())
+	cfg, err = Parse(nativeTOML(okPair), testEnv())
 	if err != nil || cfg.Daemon.RcloneConfig != "" {
 		t.Fatalf("default must stay empty: %v %+v", err, cfg)
 	}
@@ -447,11 +447,11 @@ func TestRcloneConfigExpanded(t *testing.T) {
 
 func TestUnknownKeyLabels(t *testing.T) {
 	two := okPair + "[[pair]]\nlocal = \"~/Two\"\nprovider = \"icloud\"\nremote = \"o\"\ntypo = 1\n"
-	_, err := Parse([]byte(two), testEnv())
+	_, err := Parse(nativeTOML(two), testEnv())
 	if err == nil || !strings.Contains(err.Error(), `pair #2: unknown key "typo"`) {
 		t.Errorf("unnamed pair: %v", err)
 	}
-	_, err = Parse([]byte("foo = 1\n"+okPair), testEnv())
+	_, err = Parse(nativeTOML("foo = 1\n"+okPair), testEnv())
 	if err == nil || !strings.Contains(err.Error(), `unknown key "foo"`) {
 		t.Errorf("top level: %v", err)
 	}
@@ -459,12 +459,12 @@ func TestUnknownKeyLabels(t *testing.T) {
 
 func TestIgnoreEverything(t *testing.T) {
 	for _, p := range []string{"*", "?*"} {
-		_, err := Parse([]byte(pairWith(`ignore = ["`+p+`"]`)), testEnv())
+		_, err := Parse(nativeTOML(pairWith(`ignore = ["`+p+`"]`)), testEnv())
 		if err == nil || !strings.Contains(err.Error(), "would ignore every file") {
 			t.Errorf("%q: %v", p, err)
 		}
 	}
-	if _, err := Parse([]byte(pairWith(`ignore = ["*.bak", "a*"]`)), testEnv()); err != nil {
+	if _, err := Parse(nativeTOML(pairWith(`ignore = ["*.bak", "a*"]`)), testEnv()); err != nil {
 		t.Error(err)
 	}
 }
@@ -472,13 +472,13 @@ func TestIgnoreEverything(t *testing.T) {
 // conflicts = "newest" (default) or "keep-both" (D-051); anything else is refused.
 func TestConflictsSetting(t *testing.T) {
 	for extra, want := range map[string]string{"": ConflictsNewest, `conflicts = "newest"`: ConflictsNewest, `conflicts = "keep-both"`: ConflictsKeepBoth} {
-		cfg, err := Parse([]byte(pairWith(extra)), testEnv())
+		cfg, err := Parse(nativeTOML(pairWith(extra)), testEnv())
 		if err != nil || cfg.Pairs[0].Conflicts != want {
 			t.Errorf("%q: got %v, %v, want %s", extra, cfg, err, want)
 		}
 	}
 	for _, bad := range []string{`conflicts = "older"`, `conflicts = ""`, `conflicts = 1`} {
-		if _, err := Parse([]byte(pairWith(bad)), testEnv()); err == nil {
+		if _, err := Parse(nativeTOML(pairWith(bad)), testEnv()); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
 	}
@@ -495,7 +495,7 @@ func TestOwnSignInProviderTakesNoRemote(t *testing.T) {
 		"[daemon]\nrclone_config = \"~/r.conf\"\n" + pair:                        `provider "gdrive" uses CloudFerry's own Google sign-in, which does not work with daemon.rclone_config`,
 		strings.Replace(pair, `"gdrive"`, `"rclone"`, 1) + "remote = \"mine\"\n": "",
 	} {
-		_, err := Parse([]byte(in), env)
+		_, err := Parse(nativeTOML(in), env)
 		if (want == "") != (err == nil) || (want != "" && !strings.Contains(err.Error(), want)) {
 			t.Errorf("%q: %v, want %q", in, err, want)
 		}

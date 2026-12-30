@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
@@ -124,7 +125,7 @@ func writeState(path string, st pairState) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return fsutil.Replace(tmp.Name(), path)
 }
 
 // guardBlocked reports whether the state says the pair is blocked by the

@@ -86,7 +86,7 @@ type FileManager interface {
 	Status(FileManagerExt) (FileManagerStatus, error)
 }
 
-var current Platform = unsupported{}
+var current Platform = Unsupported{}
 
 // Register sets the implementation for this OS. An implementation package
 // calls it from init (build-tagged); it is not imported by this package
@@ -97,17 +97,19 @@ func Register(p Platform) { current = p }
 // ErrUnsupported if none is registered.
 func Current() Platform { return current }
 
-type unsupported struct{}
+// Unsupported answers every call with ErrUnsupported. An implementation embeds
+// it for the parts that it does not have.
+type Unsupported struct{}
 
-func (unsupported) Dirs() (Dirs, error)                   { return Dirs{}, ErrUnsupported }
-func (unsupported) CheckSyncDir(string) error             { return ErrUnsupported }
-func (unsupported) MountPoints() (map[string]bool, error) { return nil, ErrUnsupported }
-func (unsupported) InnerMounts(string) ([]string, error)  { return nil, ErrUnsupported }
-func (unsupported) FSType(string) (string, error)         { return "", ErrUnsupported }
-func (unsupported) Service() (ServiceManager, error)      { return nil, ErrUnsupported }
-func (unsupported) Notifier() Notifier                    { return unsupportedNotifier{} }
-func (unsupported) FileManager() (FileManager, error)     { return nil, ErrUnsupported }
-func (unsupported) Secrets() Secrets                      { return unsupportedSecrets{} }
+func (Unsupported) Dirs() (Dirs, error)                   { return Dirs{}, ErrUnsupported }
+func (Unsupported) CheckSyncDir(string) error             { return ErrUnsupported }
+func (Unsupported) MountPoints() (map[string]bool, error) { return nil, ErrUnsupported }
+func (Unsupported) InnerMounts(string) ([]string, error)  { return nil, ErrUnsupported }
+func (Unsupported) FSType(string) (string, error)         { return "", ErrUnsupported }
+func (Unsupported) Service() (ServiceManager, error)      { return nil, ErrUnsupported }
+func (Unsupported) Notifier() Notifier                    { return unsupportedNotifier{} }
+func (Unsupported) FileManager() (FileManager, error)     { return nil, ErrUnsupported }
+func (Unsupported) Secrets() Secrets                      { return unsupportedSecrets{} }
 
 type unsupportedNotifier struct{}
 

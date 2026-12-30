@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // ClearStaleLock removes bisync lock files (*.lck) in workDir that a dead
@@ -84,7 +86,7 @@ func (r *Runner) RepairListings(workDir string) error {
 	}
 	for _, e := range errs {
 		base := strings.TrimSuffix(e, "-err")
-		if err := os.Rename(e, base); err != nil {
+		if err := fsutil.Replace(e, base); err != nil {
 			return err
 		}
 		if err := os.Remove(base + "-new"); err != nil && !errors.Is(err, os.ErrNotExist) {

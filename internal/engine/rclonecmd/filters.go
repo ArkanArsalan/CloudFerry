@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // MarkerName is the access-check file that must exist on both sides.
@@ -62,7 +64,7 @@ func writeFileAtomic(path string, content []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return fsutil.Replace(tmp.Name(), path)
 }
 
 // checkPattern accepts only plain name patterns: no control characters, no

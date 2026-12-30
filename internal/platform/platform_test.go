@@ -6,7 +6,7 @@ import (
 )
 
 func TestUnsupportedStub(t *testing.T) {
-	p := unsupported{}
+	p := Unsupported{}
 	if _, err := p.Dirs(); !errors.Is(err, ErrUnsupported) {
 		t.Fatal("Dirs")
 	}
