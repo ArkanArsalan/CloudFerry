@@ -172,4 +172,10 @@ jobs:
         run: |
           go build -o app/build/bin/cloudferry.exe ./cmd/cloudferry
           cd app
-          CF_APP_DIR="$(cygpath -w "$PWD/build/bin")" go test -count=1 -v -tags smoke -run Smoke .
+          export CF_APP_DIR="$(cygpath -w "$PWD/build/bin")"
+          CF_APP_SHOT="$(cygpath -w "$PWD/build/screen.png")" go test -count=1 -v -tags smoke -run Smoke .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-app-screen
+          path: app/build/screen.png
