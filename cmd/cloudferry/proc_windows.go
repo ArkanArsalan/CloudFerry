@@ -9,28 +9,18 @@ import (
 	"sync"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
-
-// lockByte is the byte a lock takes. It is far behind the text of the file, so
-// that other processes can still read the holder's PID: on Windows a locked
-// byte cannot be read.
-const lockByte = 1 << 30
-
-func lockFile(f *os.File, flags uint32) error {
-	return windows.LockFileEx(windows.Handle(f.Fd()), flags|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
-		&windows.Overlapped{Offset: lockByte})
-}
 
 // tryFlock takes an exclusive, non-blocking lock on f. acquired=false with a
 // nil error means somebody else holds it. The lock is released when f is
 // closed or the process dies.
-func tryFlock(f *os.File) (acquired bool, err error) {
-	err = lockFile(f, windows.LOCKFILE_EXCLUSIVE_LOCK)
-	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-		return false, nil
-	}
-	return err == nil, err
-}
+func tryFlock(f *os.File) (acquired bool, err error) { return fsutil.TryLock(f, true) }
+
+// unlockFlock releases the lock at once: closing the file alone does so only
+// when nothing else holds its handle.
+func unlockFlock(f *os.File) { _ = fsutil.Unlock(f) }
 
 // isLocked reports whether somebody holds the lock of the file. It never keeps
 // the lock: a missing file means not locked.
@@ -43,14 +33,11 @@ func isLocked(path string) (bool, error) {
 		return false, err
 	}
 	defer f.Close()
-	err = lockFile(f, 0) // shared
-	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-		return true, nil
+	free, err := fsutil.TryLock(f, false) // shared
+	if err != nil || !free {
+		return !free && err == nil, err
 	}
-	if err != nil {
-		return false, err
-	}
-	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &windows.Overlapped{Offset: lockByte})
+	_ = fsutil.Unlock(f)
 	return false, nil
 }
 

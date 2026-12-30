@@ -63,6 +63,7 @@ func (l *pairLock) Release() {
 		return
 	}
 	_ = l.f.Truncate(0)
+	unlockFlock(l.f)
 	_ = l.f.Close()
 	l.f = nil
 }

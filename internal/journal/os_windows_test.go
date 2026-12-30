@@ -33,3 +33,6 @@ func blockCompaction(t *testing.T, path string) (unblock func()) {
 	}
 	return func() { _ = f.Close() }
 }
+
+// compactSteps are the places inside a compaction on this system.
+var compactSteps = []string{"written", "closed", "replaced"}

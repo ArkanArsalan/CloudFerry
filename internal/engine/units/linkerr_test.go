@@ -2,6 +2,7 @@ package units
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,15 +10,17 @@ import (
 )
 
 func TestLinkFailedMessageHasTheRcloneError(t *testing.T) {
+	kept := filepath.FromSlash("/w/failed-1")
+	logFile := filepath.Join(kept, "rclone.log")
 	res := engine.Result{Outcome: engine.NeedsRepair, Message: "bisync needs repair after an error (must run --resync to recover)",
 		Errors: []string{"Bisync critical error: open /h/D/x: permission denied", "Bisync aborted. Must run --resync to recover."},
-		Log:    []string{"x"}, LinkStateKept: "/w/failed-1"}
+		Log:    []string{"x"}, LinkStateKept: kept}
 	err := linkFailed("folder D", res, nil)
 	var le *LinkError
-	if !errors.As(err, &le) || le.LogFile() != "/w/failed-1/rclone.log" {
+	if !errors.As(err, &le) || le.LogFile() != logFile {
 		t.Fatalf("%T %v", err, err)
 	}
-	for _, want := range []string{"permission denied", "/w/failed-1/rclone.log", "No file was deleted"} {
+	for _, want := range []string{"permission denied", logFile, "No file was deleted"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("message lacks %q: %v", want, err)
 		}

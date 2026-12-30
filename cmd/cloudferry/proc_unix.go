@@ -25,6 +25,9 @@ func tryFlock(f *os.File) (acquired bool, err error) {
 	}
 }
 
+// unlockFlock does nothing: closing the file releases a flock.
+func unlockFlock(*os.File) {}
+
 // isLocked reports whether somebody holds the lock file's flock. It never
 // takes the lock: a missing file means not locked.
 func isLocked(path string) (bool, error) {

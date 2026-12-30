@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // QA: a run that already deleted, conflict-renamed and copied before failing
@@ -30,10 +31,10 @@ func TestRealRepairAfterPartlyDoneRun(t *testing.T) {
 	e.write(e.local, "bad.txt", "b")
 	e.write(e.local, "new.txt", "n")
 	bad := filepath.Join(e.local, "bad.txt")
-	os.Chmod(bad, 0)
+	restore := testutil.Unreadable(t, bad)
 	res := e.sync(true) // force: the delete guard is not what is tested here
 	e.want(res, engine.NeedsRepair)
-	os.Chmod(bad, 0o644)
+	restore()
 	if err := e.runner.RepairListings(e.work); err != nil {
 		t.Fatal(err)
 	}

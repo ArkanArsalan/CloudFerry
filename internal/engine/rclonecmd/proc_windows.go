@@ -3,8 +3,10 @@
 package rclonecmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -25,6 +28,14 @@ var (
 )
 
 var consoleMu sync.Mutex
+
+// How long cmd.exe gets to have its console, and what it runs: "echo(" prints a
+// line without ever running a program named echo, and "pause" keeps it alive.
+// Variables so that tests can use a cmd.exe that says nothing.
+var (
+	consoleWait   = 10 * time.Second
+	consoleScript = "echo(&pause"
+)
 
 // ensureConsole gives this process a console if it has none: Ctrl+Break only
 // reaches a child that shares one. AllocConsole would open a window, and hiding
@@ -41,9 +52,12 @@ func ensureConsole() error {
 	if err != nil {
 		return err
 	}
-	// The line "echo." prints says that cmd has its console. "pause" keeps cmd
-	// alive until this process has joined it, and ends if this process dies.
-	host := exec.Command(filepath.Join(system, "cmd.exe"), "/d", "/c", "echo.&pause")
+	// The line cmd prints says that it has its console. It stays until this
+	// process has joined it, and ends if this process dies.
+	ctx, cancel := context.WithTimeout(context.Background(), consoleWait)
+	defer cancel()
+	host := exec.CommandContext(ctx, filepath.Join(system, "cmd.exe"), "/d", "/c", consoleScript)
+	host.Dir = system
 	host.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	if _, err := host.StdinPipe(); err != nil {
 		return err
@@ -57,6 +71,9 @@ func ensureConsole() error {
 	}
 	defer func() { _ = host.Process.Kill(); _ = host.Wait() }()
 	if _, err := out.Read(make([]byte, 1)); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("cmd.exe had no console after %v", consoleWait)
+		}
 		return err
 	}
 	if r, _, err := procAttachConsole.Call(uintptr(host.Process.Pid)); r == 0 {
@@ -78,20 +95,34 @@ func consoleProcesses() []uint32 {
 	}
 }
 
+// StartStoppable starts cmd so that Stop can ask it to end.
+func StartStoppable(cmd *exec.Cmd) error { return startChild(cmd) }
+
 // terminate asks a process started by startChild to stop gracefully (D-019,
 // D-028): Ctrl+Break to its process group, which Go programs such as rclone
 // read as os.Interrupt. It is killed if it cannot be asked.
 func terminate(p *os.Process) error {
 	// Windows gives the event only to processes on the caller's console and
-	// reports success for any other. For a group that is gone it can reach
-	// every process on the console, this one included.
+	// reports success for any other, and for a group that has only just ended
+	// (which then gets nothing: a test watches that). So ask who is there
+	// instead of trusting the answer.
 	if !slices.Contains(consoleProcesses(), uint32(p.Pid)) {
-		return p.Kill()
+		return hardStop(p, errors.New("it is not on this console"))
 	}
 	if err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(p.Pid)); err != nil {
-		return p.Kill()
+		return hardStop(p, err)
 	}
 	return nil
+}
+
+// hardStop kills a process that cannot be asked to stop, and says so if it
+// still ran: the next sync then has to recover.
+func hardStop(p *os.Process, why error) error {
+	err := p.Kill()
+	if err == nil {
+		slog.Warn("rclone was killed: Ctrl+Break could not be sent to it", "pid", p.Pid, "reason", why.Error())
+	}
+	return err
 }
 
 // wasSignaled reports whether Ctrl+Break ended the process before it could
@@ -115,10 +146,10 @@ func pidAlive(pid int) bool {
 }
 
 // pidCmdline returns only the program path of pid: Windows has no supported
-// way to read another process's arguments. For rclone ok is therefore false,
-// so that the caller cannot take a running bisync for something else and
-// remove its lock.
-func pidCmdline(pid int) (cmdline string, ok bool) {
+// way to read another process's arguments. For rclone, the configured program
+// or one named like it, ok is therefore false, so that the caller cannot take a
+// running bisync for something else and remove its lock.
+func pidCmdline(pid int, rclone string) (cmdline string, ok bool) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return "", false
@@ -130,10 +161,19 @@ func pidCmdline(pid int) (cmdline string, ok bool) {
 		return "", false
 	}
 	path := windows.UTF16ToString(buf[:n])
-	if strings.Contains(strings.ToLower(filepath.Base(path)), "rclone") {
+	base := filepath.Base(path)
+	if strings.Contains(strings.ToLower(base), "rclone") || strings.EqualFold(base, filepath.Base(rclone)) || sameFile(path, rclone) {
 		return "", false
 	}
 	return path, true
+}
+
+// sameFile reports whether two paths lead to one file, as a link to rclone and
+// rclone itself do.
+func sameFile(a, b string) bool {
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 // childJob holds every process startChild started. Windows ends them all when

@@ -37,8 +37,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // Op is the kind of local change an Entry records.
@@ -141,6 +139,9 @@ type Journal struct {
 	err     error   // failed state
 	closed  bool
 	damaged bool
+
+	// unlock releases a lock that is not on f itself (see openLocked).
+	unlock func()
 
 	// Owned by the writer goroutine once it runs.
 	f        *os.File
@@ -345,42 +346,13 @@ func mkdirAll(dir string) error {
 	return nil
 }
 
-const openAttempts = 10
-
-// testHookBeforeLock lets tests run code between opening the file and locking
+// testHookBeforeLock lets tests run code between opening a file and locking
 // it, to simulate a compaction landing in that window. Always nil in production.
 var testHookBeforeLock func()
 
-// openLocked opens path, takes the lock and verifies that the locked file is
-// still the file at path. A compaction renames a new file over the journal and
-// then closes the old one, which releases its lock; an Open that had opened the
-// old inode could otherwise lock it afterwards and write to an orphan. Nothing
-// touches the file before this check passes.
-func openLocked(path string) (*os.File, error) {
-	for range openAttempts {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
-		if err != nil {
-			return nil, fmt.Errorf("journal: %w", err)
-		}
-		if testHookBeforeLock != nil {
-			testHookBeforeLock()
-		}
-		if err := lockFile(f); err != nil {
-			f.Close()
-			if errors.Is(err, ErrLocked) {
-				return nil, fmt.Errorf("%w: %s", ErrLocked, path)
-			}
-			return nil, fmt.Errorf("journal: lock %s: %w", path, err)
-		}
-		fi, err1 := f.Stat()
-		pi, err2 := os.Stat(path)
-		if err1 == nil && err2 == nil && os.SameFile(fi, pi) {
-			return f, nil
-		}
-		f.Close()
-	}
-	return nil, fmt.Errorf("journal: %s was replaced repeatedly while opening", path)
-}
+// compactStep lets tests stop a compaction between two of its steps, as a
+// crash would. It does nothing in production.
+var compactStep = func(step string) {}
 
 // Open opens or creates the journal at path, replays it and starts the writer.
 // A torn tail is truncated away. If replay finds other damage, Open durably
@@ -396,10 +368,11 @@ func Open(path string, opts ...Option) (*Journal, error) {
 	if err := mkdirAll(dir); err != nil {
 		return nil, fmt.Errorf("journal: %w", err)
 	}
-	f, err := openLocked(path)
+	f, unlock, err := openLocked(path)
 	if err != nil {
 		return nil, err
 	}
+	j.unlock = unlock
 	fail := func(err error) (*Journal, error) {
 		// After a successful compaction rename j.f is the new file and the
 		// original handle is already closed; close whichever is current.
@@ -408,6 +381,7 @@ func Open(path string, opts ...Option) (*Journal, error) {
 		} else {
 			f.Close()
 		}
+		unlock()
 		return nil, fmt.Errorf("journal: %w", err)
 	}
 	if err := f.Chmod(0o600); err != nil {
@@ -425,7 +399,7 @@ func Open(path string, opts ...Option) (*Journal, error) {
 		return fail(ErrSeqExhausted) // before any modification of the file
 	}
 	if rp.goodEnd < rp.total {
-		if err := f.Truncate(rp.goodEnd); err != nil {
+		if err := truncate(f, rp.goodEnd); err != nil {
 			return fail(err)
 		}
 		if err := f.Sync(); err != nil {
@@ -639,6 +613,7 @@ func (j *Journal) Close() error {
 		j.mu.Unlock()
 		<-j.wdone
 		j.closeErr = j.f.Close()
+		j.unlock()
 	})
 	return j.closeErr
 }
@@ -770,8 +745,9 @@ func coalesce(in []Entry) []Entry {
 }
 
 // compact runs on the writer goroutine. It writes base + coalesced pending to
-// <path>.tmp, fsyncs, renames over the journal and fsyncs the directory. The
-// new file is locked before the rename so the lock is never absent.
+// <path>.tmp, fsyncs, puts it in the journal's place (swap) and fsyncs the
+// directory. The lock is held throughout, and a crash at any point leaves the
+// old or the new journal complete.
 func (j *Journal) compact() error {
 	j.mu.Lock()
 	if j.err != nil {
@@ -805,10 +781,10 @@ func (j *Journal) compact() error {
 	}
 	abort := func(err error) error {
 		nf.Close()
-		os.Remove(tmp)
+		os.Remove(tmp) // gone already if the swap renamed it
 		return fmt.Errorf("journal: compact: %w", err)
 	}
-	if err := lockFile(nf); err != nil {
+	if err := lockNew(nf); err != nil {
 		return abort(err)
 	}
 	if _, err := nf.Write(buf.Bytes()); err != nil {
@@ -817,12 +793,10 @@ func (j *Journal) compact() error {
 	if err := nf.Sync(); err != nil {
 		return abort(err)
 	}
-	if err := fsutil.Replace(tmp, j.path); err != nil {
+	compactStep("written")
+	if err := j.swap(nf, tmp); err != nil {
 		return abort(err)
 	}
-	old := j.f
-	j.f = nf
-	old.Close()
 	j.size = int64(buf.Len())
 	j.baseSize = j.size
 	j.records = 1 + len(keep)

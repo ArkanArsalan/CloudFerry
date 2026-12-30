@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package watcher
 
@@ -6,4 +6,4 @@ import "os"
 
 // deviceOf is not available here: no directory is ever reported as being on a
 // different device (decision D-019).
-func deviceOf(os.FileInfo) (uint64, bool) { return 0, false }
+func deviceOf(string, os.FileInfo) (uint64, bool) { return 0, false }

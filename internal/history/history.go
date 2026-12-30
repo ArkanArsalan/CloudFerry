@@ -91,7 +91,11 @@ func openChecked(path string) (*DB, error) {
 	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600); err == nil { // private from the start; sqlite gives -wal/-shm the same mode
 		f.Close()
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
+	p := filepath.ToSlash(path)
+	if filepath.VolumeName(path) != "" && !strings.HasPrefix(p, "/") {
+		p = "/" + p // "file://C:..." would name a host called "C:..."
+	}
+	u := url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err

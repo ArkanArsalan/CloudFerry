@@ -23,7 +23,7 @@ import (
 // The caller MUST hold CloudFerry's own lock for this pair, so no run of ours
 // is starting at the same time. Sync calls this before starting rclone.
 func (r *Runner) ClearStaleLock(workDir string) (removed bool, err error) {
-	locks, err := filepath.Glob(filepath.Join(globEscape(workDir), "*.lck"))
+	locks, err := filepath.Glob(filepath.Join(fsutil.GlobEscape(workDir), "*.lck"))
 	if err != nil {
 		return false, err
 	}
@@ -37,7 +37,7 @@ func (r *Runner) ClearStaleLock(workDir string) (removed bool, err error) {
 			continue
 		}
 		if pidAlive(pid) {
-			cmdline, ok := pidCmdline(pid)
+			cmdline, ok := pidCmdline(pid, r.RclonePath)
 			if !ok || isBisyncOn(cmdline, workDir) {
 				continue // live bisync, or cannot tell: leave it
 			}
@@ -69,10 +69,6 @@ func isBisyncOn(cmdline, workDir string) bool {
 	return strings.Contains(cmdline, "rclone") && strings.Contains(cmdline, "bisync") && strings.Contains(cmdline, workDir)
 }
 
-func globEscape(p string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(p)
-}
-
 // RepairListings undoes the listing change of a run that failed with "Must
 // run --resync to recover" (D-026): in workDir each *.lst-err is renamed back
 // to *.lst (replacing it) and the matching *.lst-new is removed. Nothing else
@@ -80,7 +76,7 @@ func globEscape(p string) string {
 // older listing bisync itself set aside. Not a resync; deletes no user data.
 // The caller holds the pair lock and must check RepairSupported first.
 func (r *Runner) RepairListings(workDir string) error {
-	errs, err := filepath.Glob(filepath.Join(globEscape(workDir), "*.lst-err"))
+	errs, err := filepath.Glob(filepath.Join(fsutil.GlobEscape(workDir), "*.lst-err"))
 	if err != nil {
 		return err
 	}

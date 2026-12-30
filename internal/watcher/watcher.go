@@ -79,7 +79,7 @@ func New(root string, ignore []string) (*Watcher, error) {
 			return nil, fmt.Errorf("watcher: bad ignore pattern %q: %w", p, err)
 		}
 	}
-	dev, _ := deviceOf(fi)
+	dev, _ := deviceOf(abs, fi)
 	return &Watcher{
 		root:    abs,
 		ignore:  append([]string(nil), ignore...),
@@ -247,7 +247,7 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 		}
 		// A directory may have been recreated (rename-over, quick rm+mkdir)
 		// without a Create event we could act on: pick it up now.
-		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() && !w.dirs[rel] && w.sameDevice(fi) && !w.shallow {
+		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() && !w.dirs[rel] && w.sameDevice(ev.Name, fi) && !w.shallow {
 			if !w.emit(ctx, OpCreate, rel, true) {
 				return nil
 			}
@@ -267,7 +267,7 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 			w.emit(ctx, OpCreate, rel, false)
 			return nil
 		}
-		if !w.sameDevice(fi) {
+		if !w.sameDevice(ev.Name, fi) {
 			w.skip(rel)
 			return nil
 		}
@@ -284,16 +284,17 @@ func (w *Watcher) handleEvent(ctx context.Context, ev fsnotify.Event) error {
 	return nil
 }
 
-// SameDevice reports whether fi is on the same file system as root (true when
-// that cannot be told), the rule the watcher uses to not cross mounts.
-func SameDevice(root, fi os.FileInfo) bool {
-	r, ok1 := deviceOf(root)
-	d, ok2 := deviceOf(fi)
+// SameDevice reports whether path (described by fi) is on the same file system
+// as the folder root (rootFi), the rule the watcher uses to not cross mounts.
+// It is true where that cannot be told (see deviceOf).
+func SameDevice(root string, rootFi os.FileInfo, path string, fi os.FileInfo) bool {
+	r, ok1 := deviceOf(root, rootFi)
+	d, ok2 := deviceOf(path, fi)
 	return !ok1 || !ok2 || r == d
 }
 
-func (w *Watcher) sameDevice(fi os.FileInfo) bool {
-	d, ok := deviceOf(fi)
+func (w *Watcher) sameDevice(path string, fi os.FileInfo) bool {
+	d, ok := deviceOf(path, fi)
 	return !ok || d == w.rootDev
 }
 
@@ -344,7 +345,7 @@ func (w *Watcher) scan(ctx context.Context, rel string, initial bool) error {
 			w.skip(child)
 			continue
 		}
-		if fi, err := e.Info(); err == nil && !w.sameDevice(fi) {
+		if fi, err := e.Info(); err == nil && !w.sameDevice(w.abs(child), fi) {
 			w.skip(child)
 			continue
 		}

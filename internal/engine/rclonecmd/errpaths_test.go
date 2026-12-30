@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 func TestErrorPathsFromObject(t *testing.T) {
@@ -45,10 +46,7 @@ func TestRealErrorPathUnreadableFile(t *testing.T) {
 	e.write(e.local, "sub/bad.txt", "x")
 	e.write(e.local, "ok.txt", "y")
 	bad := filepath.Join(e.local, "sub", "bad.txt")
-	if err := os.Chmod(bad, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(bad, 0o600) })
+	testutil.Unreadable(t, bad)
 	res := e.sync(false)
 	if !reflect.DeepEqual(res.ErrorPaths, []string{"sub/bad.txt"}) {
 		t.Fatalf("ErrorPaths = %q (outcome %v, errors %q)", res.ErrorPaths, res.Outcome, res.Errors)

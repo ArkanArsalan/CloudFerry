@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // Issue #4, spec docs/specs/4-missing-keyring-key.md, tests 1, 7 (Ensure part)
@@ -130,6 +131,7 @@ func TestKeyNameForIsPerConfigAndStable(t *testing.T) {
 // scripts/uninstall.sh hashes the path in the shell; it must give the same
 // name as Go (spec D and test 8).
 func TestUninstallShellHashMatchesKeyNameFor(t *testing.T) {
+	testutil.NeedsShell(t) // uninstall.sh is the Linux uninstaller
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		t.Skip("sha256sum not installed")
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 func writeLock(t *testing.T, dir, name, content string) string {
@@ -115,16 +116,12 @@ func TestRealRepairListings(t *testing.T) {
 	e.write(e.remote, "fromcloud.txt", "c")
 	e.write(e.local, "bad.txt", "b")
 	bad := filepath.Join(e.local, "bad.txt")
-	if err := os.Chmod(bad, 0); err != nil {
-		t.Fatal(err)
-	}
+	restore := testutil.Unreadable(t, bad)
 	e.want(e.sync(false), engine.NeedsRepair)
 	if m, _ := filepath.Glob(filepath.Join(e.work, "*.lst-err")); len(m) != 2 {
 		t.Fatalf("expected two .lst-err files, got %v", m)
 	}
-	if err := os.Chmod(bad, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	if err := e.runner.RepairListings(e.work); err != nil {
 		t.Fatal(err)
 	}

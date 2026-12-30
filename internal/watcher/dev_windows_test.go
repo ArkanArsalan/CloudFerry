@@ -1,0 +1,54 @@
+package watcher
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/sys/windows"
+)
+
+// volumeSerial is the serial number Windows gives for the drive of path.
+func volumeSerial(path string) (uint32, error) {
+	root, err := windows.UTF16PtrFromString(filepath.VolumeName(path) + `\`)
+	if err != nil {
+		return 0, err
+	}
+	var serial uint32
+	err = windows.GetVolumeInformation(root, nil, 0, &serial, nil, nil, nil, 0)
+	return serial, err
+}
+
+func TestWindowsDeviceOfIsTheVolume(t *testing.T) {
+	dir := t.TempDir()
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := volumeSerial(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := deviceOf(dir, fi); !ok || got != uint64(want) {
+		t.Errorf("deviceOf = %#x, %v, want %#x", got, ok, want)
+	}
+	if _, ok := deviceOf(filepath.Join(dir, "gone"), fi); ok {
+		t.Error("a folder that is gone has a volume")
+	}
+	if !SameDevice(dir, fi, dir, fi) {
+		t.Error("a folder is not on its own volume")
+	}
+	// Another drive of this computer, if it has one.
+	for _, drive := range []string{`A:\`, `B:\`, `C:\`, `D:\`, `E:\`, `F:\`, `Z:\`} {
+		other, err := volumeSerial(drive)
+		ofi, serr := os.Stat(drive)
+		if err != nil || serr != nil || other == want {
+			continue
+		}
+		if SameDevice(dir, fi, drive, ofi) {
+			t.Errorf("%s counts as the same volume", drive)
+		}
+		return
+	}
+	t.Log("this computer has one volume: the other case did not run")
+}

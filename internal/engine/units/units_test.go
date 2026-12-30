@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -324,7 +325,7 @@ func TestRepairAndLinkInUnitsMode(t *testing.T) {
 		t.Fatal("ApplyLink must refuse")
 	}
 	fi, _ := os.Stat(filepath.Join(e.work, "units", "state.json"))
-	if fi.Mode().Perm() != 0o600 {
+	if fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" { // Windows has no such bits
 		t.Fatalf("mode %v", fi.Mode())
 	}
 }

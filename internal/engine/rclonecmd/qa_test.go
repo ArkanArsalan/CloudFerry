@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +16,15 @@ import (
 func TestQAHostilePathsStayOneArgv(t *testing.T) {
 	e := newFake(t, scenario{})
 	base := filepath.Dir(e.req.Local)
-	local := filepath.Join(base, "-r --resync\n--force x")
+	gap := "\n"
+	if runtime.GOOS == "windows" {
+		gap = " " // no file name can hold a line break there
+	}
+	local := filepath.Join(base, "-r --resync"+gap+"--force x")
 	if err := os.Mkdir(local, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	dest := filepath.Join(base, "dest dir\n--resync")
+	dest := filepath.Join(base, "dest dir"+gap+"--resync")
 	e.req.Local, e.req.Dest = local, dest
 	e.sync(context.Background())
 	args, _ := e.dumped()

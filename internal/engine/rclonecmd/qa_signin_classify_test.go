@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 var qaNames = []string{"invalid_grant.txt", "aadsts-report.pdf", "two-factor backup codes.pdf", "status code 421.log", "trust token.md"}
@@ -27,10 +28,7 @@ func TestQASignInFileNameInFailedSyncIsNotAuth(t *testing.T) {
 			e.link()
 			e.write(e.local, name, "x")
 			p := e.local + "/" + name
-			if err := os.Chmod(p, 0); err != nil {
-				t.Fatal(err)
-			}
-			defer os.Chmod(p, 0o600)
+			testutil.Unreadable(t, p)
 			if res := e.sync(false); res.Outcome == engine.AuthRequired {
 				t.Errorf("outcome AuthRequired from a permission error on %q", name)
 			}
@@ -47,10 +45,10 @@ func TestQASignInFolderNameInFailedListingIsNotAuth(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newReal(t)
 			p := e.remote + "/" + name
-			if err := os.Mkdir(p, 0); err != nil {
+			if err := os.Mkdir(p, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			defer os.Chmod(p, 0o700)
+			testutil.Unreadable(t, p)
 			_, err := e.runner.ListEntries(context.Background(), p)
 			if err == nil {
 				t.Fatal("listing an unreadable folder worked")

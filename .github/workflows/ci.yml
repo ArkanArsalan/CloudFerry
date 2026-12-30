@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [end-to-end, sync safety, the rest]
+        group: [end-to-end, journal, sync safety, the rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -66,9 +66,13 @@ jobs:
       - name: End-to-end and fault tests
         if: matrix.group == 'end-to-end'
         run: go test -count=1 -v ./test/e2e
-      - name: Journal, trash, syncer and engine tests
+      # The journal tests write to disk very often, which is slow on this machine.
+      - name: Journal tests
+        if: matrix.group == 'journal'
+        run: go test -count=1 -v -timeout 30m ./internal/journal
+      - name: Trash, syncer and engine tests
         if: matrix.group == 'sync safety'
-        run: go test -count=1 -v ./internal/journal ./internal/trash ./internal/syncer ./internal/engine/...
+        run: go test -count=1 -v ./internal/trash ./internal/syncer ./internal/engine/...
       - name: Vet and build
         if: matrix.group == 'the rest'
         run: |
@@ -80,7 +84,7 @@ jobs:
         run: go test -count=1 -v -run 'Windows|InstallCopy|StopsGently|SpecialFolder' ./cmd/cloudferry
       - name: Go tests (packages that pass whole on Windows)
         if: matrix.group == 'the rest' && !cancelled()
-        run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/testutil ./internal/archtest
+        run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/history ./internal/testutil ./internal/watcher ./internal/archtest
       - name: Desktop app tests
         if: matrix.group == 'the rest' && !cancelled()
         working-directory: app

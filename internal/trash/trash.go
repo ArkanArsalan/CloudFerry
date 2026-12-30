@@ -2,6 +2,7 @@
 package trash
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +13,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 const runStamp = "20060102T150405Z"
@@ -161,7 +163,8 @@ func cleanRel(p string) (string, error) {
 	return c, nil
 }
 
-// noSymlinks checks that no existing component of p below base is a symlink.
+// noSymlinks checks that no existing component of p below base is a symlink or
+// a junction (which Go reports as irregular).
 func noSymlinks(base, p string) error {
 	rel, err := filepath.Rel(base, p)
 	if err != nil {
@@ -177,8 +180,8 @@ func noSymlinks(base, p string) error {
 		if err != nil {
 			return err
 		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("trash: refusing to go through the symbolic link %s", cur)
+		if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return fmt.Errorf("trash: refusing to go through the link %s", cur)
 		}
 	}
 	return nil
@@ -232,7 +235,7 @@ func (t Trash) Restore(item Item, localRoot string) (restoredAs string, err erro
 		return "", err
 	}
 	if err := rename(src, dst); err != nil {
-		if !errors.Is(err, syscall.EXDEV) {
+		if !fsutil.CrossDevice(err) {
 			return "", err
 		}
 		if err := copyFile(src, dst, fi); err != nil {
@@ -308,7 +311,7 @@ func (t Trash) Move(runID, rel, src string) error {
 		return fmt.Errorf("trash: %s already exists in the trash", rel)
 	}
 	if err := rename(src, dst); err != nil {
-		if !errors.Is(err, syscall.EXDEV) {
+		if !fsutil.CrossDevice(err) {
 			return err
 		}
 		if err := copyFile(src, dst, fi); err != nil {
@@ -347,7 +350,8 @@ func freeName(p string) (string, error) {
 }
 
 // copyFile copies src to a new file dst (never overwriting), keeping mode and
-// mtime. A failed copy leaves no partial dst.
+// mtime. It succeeds only if dst then holds the bytes src holds, because the
+// caller removes src next. A failed copy leaves no partial dst.
 func copyFile(src, dst string, fi fs.FileInfo) (err error) {
 	in, err := os.Open(src)
 	if err != nil {
@@ -372,6 +376,13 @@ func copyFile(src, dst string, fi fs.FileInfo) (err error) {
 	}
 	if err = out.Close(); err != nil {
 		return err
+	}
+	same, err := sameContent(src, dst)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return fmt.Errorf("trash: the copy of %s differs from it (was it changed meanwhile?)", src)
 	}
 	return os.Chtimes(dst, fi.ModTime(), fi.ModTime())
 }
@@ -419,4 +430,34 @@ func (t Trash) removeRun(name string) (int, error) {
 		return nil
 	})
 	return n, os.RemoveAll(dir)
+}
+
+// sameContent reports whether the files a and b hold the same bytes.
+func sameContent(a, b string) (bool, error) {
+	fa, err := os.Open(a)
+	if err != nil {
+		return false, err
+	}
+	defer fa.Close()
+	fb, err := os.Open(b)
+	if err != nil {
+		return false, err
+	}
+	defer fb.Close()
+	ba, bb := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		na, errA := io.ReadFull(fa, ba)
+		nb, errB := io.ReadFull(fb, bb)
+		for _, err := range []error{errA, errB} {
+			if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+				return false, err
+			}
+		}
+		if !bytes.Equal(ba[:na], bb[:nb]) {
+			return false, nil
+		}
+		if errA != nil { // both ended: they gave the same number of bytes
+			return true, nil
+		}
+	}
 }

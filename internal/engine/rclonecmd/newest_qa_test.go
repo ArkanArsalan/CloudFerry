@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // QA (T-1.0.12): real rclone on local temp dirs only (see newReal).
@@ -133,14 +134,11 @@ func TestQAFirstLinkUploadFailsKeepsEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(e.remote, 0o500); err != nil { // cloud folder not writable: the upload fails
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(e.remote, 0o700) })
+	restore := testutil.Unwritable(t, e.remote, "doc.txt") // the upload fails
 	if _, err := e.runner.ApplyLink(context.Background(), req, p); err == nil {
 		t.Fatal("expected the apply to fail")
 	}
-	os.Chmod(e.remote, 0o700)
+	restore()
 	if e.read(e.local, "doc.txt") != "local version" || e.read(e.remote, "doc.txt") != "cloud version!" {
 		t.Fatalf("a side was changed: %q / %q", e.read(e.local, "doc.txt"), e.read(e.remote, "doc.txt"))
 	}

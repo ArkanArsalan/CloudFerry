@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // newHomeModePair is a home mode pair (D-048) between a fake home folder and a
@@ -47,8 +48,7 @@ func TestHomeModeRootNeverLeavesTopLevel(t *testing.T) {
 	locked := []string{filepath.Join(h.home, ".locked"), filepath.Join(h.home, "Locked")}
 	for _, d := range locked {
 		os.MkdirAll(d, 0o755)
-		os.Chmod(d, 0)
-		t.Cleanup(func() { os.Chmod(d, 0o755) })
+		testutil.Unreadable(t, d)
 	}
 	pv, err := h.m.RootPreview(h.ctx, h.pr)
 	if err != nil {

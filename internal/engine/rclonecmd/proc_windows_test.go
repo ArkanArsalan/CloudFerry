@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 // Helper processes: the test binary run with CF_PDEATHSIG_PARENT=<mode>
@@ -40,6 +41,8 @@ func runWindowsHelper() {
 		waitHelper()
 	case "ended":
 		endedGroupHelper()
+	case "no-console":
+		noConsoleHelper()
 	}
 }
 
@@ -160,6 +163,31 @@ func endedGroupHelper() {
 		case <-time.After(2 * time.Second):
 		}
 		fmt.Printf("%s: error %v, reached this process %v\n", state, err, got)
+	}
+}
+
+// noConsoleHelper has no console. It first asks a cmd.exe that says nothing for
+// one, then the real one.
+func noConsoleHelper() {
+	script := consoleScript
+	consoleWait, consoleScript = time.Second, "pause>nul"
+	start := time.Now()
+	err := ensureConsole()
+	fmt.Printf("silent: %v after %v, consoles %d\n", err, time.Since(start).Round(time.Second), len(consoleProcesses()))
+	consoleWait, consoleScript = 10*time.Second, script
+	err = ensureConsole()
+	fmt.Printf("real: %v, on a console %v\n", err, len(consoleProcesses()) > 0)
+}
+
+// ensureConsole gives up on a cmd.exe that never has its console.
+func TestWindowsConsoleWaitEnds(t *testing.T) {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=no-console")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
+	out, err := cmd.Output()
+	want := "silent: cmd.exe had no console after 1s after 1s, consoles 0\nreal: <nil>, on a console true\n"
+	if err != nil || string(out) != want {
+		t.Fatalf("got %q (%v)\nwant %q", out, err, want)
 	}
 }
 
@@ -303,7 +331,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func matches(t *testing.T, dir, pattern string) []string {
 	t.Helper()
-	m, err := filepath.Glob(filepath.Join(globEscape(dir), pattern))
+	m, err := filepath.Glob(filepath.Join(fsutil.GlobEscape(dir), pattern))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,15 +543,16 @@ func TestWindowsTerminateOtherConsole(t *testing.T) {
 	}
 }
 
-// What the comment in terminate says about a group that has ended.
+// Windows answers for an event sent to a group that has only just ended without
+// sending it to anybody else, so terminate asks who is on the console.
 func TestWindowsCtrlBreakToAnEndedGroup(t *testing.T) {
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=ended")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := cmd.Output()
 	t.Logf("%s", out)
-	if err != nil || !strings.Contains(string(out), "reached this process true") {
-		t.Errorf("the event of an ended group reaches nobody else: the comment in terminate is wrong (%v)", err)
+	if err != nil || strings.Count(string(out), "reached this process false") != 2 {
+		t.Errorf("an event sent to an ended group reached this process (%v): correct the comment in terminate", err)
 	}
 }
 
@@ -599,11 +628,11 @@ func TestWindowsStaleLock(t *testing.T) {
 	if !pidAlive(4) { // the System process: access is denied
 		t.Error("a process that cannot be opened must count as alive")
 	}
-	if path, ok := pidCmdline(other.Process.Pid); !ok || !strings.EqualFold(filepath.Base(path), "ping.exe") {
+	if path, ok := pidCmdline(other.Process.Pid, ""); !ok || !strings.EqualFold(filepath.Base(path), "ping.exe") {
 		t.Errorf("pidCmdline(ping) = %q, %v", path, ok)
 	}
 	// This test binary is rclonecmd.test.exe: its name holds "rclone".
-	if path, ok := pidCmdline(os.Getpid()); ok {
+	if path, ok := pidCmdline(os.Getpid(), ""); ok {
 		t.Errorf("pidCmdline of a program named like rclone = %q, want not ok", path)
 	}
 	for name, pid := range map[string]int{"gone": gone.Process.Pid, "not rclone": other.Process.Pid} {

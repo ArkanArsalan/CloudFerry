@@ -66,6 +66,18 @@ func helperMain(mode string) {
 		return
 	}
 	switch mode {
+	case "crash": // stop inside a compaction and wait to be killed
+		for i := 0; i < 50; i++ {
+			j.Append(Entry{Op: OpWrite, Path: fmt.Sprintf("x%d", i)})
+		}
+		want := os.Getenv("JQ_STEP")
+		compactStep = func(step string) {
+			if step == want {
+				say("at %s", step)
+				io.Copy(io.Discard, os.Stdin)
+			}
+		}
+		say("compact returned %v", j.Compact())
 	case "compactloop":
 		// Holder that compacts in a loop until stdin closes.
 		stop := make(chan struct{})

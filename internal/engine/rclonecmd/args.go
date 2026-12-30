@@ -45,19 +45,21 @@ var passVars = map[string]bool{"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROX
 
 // buildEnv returns the child environment (D-024 item 3): only PATH, HOME,
 // XDG_*, LANG, TZ, the proxy/certificate variables and DBUS_SESSION_BUS_ADDRESS
-// (the password command reaches the secret service through it) are copied; every
-// RCLONE_* variable is dropped.
+// (the password command reaches the secret service through it) are copied, and
+// on Windows the variables of systemVars; every RCLONE_* variable is dropped.
 func buildEnv(parent []string) []string {
 	var env []string
 	for _, kv := range parent {
 		name, _, ok := strings.Cut(kv, "=")
-		if !ok || strings.HasPrefix(name, "RCLONE_") {
+		key := envName(name)
+		if !ok || strings.HasPrefix(key, "RCLONE_") {
 			continue
 		}
 		switch {
 		case passVars[strings.ToUpper(name)],
-			name == "PATH", name == "HOME", name == "LANG", name == "TZ",
-			strings.HasPrefix(name, "XDG_"):
+			key == "PATH", key == "HOME", key == "LANG", key == "TZ",
+			systemVars[key],
+			strings.HasPrefix(key, "XDG_"):
 			env = append(env, kv)
 		}
 	}

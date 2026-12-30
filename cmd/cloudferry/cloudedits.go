@@ -25,6 +25,7 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 const snapshotPrefix = ".upload-"
@@ -189,7 +190,7 @@ func (b *daemonBackend) installCopy(part, dir, final string, rec editRecord) err
 	if err := os.Remove(dir + ".json"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(part, final); err != nil {
+	if err := fsutil.ReplaceReadOnly(part, final); err != nil {
 		return err
 	}
 	if err := writeEdit(dir, rec); err != nil {

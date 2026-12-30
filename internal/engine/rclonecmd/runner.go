@@ -154,6 +154,10 @@ func makeTrashDirIn(root, local string, trashMayBeInside bool) (string, error) {
 	return dir, nil
 }
 
+// Stop asks a process started by StartStoppable to end by itself, the way the
+// runner stops rclone.
+func Stop(p *os.Process) error { return terminate(p) }
+
 // Sync runs one rclone bisync. It returns an error only when rclone could not
 // be run at all or the request is invalid; every run that started returns an engine.Result.
 func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, error) {

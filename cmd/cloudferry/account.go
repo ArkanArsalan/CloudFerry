@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 )
 
@@ -73,7 +74,7 @@ func hasRecords(workDir string, linked bool) bool {
 		return true
 	}
 	if st.Mode != units.ModeUnits {
-		lsts, _ := filepath.Glob(filepath.Join(workDir, "*.lst"))
+		lsts, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(workDir), "*.lst"))
 		return linked || len(lsts) > 0
 	}
 	on := st.Baselined || st.Root.On || st.Root.Linked

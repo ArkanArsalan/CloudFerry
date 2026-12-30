@@ -14,6 +14,9 @@ import (
 // terminate asks the process to stop gracefully (D-019, D-028).
 func terminate(p *os.Process) error { return p.Signal(syscall.SIGTERM) }
 
+// StartStoppable starts cmd so that Stop can ask it to end.
+func StartStoppable(cmd *exec.Cmd) error { return cmd.Start() }
+
 // wasSignaled reports whether the process was killed by a signal.
 func wasSignaled(ps *os.ProcessState) bool {
 	ws, ok := ps.Sys().(syscall.WaitStatus)
@@ -29,7 +32,7 @@ func pidAlive(pid int) bool {
 // pidCmdline returns the command line of pid with arguments joined by spaces.
 // ok is false when it cannot be read (no /proc, no permission): callers must
 // then assume the process is whatever they were afraid of.
-func pidCmdline(pid int) (cmdline string, ok bool) {
+func pidCmdline(pid int, _ string) (cmdline string, ok bool) {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
 	if err != nil {
 		return "", false

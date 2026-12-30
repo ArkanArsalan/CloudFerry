@@ -8,7 +8,7 @@ import (
 )
 
 // deviceOf returns the device number of the file system holding fi.
-func deviceOf(fi os.FileInfo) (uint64, bool) {
+func deviceOf(_ string, fi os.FileInfo) (uint64, bool) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return 0, false

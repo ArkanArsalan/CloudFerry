@@ -188,7 +188,7 @@ func (n *nameClashes) scanTree(ctx context.Context, base, prefix string, ignore 
 			if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() || watcher.Ignored(ignore, child) || (dir == "." && skip != nil && skip.Has(e.Name())) {
 				continue
 			}
-			if fi, err := e.Info(); err == nil && !watcher.SameDevice(rootFi, fi) {
+			if fi, err := e.Info(); err == nil && !watcher.SameDevice(base, rootFi, filepath.Join(base, filepath.FromSlash(child)), fi) {
 				continue
 			}
 			queue = append(queue, child)

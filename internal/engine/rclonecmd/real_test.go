@@ -74,7 +74,7 @@ func newReal(t *testing.T) *realEnv {
 func (e *realEnv) raw(args ...string) (string, error) {
 	e.t.Helper()
 	for _, a := range args {
-		if !strings.HasPrefix(a, "-") && strings.Contains(a, ":") {
+		if !strings.HasPrefix(a, "-") && strings.Contains(a, ":") && !filepath.IsAbs(a) { // a drive letter is not a remote
 			e.t.Fatalf("SAFETY: refusing remote-looking argument %q", a)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 )
 
 const markerContent = "CloudFerry marker. Do not delete: it protects against syncing an empty or missing folder.\n"
@@ -116,7 +117,7 @@ func (r *Runner) linkPrecheck(req engine.LinkRequest) error {
 	if err := validate(linkAsRequest(req)); err != nil {
 		return err
 	}
-	if lsts, _ := filepath.Glob(filepath.Join(req.WorkDir, "*.lst")); len(lsts) > 0 {
+	if lsts, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(req.WorkDir), "*.lst")); len(lsts) > 0 {
 		return engine.ErrAlreadyLinked
 	}
 	return nil
@@ -277,7 +278,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 func keepFailedLinkState(req engine.LinkRequest, log []string) (string, error) {
 	var files []string
 	for _, pat := range []string{"*.lst", "*.lst-*", "*.lck"} {
-		m, err := filepath.Glob(filepath.Join(globEscape(req.WorkDir), pat))
+		m, err := filepath.Glob(filepath.Join(fsutil.GlobEscape(req.WorkDir), pat))
 		if err != nil {
 			return "", err
 		}

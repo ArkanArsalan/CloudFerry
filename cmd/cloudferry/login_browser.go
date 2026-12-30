@@ -13,9 +13,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/provider"
 )
 
@@ -392,8 +392,8 @@ func (w *urlWriter) Write(p []byte) (int, error) {
 	}
 }
 
-// browserStep is rcloneStep with stderr read while rclone runs, and SIGTERM
-// to stop it.
+// browserStep is rcloneStep with stderr read while rclone runs, and the gentle
+// stop of the sync runs.
 func (o loginOpts) browserStep(ctx context.Context, cloud string, onURL func(string), args ...string) (loginStep, error) {
 	pre := []string{"--config", o.Config}
 	if o.Crypt != nil {
@@ -402,8 +402,8 @@ func (o loginOpts) browserStep(ctx context.Context, cloud string, onURL func(str
 	cmd := exec.CommandContext(ctx, o.Rclone, append(pre, args...)...)
 	cmd.Env = loginEnv(os.Environ())
 	cmd.Cancel = func() error {
-		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			return cmd.Process.Kill() // no SIGTERM on this system
+		if err := rclonecmd.Stop(cmd.Process); err != nil {
+			return cmd.Process.Kill() // it cannot be asked
 		}
 		return nil
 	}
@@ -411,7 +411,11 @@ func (o loginOpts) browserStep(ctx context.Context, cloud string, onURL func(str
 	var stdout bytes.Buffer
 	stderr := &urlWriter{onURL: onURL}
 	cmd.Stdout, cmd.Stderr = &stdout, stderr
-	if err := cmd.Run(); err != nil {
+	err := rclonecmd.StartStoppable(cmd)
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return loginStep{}, ctx.Err()
 		}

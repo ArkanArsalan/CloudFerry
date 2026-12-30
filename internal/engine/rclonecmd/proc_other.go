@@ -17,7 +17,10 @@ func wasSignaled(ps *os.ProcessState) bool { return false }
 func pidAlive(pid int) bool { return true }
 
 // pidCmdline is unavailable here.
-func pidCmdline(pid int) (string, bool) { return "", false }
+func pidCmdline(int, string) (string, bool) { return "", false }
+
+// StartStoppable starts cmd; Stop can only kill it here.
+func StartStoppable(cmd *exec.Cmd) error { return cmd.Start() }
 
 // startChild just starts cmd: there is no parent-death signal here.
 func startChild(cmd *exec.Cmd) error { return cmd.Start() }
