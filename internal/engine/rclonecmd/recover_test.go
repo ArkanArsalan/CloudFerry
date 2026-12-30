@@ -1,6 +1,7 @@
 package rclonecmd
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,7 +9,9 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
@@ -41,6 +44,16 @@ func running(t *testing.T, name string, args ...string) *exec.Cmd {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Process.Kill(); c.Wait() }) // only the PID we started
+	// Right after Start, Linux may not show the command line of the new program yet.
+	want := []byte(strings.Join(args, "\x00") + "\x00")
+	for end := time.Now().Add(10 * time.Second); runtime.GOOS == "linux"; time.Sleep(time.Millisecond) {
+		if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", c.Process.Pid)); err == nil && len(b) > 0 && bytes.HasSuffix(b, want) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("no command line of %s", name)
+		}
+	}
 	return c
 }
 
