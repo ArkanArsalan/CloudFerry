@@ -78,3 +78,29 @@ func TestWindowsDeviceOfManyFolders(t *testing.T) {
 	}
 	t.Logf("%d folders in %v", len(dirs), time.Since(start))
 }
+
+// Two folders whose volume cannot be told are never on "the same volume", or
+// the watcher would enter a folder that may be on another one.
+func TestWindowsUnknownVolumesAreNeverTheSame(t *testing.T) {
+	dir := t.TempDir()
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Names that Windows cannot open.
+	a, b := filepath.Join(dir, "a<b"), filepath.Join(dir, "c<d")
+	if got, ok := deviceOf(a, fi); !ok || got != unknownVolume {
+		t.Fatalf("deviceOf = %#x, %v, want an unknown volume", got, ok)
+	}
+	if SameDevice(a, fi, b, fi) {
+		t.Error("two unknown volumes count as the same")
+	}
+	w, err := New(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.rootDev = unknownVolume
+	if w.sameDevice(b, fi) {
+		t.Error("a folder of an unknown volume would be entered")
+	}
+}

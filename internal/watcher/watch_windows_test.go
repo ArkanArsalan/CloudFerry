@@ -1,0 +1,323 @@
+package watcher
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+func (h *harness) path(rel string) string { return filepath.Join(h.root, filepath.FromSlash(rel)) }
+
+func (h *harness) rename(from, to string) {
+	h.t.Helper()
+	if err := os.Rename(h.path(from), h.path(to)); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// settle makes a last change, waits for its event and takes whatever else is
+// there, so that h.seen holds everything reported so far.
+func (h *harness) settle() {
+	h.t.Helper()
+	name := fmt.Sprintf("settle-%d", len(h.seen))
+	h.write(name, "x")
+	h.expect(OpCreate, name, 10*time.Second)
+	time.Sleep(200 * time.Millisecond)
+	for len(h.w.Events()) > 0 {
+		h.seen = append(h.seen, <-h.w.Events())
+	}
+}
+
+// quiet fails for every event of one of the folders or of anything inside it.
+func (h *harness) quiet(folders ...string) {
+	h.t.Helper()
+	for _, ev := range h.seen {
+		for _, f := range folders {
+			if ev.Path == f || strings.HasPrefix(ev.Path, f+"/") {
+				h.t.Errorf("event for %q: %+v", f, ev)
+			}
+		}
+	}
+}
+
+func newRoot(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "root")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// startWatcher runs a watcher that the test has set up itself.
+func startWatcher(t *testing.T, w *Watcher) *harness {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &harness{t: t, w: w, root: w.root, cancel: cancel, done: make(chan error, 1)}
+	go func() { h.done <- w.Run(ctx) }()
+	t.Cleanup(cancel)
+	time.Sleep(200 * time.Millisecond)
+	return h
+}
+
+func junction(t *testing.T, link, target string) {
+	t.Helper()
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v: %s", err, out)
+	}
+}
+
+func TestWindowsFoldersCanBeRenamedAndDeleted(t *testing.T) {
+	h := start(t, nil)
+	h.mkdir("a/b/c")
+	h.write("a/b/c/f", "x")
+	h.expect(OpCreate, "a/b/c/f", 5*time.Second)
+	h.settle()
+
+	h.rename("a/b", "a/x")
+	h.expect(OpRemove, "a/b", 5*time.Second)
+	h.expect(OpCreate, "a/x", 5*time.Second)
+	h.expect(OpCreate, "a/x/c/f", 5*time.Second)
+
+	if err := os.RemoveAll(h.path("a/x")); err != nil {
+		t.Fatal(err)
+	}
+	h.expect(OpRemove, "a/x", 5*time.Second)
+	h.write("a/after", "x")
+	h.expect(OpCreate, "a/after", 5*time.Second)
+}
+
+func TestWindowsBufferOverflowIsReported(t *testing.T) {
+	h := start(t, nil)
+	long := strings.Repeat("n", 100)
+	// Nothing reads the events meanwhile, so more changes pile up than the
+	// event channel and the 64 KB buffer hold.
+	for i := range 5000 {
+		h.write(fmt.Sprintf("%s%d", long, i), "")
+	}
+	h.expect(OpOverflow, "", 30*time.Second)
+	h.settle() // the watcher goes on
+}
+
+func TestWindowsIgnoredAndSkippedFoldersAreQuiet(t *testing.T) {
+	root := newRoot(t)
+	for _, d := range []string{"cache/deep", "mnt/deep"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := New(root, []string{"cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.SkipMount = func(p string) bool { return filepath.Base(p) == "mnt" || filepath.Base(p) == "later" }
+	h := startWatcher(t, w)
+
+	h.write("cache/f", "x")
+	h.write("cache/deep/f", "x")
+	h.write("mnt/f", "x")
+	h.write("mnt/deep/f", "x")
+	h.mkdir("later/deep")
+	h.write("later/deep/f", "x")
+	h.settle()
+	h.quiet("cache", "mnt", "later")
+
+	// Once it is not skipped any more it is watched again.
+	h.rename("later", "plain")
+	h.expect(OpCreate, "plain/deep/f", 5*time.Second)
+	h.write("plain/deep/g", "x")
+	h.expect(OpCreate, "plain/deep/g", 5*time.Second)
+}
+
+func TestWindowsJunctionTargetIsNotWatched(t *testing.T) {
+	outside := t.TempDir()
+	root := newRoot(t)
+	junction(t, filepath.Join(root, "early"), outside)
+	h := startAt(t, root, nil)
+	junction(t, h.path("late"), outside)
+	h.expect(OpCreate, "late", 5*time.Second)
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "sub", "f"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	for _, ev := range h.seen {
+		if strings.HasPrefix(ev.Path, "early/") || strings.HasPrefix(ev.Path, "late/") {
+			t.Errorf("a junction was followed: %+v", ev)
+		}
+	}
+}
+
+func TestWindowsShallowReportsOnlyDirectEntries(t *testing.T) {
+	root := newRoot(t)
+	if err := os.MkdirAll(filepath.Join(root, "old", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w, err := NewShallow(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := startWatcher(t, w)
+	h.write("old/inside.txt", "x")
+	h.write("old/deep/inside.txt", "x")
+	h.settle()
+	h.quiet("old")
+}
+
+func TestWindowsAFolderIsNotWritten(t *testing.T) {
+	h := start(t, nil)
+	h.mkdir("sub/deeper")
+	h.expect(OpCreate, "sub/deeper", 5*time.Second)
+	h.settle()
+	h.seen = nil
+	h.write("sub/deeper/f", "x")
+	h.settle()
+	for _, ev := range h.seen {
+		if ev.Path == "sub" || ev.Path == "sub/deeper" {
+			t.Errorf("event for a folder whose content changed: %+v", ev)
+		}
+	}
+}
+
+func TestWindowsEventsCarryTheRealSpelling(t *testing.T) {
+	h := start(t, nil)
+	h.mkdir("Sub Folder")
+	h.write("Sub Folder/MixedCase.txt", "x")
+	h.expect(OpCreate, "Sub Folder/MixedCase.txt", 5*time.Second)
+	h.settle()
+	h.seen = nil
+	h.write("SUB FOLDER/mixedcase.TXT", "more")
+	h.expect(OpWrite, "Sub Folder/MixedCase.txt", 5*time.Second)
+	h.settle()
+	for _, ev := range h.seen {
+		if ev.Path != "Sub Folder/MixedCase.txt" && strings.EqualFold(ev.Path, "Sub Folder/MixedCase.txt") {
+			t.Errorf("another spelling: %+v", ev)
+		}
+	}
+}
+
+func TestWindowsCaseOnlyRenameOfAFolder(t *testing.T) {
+	h := start(t, nil)
+	h.mkdir("dir")
+	h.write("dir/f", "x")
+	h.expect(OpCreate, "dir/f", 5*time.Second)
+	h.settle()
+	h.seen = nil
+	h.rename("dir", "Dir")
+	h.expect(OpCreate, "Dir/f", 5*time.Second)
+	h.settle()
+	for _, ev := range h.seen {
+		if ev.Op == OpCreate && (ev.Path == "dir" || strings.HasPrefix(ev.Path, "dir/")) {
+			t.Errorf("the old spelling was reported as created: %+v", ev)
+		}
+	}
+}
+
+func shortPath(t *testing.T, p string) string {
+	t.Helper()
+	in, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]uint16, windows.MAX_LONG_PATH)
+	if _, err := windows.GetShortPathName(in, &out[0], uint32(len(out))); err != nil {
+		t.Fatal(err)
+	}
+	return windows.UTF16ToString(out)
+}
+
+func TestWindowsShortNamesAreNeverReported(t *testing.T) {
+	h := start(t, nil)
+	const rel = "a very long folder name/a very long file name.txt"
+	h.mkdir("a very long folder name")
+	h.write(rel, "x")
+	h.expect(OpCreate, rel, 5*time.Second)
+	short := shortPath(t, h.path(rel))
+	if !strings.Contains(filepath.Base(short), "~") {
+		t.Log("this drive makes no 8.3 names: nothing to expand")
+		return
+	}
+	h.settle()
+
+	h.seen = nil
+	if err := os.WriteFile(short, []byte("more"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.expect(OpWrite, rel, 5*time.Second)
+	if err := os.Remove(short); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	removed := false
+	for _, ev := range h.seen {
+		if strings.Contains(ev.Path, "~") {
+			t.Errorf("a short name was reported: %+v", ev)
+		}
+		removed = removed || ev.Op == OpOverflow || ev.Op == OpRemove && ev.Path == rel
+	}
+	if !removed {
+		t.Errorf("the removal was lost: %v", h.seen)
+	}
+}
+
+func TestWindowsRootRenamed(t *testing.T) {
+	h := start(t, nil)
+	moved := h.root + "-moved"
+	if err := os.Rename(h.root, moved); err != nil {
+		t.Fatal(err)
+	}
+	h.expect(OpOverflow, "", 5*time.Second)
+	select {
+	case err := <-h.done:
+		if err == nil {
+			t.Error("Run returned nil after the root was renamed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return")
+	}
+	if err := os.RemoveAll(moved); err != nil {
+		t.Errorf("the folder is still held: %v", err)
+	}
+}
+
+func TestWindowsStopWhileFilesChange(t *testing.T) {
+	for range 20 {
+		h := start(t, nil)
+		stop, stopped := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = os.WriteFile(h.path(fmt.Sprintf("f%d", i%50)), []byte("x"), 0o644)
+				}
+			}
+		}()
+		time.Sleep(10 * time.Millisecond)
+		h.cancel()
+		select {
+		case err := <-h.done:
+			if err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Run did not return")
+		}
+		close(stop)
+		<-stopped
+		if err := os.RemoveAll(h.root); err != nil {
+			t.Fatalf("the folder is still held: %v", err)
+		}
+	}
+}

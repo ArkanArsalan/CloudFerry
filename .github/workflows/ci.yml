@@ -85,10 +85,9 @@ jobs:
       - name: Go tests (packages that pass whole on Windows)
         if: matrix.group == 'the rest' && !cancelled()
         run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/history ./internal/testutil ./internal/archtest
-      # Only its Windows parts: the watcher itself is replaced on Windows next.
-      - name: Watcher tests for Windows
+      - name: Watcher tests
         if: matrix.group == 'the rest' && !cancelled()
-        run: go test -count=1 -v -run Windows ./internal/watcher
+        run: go test -count=1 -v ./internal/watcher
       - name: Desktop app tests
         if: matrix.group == 'the rest' && !cancelled()
         working-directory: app
