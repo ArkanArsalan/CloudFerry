@@ -87,7 +87,7 @@ func TestReplaceRefusesAReadOnlyTarget(t *testing.T) {
 
 // A read-only target is replaced without ever being made writable.
 func TestReplaceReadOnly(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), strings.Repeat("long folder name ", 8), strings.TrimSpace(strings.Repeat("and one more ", 10)))
+	dir := filepath.Join(t.TempDir(), strings.TrimSpace(strings.Repeat("long folder name ", 8)), strings.TrimSpace(strings.Repeat("and one more ", 10)))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
