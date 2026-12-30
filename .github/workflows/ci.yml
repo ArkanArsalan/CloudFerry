@@ -62,8 +62,10 @@ jobs:
       - name: Go tests
         run: go test -count=1 -v -run Windows ./internal/engine/rclonecmd ./cmd/cloudferry
       - name: Go tests (packages that pass whole on Windows)
+        if: '!cancelled()'
         run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/testutil ./internal/archtest
       - name: Desktop app tests
+        if: '!cancelled()'
         working-directory: app
         shell: bash
         run: CGO_ENABLED=0 go test -count=1 -v -tags purego -run Windows ./internal/bridge
