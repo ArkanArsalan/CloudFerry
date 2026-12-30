@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
+	cfwindows "github.com/ArkanArsalan/CloudFerry/internal/platform/windows"
 )
 
 func TestWindowsSignInEnvironment(t *testing.T) {
@@ -167,5 +176,119 @@ func TestWindowsServiceStopFails(t *testing.T) {
 	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
 	if err := stopProcess(other.Process.Pid, time.Second); err == nil {
 		t.Fatal("a process without a stop event was reported as stopped")
+	}
+}
+
+// "service uninstall" must stay: a daemon start writes the entry again unless
+// the saved choice is off.
+func TestWindowsServiceUninstallStaysOff(t *testing.T) {
+	stopEnv(t)
+	dir := t.TempDir()
+	for _, n := range []string{"cloudferry.exe", "cloudferry-app.exe"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A registry key of this test only: the real Run value is never touched.
+	base := fmt.Sprintf(`Software\CloudFerry-test-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	t.Cleanup(func() {
+		for _, sub := range []string{`\Run`, `\Explorer\StartupApproved\Run`, `\Explorer\StartupApproved`, `\Explorer`, ""} {
+			_ = registry.DeleteKey(registry.CURRENT_USER, base+sub)
+		}
+	})
+	daemon := filepath.Join(dir, "cloudferry.exe")
+	svc := &cfwindows.Service{Root: registry.CURRENT_USER, Base: base, InstallDir: dir,
+		Self: func() (string, error) { return daemon, nil }}
+	oldService, oldExe := newService, executablePath
+	newService = func() (serviceOps, error) { return svc, nil }
+	executablePath = func() (string, error) { return daemon, nil }
+	t.Cleanup(func() { newService, executablePath = oldService, oldExe })
+
+	env, _, err := platformEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	daemonStart := func(want bool) {
+		t.Helper()
+		sw := newStartupSwitch(env.Dirs.State, slog.Default())
+		if err := sw.applySaved(); err != nil {
+			t.Fatal(err)
+		}
+		if on, err := svc.IsEnabled(); err != nil || on != want || sw.get().StartAtLogin != want {
+			t.Fatalf("after a daemon start: entry %v (%v), choice %v; want %v", on, err, sw.get().StartAtLogin, want)
+		}
+	}
+	command := func(name string, code int) string {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if got := run([]string{"service", name}, &out, &errb); got != code {
+			t.Fatalf("service %s: exit %d, want %d: %s%s", name, got, code, out.String(), errb.String())
+		}
+		return errb.String()
+	}
+
+	daemonStart(true)
+	command("uninstall", 0)
+	daemonStart(false)
+	command("install", 0)
+	daemonStart(true)
+
+	// The choice cannot be saved: the state folder is a file.
+	if err := os.RemoveAll(env.Dirs.State); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(env.Dirs.State), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(env.Dirs.State, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if msg := command("uninstall", 1); !strings.Contains(msg, "switches it on again") {
+		t.Fatalf("stderr %q", msg)
+	}
+}
+
+// Without the mark or the event "service stop" cannot reach the daemon: that
+// is said once.
+func TestWindowsStopWarnings(t *testing.T) {
+	var out bytes.Buffer
+	logger, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() { slog.SetDefault(logger); log.SetOutput(writer); log.SetFlags(flags) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	warned := func(what string, want int) {
+		t.Helper()
+		if got := strings.Count(out.String(), "level=WARN"); got != want || (want > 0 && !strings.Contains(out.String(), "service stop")) {
+			t.Fatalf("%s: %d warnings, want %d:\n%s", what, got, want, out.String())
+		}
+		out.Reset()
+	}
+
+	dir := t.TempDir()
+	release := markDaemon(dir)
+	_, cancel := stopContext(context.Background())
+	cancel()
+	warned("all works", 0)
+
+	markDaemon(dir)() // the mark is held
+	warned("mark held", 1)
+	release()
+
+	// Something else has the name of the event.
+	other, err := windows.CreateMutex(nil, false, stopEvent(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(other)
+	_, cancel = stopContext(context.Background())
+	cancel()
+	warned("no event", 1)
+}
+
+// The text the app shows for a locked key: the server sends Error() as the
+// message.
+func TestWindowsLockedKeyText(t *testing.T) {
+	err := (&daemonBackend{}).signInError(&pairDaemon{}, engine.AuthFailure(engine.KeyUnavailable, "x"))
+	if !errors.Is(err, api.ErrKeyringLocked) || err.Error() != keyringLockedText {
+		t.Fatalf("err %v", err)
 	}
 }

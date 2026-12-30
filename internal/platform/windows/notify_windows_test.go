@@ -7,6 +7,8 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
@@ -71,14 +73,22 @@ func TestNotifyTaskbarThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// The real call. A GitHub runner may have no taskbar, then it is an error;
-// either way it answers in time. The log says which of the two happened.
+// The real call. Where there is a taskbar the notification must be handed
+// over; without one it is an error. It answers in time either way.
 func TestNotifyReal(t *testing.T) {
+	class, err := windows.UTF16PtrFromString("Shell_TrayWnd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskbar, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(class)), 0)
 	start := time.Now()
-	err := Notifier{stay: 200 * time.Millisecond}.Notify("CloudFerry test", "nothing to do", platform.UrgencyNormal)
+	err = Notifier{stay: 200 * time.Millisecond}.Notify("CloudFerry test", "nothing to do", platform.UrgencyNormal)
 	if d := time.Since(start); d > 6*time.Second {
 		t.Fatalf("Notify took %v", d)
 	}
-	t.Logf("real notification: %v", err)
+	t.Logf("real notification: taskbar %v, %v", taskbar != 0, err)
+	if (taskbar != 0) != (err == nil) {
+		t.Fatalf("taskbar %v, Notify: %v", taskbar != 0, err)
+	}
 	time.Sleep(500 * time.Millisecond) // the icon is removed before the test process ends
 }

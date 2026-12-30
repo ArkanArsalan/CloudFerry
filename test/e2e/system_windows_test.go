@@ -11,8 +11,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
@@ -101,34 +104,69 @@ func TestWindowsServiceStopDuringSync(t *testing.T) {
 	d2.ended()
 }
 
-// A stop requested while the daemon starts is not lost and harms nothing.
+// One stop is enough while the daemon starts: here it is held in the reading
+// of its config, which comes from a pipe that the test writes later.
 func TestWindowsServiceStopWhileStarting(t *testing.T) {
 	e := env(t)
+	name := fmt.Sprintf(`\\.\pipe\cloudferry-e2e-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	wide, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := windows.CreateNamedPipe(wide, windows.PIPE_ACCESS_OUTBOUND, windows.PIPE_TYPE_BYTE|windows.PIPE_WAIT, 1, 4096, 4096, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closePipe := sync.OnceFunc(func() { _ = windows.CloseHandle(pipe) })
+	t.Cleanup(closePipe)
+
 	d := &daemon{e: e, done: make(chan error, 1)}
-	d.cmd = e.command("run")
-	d.cmd.SysProcAttr = daemonAttr()
+	d.cmd = exec.Command(binPath, "run", "--config", name)
+	d.cmd.Env, d.cmd.Dir, d.cmd.SysProcAttr = e.environ, e.root, daemonAttr()
 	d.cmd.Stdout, d.cmd.Stderr = &d.out, &d.out
 	if err := d.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	go func() { d.done <- d.cmd.Wait() }()
 	t.Cleanup(func() { _ = d.cmd.Process.Kill() })
-	for end := time.Now().Add(60 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if code, out := e.serviceStop(); code != 0 {
-			t.Fatalf("stop while starting: %d %s\n%s", code, out, d.out.String())
+	reading := make(chan error, 1)
+	go func() { reading <- windows.ConnectNamedPipe(pipe, nil) }()
+	select {
+	case err := <-reading:
+		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+			t.Fatal(err)
 		}
-		select {
-		case err := <-d.done:
-			if err != nil {
-				t.Fatalf("daemon did not exit 0: %v\n%s", err, d.out.String())
-			}
-			return
-		default:
-		}
-		if time.Now().After(end) {
-			t.Fatal("the daemon did not stop")
-		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the daemon did not open its config")
 	}
+
+	stopped := make(chan string, 1)
+	go func() {
+		code, out := e.serviceStop()
+		stopped <- fmt.Sprintf("%d %s", code, out)
+	}()
+	select {
+	case s := <-stopped:
+		t.Fatalf("\"service stop\" answered while the daemon was starting: %s", s)
+	case <-time.After(2 * time.Second):
+	}
+	var n uint32
+	if err := windows.WriteFile(pipe, fmt.Appendf(nil, "[daemon]\nrclone_config = %q\n", e.rc), &n, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.FlushFileBuffers(pipe); err != nil {
+		t.Fatal(err)
+	}
+	closePipe()
+	select {
+	case s := <-stopped:
+		if !strings.HasPrefix(s, "0 CloudFerry has stopped.") {
+			t.Fatalf("stop: %s\n%s", s, d.out.String())
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the stop did not return")
+	}
+	d.ended()
 }
 
 // rclone reads the key of its config from Windows Credential Manager through
@@ -145,10 +183,7 @@ func TestWindowsKeyFromCredentialManager(t *testing.T) {
 	ctx := context.Background()
 	store := cfwindows.Credentials{}
 	name := rclonecmd.KeyNameFor(e.rc) // e.rc is new in every run
-	t.Cleanup(func() {
-		_ = store.Delete(ctx, name)
-		_ = store.Delete(ctx, "keyring-probe")
-	})
+	t.Cleanup(func() { _ = store.Delete(ctx, name) })
 	crypt := rclonecmd.ConfigCrypt{RclonePath: rclonePath, Config: e.rc, Store: store,
 		PassCmd: rclonecmd.PasswordCommand(exe, "internal", "rclone-config-pass", "--rclone-config", e.rc)}
 	if st, err := crypt.Ensure(ctx); st != rclonecmd.Encrypted {
@@ -169,6 +204,15 @@ func TestWindowsKeyFromCredentialManager(t *testing.T) {
 	if _, err := store.Get(ctx, name); !errors.Is(err, platform.ErrSecretNotFound) {
 		t.Fatal(err)
 	}
+	// Without the key the program checks that the store works by writing the
+	// entry "keyring-probe", a name it cannot be told to change. A PC that has
+	// one has its own CloudFerry: then nothing is written there.
+	const probe = "keyring-probe"
+	if _, err := store.Get(ctx, probe); !errors.Is(err, platform.ErrSecretNotFound) {
+		t.Logf("not run without the key: this PC has a %s entry of its own (%v)", probe, err)
+		return
+	}
+	t.Cleanup(func() { _ = store.Delete(ctx, probe) }) // made by this test
 	if out, err := listRemotes(); err == nil || !strings.Contains(out, "rclone config key missing") {
 		t.Fatalf("without the key: %v %s", err, out)
 	}
