@@ -131,6 +131,8 @@ Rulings after step 0 (2026-12-30; they replace what steps 0 to 2 say differently
 
 **Interfaces:** Produces the bridge method `Platform() string` ("linux", "windows") and `EnsureDaemon` for Windows: starts `cloudferry.exe run` with `CREATE_NO_WINDOW`, so that it owns a console rclone can share, again after an unexpected end, at most 3 times in 10 minutes, never while an update installs.
 
+From Task 6: a daemon that ended with exit code 0 was stopped on purpose (`cloudferry service stop`) and is not started again by the app until the app itself is started again.
+
 - [ ] Step 1: tests with fakes for the start limit, for open (`ShellExecuteW`; only existing local paths and `https://`), and for the app leaving the daemon running on Quit.
 - [ ] Step 2: `make app-windows` builds `cloudferry-app.exe` without a console window, with icon, version and a manifest (per-monitor DPI, long paths, `asInvoker`).
 - [ ] Step 3: CI builds the app, runs its tests, starts it with `--background` next to a daemon with separate folders, and checks that both still run after 20 s. Commit `feat(ui): run the app on windows`.
@@ -153,7 +155,7 @@ Rulings after step 0 (2026-12-30; they replace what steps 0 to 2 say differently
 **Files:** Create `packaging/windows/cloudferry.iss`, `packaging/windows/build.ps1`, `app/internal/update/apply_windows.go` and tests; Modify `packaging/fetch-rclone.sh`, `app/internal/update/{install,release,updater}.go`, `.github/workflows/release.yml`.
 
 - [ ] Step 1: updater tests: kind `inno` for `%LOCALAPPDATA%\Programs\CloudFerry\cloudferry-app.exe`; release file `CloudFerry-Setup-*.exe`; checksum again right before the start; argv `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1`; the app quits only after the installer has started; the expected version is stored first and compared at the next start; a mismatch shows "The new version was not installed."; the download is removed at the next start.
-- [ ] Step 2: installer: per user, x64, fixed `AppId`, app mutex, `cloudferry service stop` before copying (failure aborts before any file is replaced), WebView2 only if missing, start-at-login on for a new install and untouched by an update, app started afterwards also when an update fails. Uninstaller as in the spec.
+- [ ] Step 2: installer: per user, x64, fixed `AppId`, app mutex, `cloudferry service stop` before copying (failure aborts before any file is replaced), WebView2 only if missing, start-at-login on for a new install (through `cloudferry service install`, because an earlier `service uninstall` leaves "off" saved) and untouched by an update, app started afterwards also when an update fails. Uninstaller as in the spec. The installer offers no other folder, because `Managed()` compares with the fixed one; the uninstaller calls `service stop` and `service uninstall` before it deletes files.
 - [ ] Step 3: `release.yml`: `build-windows` and `test-windows` on `windows-latest`: install, versions, daemon, update over a running copy, uninstall, user file still there, from a profile path with a space; `publish` needs them and adds the file to the one `SHA256SUMS`. The Linux jobs stay the same.
 - [ ] Step 4: FAIL, implement, PASS; commit `feat(packaging): add the windows installer`.
 
