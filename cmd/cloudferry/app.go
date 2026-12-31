@@ -591,10 +591,11 @@ func authHelp(p config.Pair) string {
 }
 
 // failureText is what to say about a run that did not end OK, and what rclone
-// said about it. The reason of a DuplicateNames stop is CloudFerry's own
-// message: it stands alone, without its last period so that more can follow.
+// said about it. The reason of a DuplicateNames stop or of a held file is
+// CloudFerry's own message: it stands alone, without its last period so that
+// more can follow.
 func failureText(res engine.Result, pair string, maxDelete int) (what, rcloneSaid string) {
-	if res.Outcome == engine.DuplicateNames && res.Message != "" {
+	if (res.Outcome == engine.DuplicateNames || res.InUse) && res.Message != "" {
 		return strings.TrimSuffix(res.Message, "."), ""
 	}
 	return describeOutcome(res.Outcome, pair, maxDelete), res.Message
@@ -615,6 +616,11 @@ func (a *app) duplicatePlace(dest string) string {
 		}
 		switch p.Provider {
 		case "icloud", "onedrive":
+			// Where capitals do not tell names apart, rclone's duplicate lines
+			// count on these clouds too (D-080 b).
+			if pr, ok := provider.Get(p.Provider); ok && engine.CaseBlind {
+				return pr.Label() + " folder"
+			}
 			return ""
 		case "gdrive":
 			return "Google Drive folder"

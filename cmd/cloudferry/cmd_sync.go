@@ -267,7 +267,7 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 		st = *prev
 		st.Conflicts = append([]string(nil), prev.Conflicts...)
 	}
-	st.LastAttempt, st.Pending = now, pending
+	st.LastAttempt, st.Pending, st.Recheck = now, pending, err == nil && res.Recheck
 	st.State, st.Reason, st.Outcome = syncer.StateBackoff, "", "error"
 	if err != nil {
 		st.Reason = err.Error()

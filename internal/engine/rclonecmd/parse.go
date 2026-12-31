@@ -154,7 +154,7 @@ func (st *logState) add(raw string) {
 			}
 			hay = lowNoObj
 		}
-		if p.sig == sigOffline || p.sig == sigAuth || p.sig == sigRate {
+		if p.sig == sigOffline || p.sig == sigAuth || p.sig == sigRate || p.sig == sigInUse {
 			hay = errText
 		}
 		if st.first[p.sig] != 0 || !strings.Contains(hay, p.text) {

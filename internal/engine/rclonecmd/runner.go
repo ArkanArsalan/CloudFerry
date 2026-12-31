@@ -32,6 +32,15 @@ var _ engine.Engine = (*Runner)(nil)
 
 func permanent(err error) error { return &permanentError{err} }
 
+// startError is err of starting rclone: retrying cannot help when the program
+// is missing or may not be run.
+func startError(err error) error {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
+		return permanent(err)
+	}
+	return err
+}
+
 // Runner is the rclone implementation of engine.Engine. It runs one rclone bisync at a time per call. It does not schedule,
 // retry, link or repair.
 type Runner struct {
@@ -52,6 +61,8 @@ type Runner struct {
 	// duplicate lines change nothing there. nil: every duplicate stops.
 	DuplicatePlace func(dest string) string
 	StopTimeout    time.Duration // default 35 s
+	// afterCheck is what tests do between the check of a run and bisync.
+	afterCheck func()
 
 	verMu   sync.Mutex
 	version string // cached by Version
@@ -184,6 +195,16 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	// The caller holds the pair lock (see ClearStaleLock). A removal error is
 	// not fatal: a lock that stays simply ends in LockHeld.
 	_, _ = r.ClearStaleLock(req.WorkDir)
+	if engine.CaseBlind {
+		if stop, err := r.checkBeforeRun(ctx, req); err != nil {
+			return engine.Result{}, err
+		} else if stop != nil {
+			return *stop, nil
+		}
+		if r.afterCheck != nil {
+			r.afterCheck()
+		}
+	}
 	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {
 		return engine.Result{}, err
@@ -196,9 +217,34 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), false, req.Dest, trash, req.OnProgress)
 	if err == nil {
 		r.trashLosers(req, &res)
+		switch {
+		case res.Outcome == engine.OK:
+			_ = os.Remove(filepath.Join(req.WorkDir, heldName))
+		case res.InUse:
+			r.afterHeld(ctx, req.WorkDir, &res)
+		}
 	}
 	reportLeftOut(req.FiltersFile, &res)
 	return res, err
+}
+
+// checkBeforeRun looks at what Windows would make of a run before bisync
+// starts: names it cannot keep apart, and files that another program holds
+// open. It returns the result of a run that must not start, nil otherwise.
+func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (*engine.Result, error) {
+	list, stop, err := r.cloudNames(ctx, req.Dest, req.FiltersFile)
+	if stop != nil || err != nil {
+		return stop, err
+	}
+	both, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
+	if stop != nil || err != nil {
+		return stop, err
+	}
+	respell(req.WorkDir, both)
+	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
+		return &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
+	}
+	return nil, nil
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.
@@ -233,11 +279,7 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 	}
 	start := time.Now()
 	if err := startChild(cmd); err != nil {
-		err = fmt.Errorf("rclonecmd: starting rclone: %w", err)
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
-			err = permanent(err)
-		}
-		return engine.Result{}, err
+		return engine.Result{}, startError(fmt.Errorf("rclonecmd: starting rclone: %w", err))
 	}
 
 	st := newLogState(onProgress)
@@ -291,6 +333,7 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors
 	res.ErrorPaths = st.errPaths
+	res.InUse = st.first[sigInUse] > 0
 	if res.Outcome == engine.DeleteGuard {
 		res.WouldDelete = st.wouldDelete
 	}

@@ -1,0 +1,128 @@
+package units
+
+// Windows takes top folder names that differ only in capital letters for one
+// folder (FR-46, D-080 b). Such a folder stops, before any run, until the
+// spellings agree: the run of a folder cannot see what is beside it.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+)
+
+// caseClashes says why the top folders of a name must not sync and what to do
+// about it, by folded name: cloud is as the cloud lists them, local as this
+// computer has them.
+func caseClashes(cloud, local []string) map[string]string {
+	type spelled struct{ cloud, local []string }
+	names := map[string]*spelled{}
+	at := func(disk string) *spelled {
+		key := engine.FoldName(disk)
+		if names[key] == nil {
+			names[key] = &spelled{}
+		}
+		return names[key]
+	}
+	for _, n := range cloud {
+		if s := at(engine.DiskName(n)); !slices.Contains(s.cloud, n) {
+			s.cloud = append(s.cloud, n)
+		}
+	}
+	for _, n := range local {
+		if s := at(n); !slices.Contains(s.local, n) {
+			s.local = append(s.local, n)
+		}
+	}
+	out := map[string]string{}
+	for key, s := range names {
+		slices.Sort(s.cloud)
+		slices.Sort(s.local)
+		switch {
+		case len(s.cloud) > 1:
+			out[key] = fmt.Sprintf("%s, are in the cloud: %q and %q. Windows cannot keep both. Rename one in the cloud;", engine.SameName, s.cloud[0], s.cloud[1])
+		case len(s.local) > 1:
+			out[key] = fmt.Sprintf("%s, are in the same folder on this computer: %q and %q. Rename one;", engine.SameName, s.local[0], s.local[1])
+		case len(s.cloud) == 1 && len(s.local) == 1 && engine.DiskName(s.cloud[0]) != s.local[0]:
+			out[key] = fmt.Sprintf("%s: the folder %q on this computer is %q in the cloud. Give both the same spelling;", engine.SameName, s.local[0], s.cloud[0])
+		}
+	}
+	return out
+}
+
+// localTops is the top folders of the pair on this computer. For a home folder
+// unit that is its folder in the home folder, not one of that name in the pair's.
+func localTops(local string, st State) []string {
+	out := dirNames(local, "")
+	for _, u := range st.Units {
+		if u.Home != "" {
+			out = slices.DeleteFunc(out, func(n string) bool { return engine.FoldName(n) == engine.FoldName(u.Folder) })
+			out = append(out, dirNames(filepath.Dir(u.Home), u.Folder)...)
+		}
+	}
+	return out
+}
+
+// dirNames lists the folders in dir, only those spelled like name when it is
+// set. A dir that cannot be read has none: its units stop on their own checks.
+func dirNames(dir, name string) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if e.Type().IsDir() && (name == "" || engine.FoldName(e.Name()) == engine.FoldName(name)) {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// listedOnce is a lister that already has the top folders of dest, so that one
+// run lists them once.
+type listedOnce struct {
+	DirLister
+	dest  string
+	names []string
+}
+
+func (l listedOnce) ListDirs(ctx context.Context, dest string) ([]string, error) {
+	if dest == l.dest {
+		return slices.Clone(l.names), nil // a caller may change what it gets
+	}
+	return l.DirLister.ListDirs(ctx, dest)
+}
+
+func (l listedOnce) TwinName(dest, name string) string {
+	if f, ok := l.DirLister.(twinFinder); ok {
+		return f.TwinName(dest, name)
+	}
+	return ""
+}
+
+func (l listedOnce) TwinPath(ctx context.Context, dest string) (string, error) {
+	if f, ok := l.DirLister.(twinFinder); ok {
+		return f.TwinPath(ctx, dest)
+	}
+	return "", nil
+}
+
+// listFailed is the result of a run whose listing of the top folders failed:
+// the run does not take the cloud for empty.
+func listFailed(err error) engine.Result {
+	res := engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot list the folders in the cloud: " + err.Error()}
+	var auth *engine.AuthError
+	var run interface{ RunOutcome() engine.Outcome }
+	switch {
+	case errors.As(err, &auth):
+		res.Outcome = auth.Outcome
+	case errors.As(err, &run):
+		res.Outcome = run.RunOutcome()
+	}
+	return res
+}

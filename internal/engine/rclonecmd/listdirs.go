@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
 // ErrNotFound is returned by ListEntries when the folder does not exist.
@@ -48,6 +50,12 @@ func (r *Runner) list(ctx context.Context, dest string, extra ...string) ([]Entr
 	default:
 		return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
+	return decodeListing(out, slices.Contains(extra, "-R"))
+}
+
+// decodeListing reads the output of lsjson. The entries of a recursive listing
+// are named by their path.
+func decodeListing(out string, recursive bool) ([]Entry, error) {
 	var raw []struct {
 		Path    string
 		Name    string
@@ -59,7 +67,6 @@ func (r *Runner) list(ctx context.Context, dest string, extra ...string) ([]Entr
 		return nil, fmt.Errorf("rclonecmd: unreadable listing: %w", err)
 	}
 	list := make([]Entry, 0, len(raw))
-	recursive := slices.Contains(extra, "-R")
 	for _, e := range raw {
 		t, _ := time.Parse(time.RFC3339Nano, e.ModTime)
 		if recursive {
@@ -69,6 +76,17 @@ func (r *Runner) list(ctx context.Context, dest string, extra ...string) ([]Entr
 	}
 	return list, nil
 }
+
+// listError is a failed listing that knows the outcome a run would have had.
+type listError struct {
+	error
+	outcome engine.Outcome
+}
+
+func (e *listError) Unwrap() error { return e.error }
+
+// RunOutcome is the outcome of a run that failed as this listing did.
+func (e *listError) RunOutcome() engine.Outcome { return e.outcome }
 
 // ListDirs returns the names of the top-level folders of dest ("remote:path"
 // or an absolute path), read-only, with the same isolated config and
@@ -89,7 +107,8 @@ func (r *Runner) ListDirs(ctx context.Context, dest string) ([]string, error) {
 	case 3: // directory not found
 		return nil, nil
 	default:
-		return nil, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
+		err := signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
+		return nil, &listError{err, listStop(exit, errOut).Outcome}
 	}
 	var names []string
 	for _, line := range strings.Split(out, "\n") {

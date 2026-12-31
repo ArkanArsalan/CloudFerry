@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -155,6 +157,9 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 		WorkDir: unitWorkDir(pr.WorkDir, id), FiltersFile: unitFiltersPath(pr.FiltersFile, id), Quick: pr.Quick, OnCheck: pr.OnCheck, KeepBoth: pr.KeepBoth}
 	if dry {
 		return req, nil
+	}
+	if err := m.refuseOtherSpelling(ctx, pr.Dest, m.HomeDir, name); err != nil {
+		return engine.LinkRequest{}, err
 	}
 	b, err := folderFilters(pairFilters, name)
 	if err != nil {
@@ -308,6 +313,10 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 			names[u.Folder] = true
 		}
 	}
+	var apart map[string]string
+	if engine.CaseBlind {
+		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Collect(maps.Keys(local)))
+	}
 	for n := range names {
 		hf := HomeFolder{Name: n, State: "off"}
 		switch {
@@ -334,6 +343,9 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 			if why := refusal(n, p); why != "" {
 				hf.Reason, hf.Note = why, ""
 			}
+		}
+		if why := apart[engine.FoldName(engine.DiskName(n))]; why != "" && hf.State == "off" {
+			hf.Reason, hf.Note = why+engine.ThenTryAgain, ""
 		}
 		out.Folders = append(out.Folders, hf)
 	}
@@ -465,13 +477,14 @@ func (m *Manager) RootOff(pr engine.LinkRequest) (OffResult, error) {
 // first link, if that shows nothing to upload or compare. A folder with that
 // name already in the home folder stays off (the user decides); a folder made
 // in the home folder is never switched on here. Full runs only. The result
-// holds the reason to stop for each folder the cloud has twice.
-func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State) (twins map[string]string) {
+// holds the reason to stop for each folder the cloud has twice. apart holds the
+// folders spelled apart (see caseClashes).
+func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State, lister DirLister, apart map[string]string) (twins map[string]string) {
 	if e.HomeDir == "" {
 		return nil
 	}
 	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile, KeepBoth: req.KeepBoth}
-	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck, HomeDir: e.HomeDir}
+	m := &Manager{Inner: e.inner, Lister: lister, HomeCheck: e.HomeCheck, HomeDir: e.HomeDir}
 	filters, err := os.ReadFile(req.FiltersFile)
 	if err != nil {
 		return nil
@@ -516,7 +529,7 @@ func (e *Engine) autoNewHome(ctx context.Context, req engine.Request, st *State)
 		fresh = nil
 	}
 	for _, n := range fresh {
-		if p := filepath.Join(e.HomeDir, n); twins[n] != "" || isMount(p) || refusal(n, p) != "" {
+		if p := filepath.Join(e.HomeDir, n); twins[n] != "" || apart[engine.FoldName(engine.DiskName(n))] != "" || isMount(p) || refusal(n, p) != "" {
 			hold(n)
 			continue
 		}

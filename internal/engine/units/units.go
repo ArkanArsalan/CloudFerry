@@ -41,9 +41,9 @@ func New(inner engine.Engine) *Engine { return &Engine{inner: inner} }
 // is done when anything about it is unexpected (the folder then stays "new"
 // and asks the user). Full runs only; the caller holds the pair lock. The
 // result holds the reason to stop for each folder the cloud has twice.
-func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State) (twins map[string]string) {
+func (e *Engine) autoNew(ctx context.Context, req engine.Request, st *State, lister DirLister) (twins map[string]string) {
 	pr := engine.LinkRequest{Local: req.Local, Dest: req.Dest, WorkDir: req.WorkDir, TrashRoot: req.TrashRoot, FiltersFile: req.FiltersFile, KeepBoth: req.KeepBoth}
-	m := &Manager{Inner: e.inner, Lister: e.Lister, HomeCheck: e.HomeCheck}
+	m := &Manager{Inner: e.inner, Lister: lister, HomeCheck: e.HomeCheck}
 	_, fl, err := m.List(ctx, pr)
 	if err != nil {
 		return nil
@@ -187,12 +187,22 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	if req.Dest == "" || !filepath.IsAbs(req.Local) || req.WorkDir == "" || req.TrashRoot == "" {
 		return engine.Result{}, fmt.Errorf("%w: units: Local, Dest, WorkDir and TrashRoot are required", engine.ErrCannotRun)
 	}
+	lister := e.Lister
+	var apart map[string]string // folders spelled apart, by folded name
+	if engine.CaseBlind && lister != nil {
+		names, err := lister.ListDirs(ctx, req.Dest)
+		if err != nil {
+			return listFailed(err), ctx.Err()
+		}
+		apart = caseClashes(names, localTops(req.Local, st))
+		lister = listedOnce{lister, req.Dest, names}
+	}
 	var twins map[string]string // folders the cloud has twice, when this run lists it
-	if e.Lister != nil && len(req.Only) == 0 && !req.ForceDeletes {
+	if lister != nil && len(req.Only) == 0 && !req.ForceDeletes {
 		if st.HomeMode {
-			twins = e.autoNewHome(ctx, req, &st)
+			twins = e.autoNewHome(ctx, req, &st, lister, apart)
 		} else {
-			twins = e.autoNew(ctx, req, &st)
+			twins = e.autoNew(ctx, req, &st, lister)
 		}
 	}
 	// Prepare every filters file before any unit runs, so a rule that cannot
@@ -237,7 +247,7 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		// skipped by automatic runs: it would only trip again. A user-started
 		// run retries it, still guarded unless the force rule above applies.
 		// Nothing about the unit changes while it is skipped.
-		if hadLast && isBlockedOutcome(last) && !req.UserStarted && !req.ForceDeletes {
+		if hadLast && isBlockedOutcome(last) && !u.Recheck && !req.UserStarted && !req.ForceDeletes {
 			why := u.LastMessage
 			if why == "" {
 				why = "stopped earlier; press Sync now to try again"
@@ -246,6 +256,13 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			return false, nil
 		}
 		var res engine.Result
+		u.Recheck = false
+		if why := apart[engine.FoldName(engine.DiskName(u.Folder))]; why != "" && u.Folder != "" {
+			res = engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why + engine.CarriesOn, Recheck: true}
+			m.add(u.Folder, label, res)
+			u.LastOutcome, u.LastMessage, u.Recheck = res.Outcome.String(), res.Message, true
+			return false, store.Save(st)
+		}
 		// The run of one of two folders of a name cannot see the other, and
 		// rclone may work in either.
 		if why := twins[u.Folder]; why != "" {
@@ -285,7 +302,7 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			res.Message = fmt.Sprintf("folder %s is missing on this computer or in the cloud (its marker file was not found); switch it off or restore it", u.Folder)
 		}
 		m.add(u.Folder, label, res)
-		u.LastOutcome, u.LastMessage = res.Outcome.String(), ""
+		u.LastOutcome, u.LastMessage, u.Recheck = res.Outcome.String(), "", res.Recheck
 		if isBlockedOutcome(res.Outcome) {
 			u.LastMessage = res.Message
 		}
@@ -332,7 +349,7 @@ func (e *Engine) checkHomeUnit(req engine.Request, st State, u Unit, pairFilters
 	case e.HomeCheck != nil:
 		real, err = e.HomeCheck(req.WorkDir, u.Folder)
 	}
-	if err == nil && real != want {
+	if err == nil && !samePath(real, want) {
 		err = fmt.Errorf("it now resolves to %s, not %s", real, want)
 	}
 	if err != nil {
@@ -345,6 +362,15 @@ func (e *Engine) checkHomeUnit(req engine.Request, st State, u Unit, pairFilters
 		}
 	}
 	return ""
+}
+
+// samePath reports whether a and b name one folder: where capitals do not tell
+// names apart, neither do they here.
+func samePath(a, b string) bool {
+	if engine.CaseBlind {
+		return engine.FoldName(a) == engine.FoldName(b)
+	}
+	return a == b
 }
 
 // runFolders runs the folder units that are on and linked, by name, skipping
@@ -510,13 +536,14 @@ func (m *merger) listBlocked(u Unit) {
 		if why == "" {
 			why = "stopped earlier; press Sync now to try again"
 		}
-		m.add(u.Folder, unitLabel(u), engine.Result{Outcome: o, Message: why})
+		m.add(u.Folder, unitLabel(u), engine.Result{Outcome: o, Message: why, Recheck: u.Recheck})
 	}
 }
 
 // add merges one unit's result. folder is "" for the root unit.
 func (m *merger) add(folder, label string, r engine.Result) {
 	t := &m.res
+	t.Recheck = t.Recheck || r.Recheck
 	t.Copied += r.Copied
 	t.Deleted += r.Deleted
 	t.Renamed += r.Renamed

@@ -108,6 +108,9 @@ type Status struct {
 	WouldDelete                      []string             // files a delete-guard abort would have deleted
 	Blocked                          []engine.BlockedUnit // folders waiting for the user (StateAttention)
 	Failures                         int
+	// Recheck: the stop can be put right on either side, so the pair looks
+	// again by itself while blocked.
+	Recheck bool
 }
 
 // RunSummary is the data of the "sync" event: what one completed run did.
@@ -148,6 +151,9 @@ type Syncer struct {
 	// result. guardTripped is also true when one of them is a guard stop.
 	blocked   []engine.BlockedUnit
 	attention string
+	// rechecked is the reason of the last stop that is looked at again, so that
+	// it is reported once.
+	rechecked string
 	// journalErr is non-empty once an Append failed (other than for a path
 	// encoding); Status then reports StateError with this text.
 	journalErr string
@@ -474,6 +480,13 @@ func (s *Syncer) throttledProgress(orig func(engine.Progress)) func(engine.Progr
 
 // emitRun reports what a finished run did. reason is the text for an "error" event.
 func (s *Syncer) emitRun(r syncResult, reason string) {
+	s.mu.Lock()
+	again := r.err == nil && r.res.Recheck && s.rechecked == reason
+	s.rechecked = ""
+	if r.err == nil && r.res.Recheck {
+		s.rechecked = reason
+	}
+	s.mu.Unlock()
 	if s.cfg.OnEvent == nil {
 		return
 	}
@@ -493,7 +506,9 @@ func (s *Syncer) emitRun(r syncResult, reason string) {
 	if reason == "" {
 		reason = "the sync did not complete"
 	}
-	s.emit("error", reason)
+	if !again {
+		s.emit("error", reason)
+	}
 }
 
 func (s *Syncer) setState(state State, reason string) {
@@ -647,10 +662,13 @@ func (s *Syncer) nextDue() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	s.mu.Lock()
-	state, paused, hold := s.st.State, s.paused, s.hold
+	state, paused, hold, recheck := s.st.State, s.paused, s.hold, s.st.Recheck
 	s.mu.Unlock()
 	if paused || hold { // after a hold, RunIdle asks for a sync
 		return time.Time{}, false
+	}
+	if state == StateBlocked && recheck {
+		state = StateIdle // it polls as an idle pair does
 	}
 	switch state {
 	case StateIdle:
@@ -686,8 +704,9 @@ func (s *Syncer) onChange() {
 	}
 	s.mu.Lock()
 	state := s.st.State
+	recheck := state == StateBlocked && s.st.Recheck
 	s.mu.Unlock()
-	if state == StateIdle {
+	if state == StateIdle || recheck {
 		s.setState(StatePending, "")
 		return
 	}
@@ -832,7 +851,10 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 	if r.err == nil && (r.res.Outcome == engine.DeleteGuard || r.res.Outcome == engine.PartlyBlocked) {
 		wouldDelete = append(wouldDelete, r.res.WouldDelete...)
 	}
-	s.update(func(st *Status) { st.LastAttempt, st.Outcome, st.WouldDelete = now, outcome, wouldDelete })
+	recheck := r.err == nil && r.res.Recheck
+	s.update(func(st *Status) {
+		st.LastAttempt, st.Outcome, st.WouldDelete, st.Recheck = now, outcome, wouldDelete, recheck
+	})
 
 	reason := r.res.Message
 	if r.err != nil {
@@ -888,7 +910,12 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 				st.State, st.Reason = StateBlocked, reason
 				st.addReport(r.res)
 			})
-			return
+			if !recheck {
+				return
+			}
+			if s.dirty { // changed during the run: perhaps the names were put right
+				s.setState(StatePending, "")
+			}
 		default: // DeleteGuard, AccessCheckFailed, NeedsRelink, NotLinked, NeedsRepair, unknown
 			s.setState(StateBlocked, reason)
 			return

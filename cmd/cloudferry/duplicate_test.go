@@ -29,6 +29,15 @@ func TestDuplicatePlaceFollowsThePairsProvider(t *testing.T) {
 			t.Errorf("%s: %q", dest, got)
 		}
 	}
+	// Where capitals do not tell names apart, these clouds have duplicates too.
+	old := engine.CaseBlind
+	t.Cleanup(func() { engine.CaseBlind = old })
+	engine.CaseBlind = true
+	for dest, want := range map[string]string{"cf-i:Folder": "iCloud Drive folder", "cf-o.onedrive:Folder/Sub": "OneDrive folder"} {
+		if got := a.duplicatePlace(dest); got != want {
+			t.Errorf("%s: %q", dest, got)
+		}
+	}
 }
 
 // A run that stopped for two equal names may have applied ordinary deletes:
@@ -63,6 +72,7 @@ func TestDuplicateStopFromSavedStatus(t *testing.T) {
 		{&syncer.Status{Outcome: "DeleteGuard", Reason: "x"}, ""},
 		{&syncer.Status{Outcome: "DuplicateNames", Reason: "two items"}, "two items"},
 		{&syncer.Status{Outcome: "DuplicateNames", State: syncer.StatePaused, Reason: "two items"}, "two items"},
+		{&syncer.Status{Outcome: "DuplicateNames", State: syncer.StateBlocked, Reason: "two items", Recheck: true}, ""},
 		{&syncer.Status{Outcome: "DuplicateNames", State: syncer.StateSyncing}, describeOutcome(engine.DuplicateNames, "", 0)},
 	} {
 		if got := duplicateStop(c.st); got != c.want {

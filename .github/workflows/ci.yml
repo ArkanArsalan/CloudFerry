@@ -70,9 +70,10 @@ jobs:
       - name: Journal tests
         if: matrix.group == 'journal'
         run: go test -count=1 -v -timeout 30m ./internal/journal
+      # The engine tries each bad name in every flow with the real rclone, which takes a while here.
       - name: Trash, syncer and engine tests
         if: matrix.group == 'sync safety'
-        run: go test -count=1 -v ./internal/trash ./internal/syncer ./internal/engine/...
+        run: go test -count=1 -v -timeout 30m ./internal/trash ./internal/syncer ./internal/engine/...
       - name: Vet and build
         if: matrix.group == 'the rest'
         run: |

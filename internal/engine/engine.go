@@ -148,7 +148,11 @@ type Result struct {
 	ErrorPaths []string
 	// Blocked is set with Outcome PartlyBlocked: the units that need the user
 	// (the others finished OK).
-	Blocked       []BlockedUnit
+	Blocked []BlockedUnit
+	// Recheck: what stopped the run can be put right on either side, so an
+	// automatic run looks again (names that Windows cannot keep apart).
+	Recheck       bool
+	InUse         bool       // a file that another program holds open stopped the run; Message says which
 	LocalRenamed  []string   // "old -> new" local files renamed by ApplyLink, in order
 	LinkStateKept string     // ApplyLink failure only: dir the incomplete state files were moved to
 	TrashDir      string     // the run's trash dir (removed again if it stayed empty)

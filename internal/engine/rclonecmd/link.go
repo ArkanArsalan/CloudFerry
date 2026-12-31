@@ -155,6 +155,13 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 	default:
 		return engine.Preview{}, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
+	if engine.CaseBlind {
+		if stop, err := r.checkLink(ctx, req); err != nil {
+			return engine.Preview{}, err
+		} else if stop != nil {
+			return engine.Preview{}, stopError(stop)
+		}
+	}
 	// Marker: local file if missing; copy to the cloud keeping its mtime,
 	// never overwriting an existing cloud marker.
 	lm := filepath.Join(req.Local, MarkerName)
@@ -196,6 +203,16 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		return engine.Result{}, err
 	} else if why != "" {
 		return engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why}, nil
+	}
+	if engine.CaseBlind {
+		if held := heldByLink(req.Local, p); len(held) > 0 {
+			return engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, linkAgain), InUse: true}, nil
+		}
+		if stop, err := r.checkLink(ctx, req); err != nil {
+			return engine.Result{}, err
+		} else if stop != nil {
+			return *stop, nil
+		}
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
@@ -260,6 +277,9 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if err != nil {
 		return fail(res, err)
 	}
+	if res.InUse && res.Outcome != engine.OK { // opened after the check: the user links again
+		res.Outcome, res.Message = engine.Retryable, heldMessage(res.ErrorPaths, stoppedMidway, linkAgain)
+	}
 	res.LocalRenamed = done
 	reportLeftOut(req.FiltersFile, &res)
 	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both: the resync ran to its end
@@ -271,6 +291,16 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		res.Message += " (local files already renamed: " + strings.Join(done, ", ") + ")"
 	}
 	return res, nil
+}
+
+// checkLink is the stop for the names of a first link or re-link, if any.
+func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (*engine.Result, error) {
+	list, stop, err := r.cloudNames(ctx, req.Dest, req.FiltersFile)
+	if stop != nil || err != nil {
+		return stop, err
+	}
+	_, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
+	return stop, err
 }
 
 // keepFailedLinkState moves the bisync files of a failed first link (*.lst,
@@ -740,7 +770,7 @@ func (c compareResult) fill(p *engine.Preview, local string, keepBoth bool) {
 	taken := map[string]bool{}
 	for _, l := range [][]string{c.onlyLocal, c.onlyRemote, c.differ} {
 		for _, n := range l {
-			taken[n] = true
+			taken[nameKey(n)] = true
 		}
 	}
 	p.LocalRenames = planRenames(p.Differ, taken, local)
@@ -771,18 +801,26 @@ func planRenames(differ []string, taken map[string]bool, local string) map[strin
 				suffix += fmt.Sprintf("-%d", n)
 			}
 			cand := dir + stem + suffix + ext
-			if taken[cand] {
+			if taken[nameKey(cand)] {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(local, filepath.FromSlash(cand))); err == nil {
 				continue
 			}
-			taken[cand] = true
+			taken[nameKey(cand)] = true
 			renames[orig] = cand
 			break
 		}
 	}
 	return renames
+}
+
+// nameKey is name as this system tells names apart.
+func nameKey(name string) string {
+	if engine.CaseBlind {
+		return engine.FoldName(name)
+	}
+	return name
 }
 
 func sortedKeys(m map[string]string) []string {
