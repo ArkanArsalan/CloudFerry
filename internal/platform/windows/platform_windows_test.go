@@ -1,7 +1,6 @@
 package windows
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
@@ -21,7 +20,8 @@ func TestRegisteredPlatform(t *testing.T) {
 	if _, ok := p.Secrets().(Credentials); !ok {
 		t.Errorf("Secrets is %T", p.Secrets())
 	}
-	if _, err := p.FileManager(); !errors.Is(err, platform.ErrUnsupported) {
-		t.Errorf("FileManager: %v", err)
+	fm, err := p.FileManager()
+	if _, ok := fm.(*Explorer); !ok || err != nil {
+		t.Errorf("FileManager is %T, %v", fm, err)
 	}
 }
