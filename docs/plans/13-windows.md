@@ -137,9 +137,9 @@ Rulings after the review of Task 5 (2026-12-30; they replace ruling 1 and the li
 
 From Task 6: a daemon that ended with exit code 0 was stopped on purpose (`cloudferry service stop`) and is not started again by the app until the app itself is started again.
 
-- [ ] Step 1: tests with fakes for the start limit, for open (`ShellExecuteW`; only existing local paths and `https://`), and for the app leaving the daemon running on Quit.
-- [ ] Step 2: `make app-windows` builds `cloudferry-app.exe` without a console window, with icon, version and a manifest (per-monitor DPI, long paths, `asInvoker`).
-- [ ] Step 3: CI builds the app, runs its tests, starts it with `--background` next to a daemon with separate folders, and checks that both still run after 20 s. Commit `feat(ui): run the app on windows`.
+- [x] Step 1: tests with fakes for the start limit, for open (`ShellExecuteW`; only existing local paths and `https://`), and for the app leaving the daemon running on Quit.
+- [x] Step 2: `make app-windows` builds `cloudferry-app.exe` without a console window, with icon, version and a manifest (per-monitor DPI, long paths, `asInvoker`).
+- [x] Step 3: CI builds the app, runs its tests, starts it with `--background` next to a daemon with separate folders, and checks that both still run after 20 s. Commit `feat(ui): run the app on windows`.
 
 ### Task 8: Windows words in the app  `frontend`, not small
 **Files:** Create `app/frontend/src/platform.ts` and test; Modify the screens that name the keyring, log out, `~/` or `systemctl` (`App.tsx`, `Settings.tsx`, `view.ts`, `HomeFolders.tsx`, `FolderRows.tsx`, `mock.ts`).
