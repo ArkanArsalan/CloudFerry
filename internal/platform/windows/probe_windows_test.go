@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,24 +31,31 @@ func TestExplorerProbe(t *testing.T) {
 	}
 	q := func(s string) string { return `"` + s + `"` }
 	under := func(prop, d string) string { return prop + ":=" + q(d) + " OR " + prop + ":~<" + q(d+`\`) }
+	name := filepath.Base(in)
 	variants := map[string]string{
-		"V-none":       "",
-		"V-never":      `System.FileName:="no such name"`,
-		"V-display":    under("System.ItemPathDisplay", in),
-		"V-parsing":    under("System.ParsingPath", in),
-		"V-parsingUP":  under("System.ParsingPath", strings.ToUpper(in)),
-		"V-odd":        under("System.ParsingPath", in2),
-		"V-folderpath": `System.ItemFolderPathDisplay:=` + q(root),
-		"V-folderpars": `System.ParsingPath:~<` + q(root+`\`) + ` AND NOT System.ParsingPath:~<` + q(in+`\`),
-		"V-filesonly":  `System.ItemFolderPathDisplay:=` + q(root) + ` AND System.ItemType:<>"Directory"`,
-		"V-isfolder":   under("System.ItemPathDisplay", root) + " AND System.IsFolder:=System.StructuredQueryType.Boolean#False",
-		"V-many": func() string {
-			c := under("System.ParsingPath", in)
-			for i := range 200 {
-				c = under("System.ParsingPath", filepath.Join(root, strings.Repeat("x", 100), string(rune('a'+i%26)))) + " OR " + c
-			}
-			return c
-		}(),
+		"V-none":     "",
+		"V-notname":  `NOT System.FileName:="no such name"`,
+		"V-notpath":  `NOT System.ParsingPath:~<"Q:\\"`,
+		"V-name":     `System.FileName:=` + q(name),
+		"V-itemname": `System.ItemNameDisplay:=` + q(name),
+		"V-isfolder": `System.IsFolder:=System.StructuredQueryType.Boolean#True`,
+		"V-type":     `System.ItemType:="Directory"`,
+		"V-kind":     `System.Kind:=System.Kind#Folder`,
+	}
+	// How long may a condition be? The matching clause comes last.
+	for _, n := range []int{8, 16, 24, 32, 48, 64, 96, 128, 192, 256} {
+		var short, long []string
+		for i := range n {
+			short = append(short, under("System.ParsingPath", fmt.Sprintf(`Q:\%d`, i)))
+			long = append(long, under("System.ParsingPath", fmt.Sprintf(`Q:\%s%d`, strings.Repeat("x", 150), i)))
+		}
+		last := under("System.ParsingPath", in)
+		for what, l := range map[string][]string{"S": short, "L": long} {
+			c := strings.Join(append(l, last), " OR ")
+			key := fmt.Sprintf("V-%s%03d", what, n)
+			variants[key] = c
+			t.Logf("%s: %d characters", key, len(c))
+		}
 	}
 	classes := []string{`*`, `Directory`, `Directory\Background`}
 	set := func(path string, values map[string]string) {
