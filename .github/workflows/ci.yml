@@ -85,6 +85,10 @@ jobs:
       - name: Go tests (packages that pass whole on Windows)
         if: matrix.group == 'the rest' && !cancelled()
         run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/history ./internal/testutil ./internal/archtest
+      # The menu as Explorer builds it: writes to the real classes of this throwaway user.
+      - name: Explorer menu tests
+        if: matrix.group == 'the rest' && !cancelled()
+        run: go test -count=1 -v -tags explorer -run Explorer ./internal/platform/windows
       - name: Watcher tests
         if: matrix.group == 'the rest' && !cancelled()
         run: go test -count=1 -v ./internal/watcher
