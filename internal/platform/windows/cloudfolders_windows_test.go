@@ -387,7 +387,8 @@ func TestCloudFoldersOfThisComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if os.Getenv("CI") != "" {
-		t.Logf("cloud folders here: %q", folders)
+		ids, err := subKeys(registry.LOCAL_MACHINE, syncRootManager)
+		t.Logf("sync roots Windows keeps here: %q (%v); cloud folders: %q", ids, err, folders)
 	}
 	d := t.TempDir()
 	const n = 100
