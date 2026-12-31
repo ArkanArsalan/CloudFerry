@@ -177,21 +177,30 @@ func entries(cm2 *comObject, menu uintptr) []entry {
 	return out
 }
 
-// invoke chooses the entry with this menu id.
-func invoke(t *testing.T, cm *comObject, id uintptr) {
+// invoke chooses the entry with this menu id. dir is the folder the window
+// shows, which File Explorer hands over with the choice.
+func invoke(t *testing.T, cm *comObject, id uintptr, dir string) {
 	t.Helper()
+	wide, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// CMINVOKECOMMANDINFOEX
 	info := struct {
-		size, mask      uint32
-		hwnd            uintptr
-		verb            uintptr
-		parameters, dir uintptr
-		show            int32
-		hotKey          uint32
-		icon            uintptr
-	}{verb: id - firstID, show: 1}
+		size, mask                      uint32
+		hwnd, verb                      uintptr
+		parameters, dir                 *byte
+		show                            int32
+		hotKey                          uint32
+		icon                            uintptr
+		title                           *byte
+		verbW                           uintptr
+		parametersW, directoryW, titleW *uint16
+		x, y                            int32
+	}{verb: id - firstID, verbW: id - firstID, show: 1, directoryW: wide}
 	info.size = uint32(unsafe.Sizeof(info))
-	const seeMaskNoAsync = 0x100
-	info.mask = seeMaskNoAsync
+	const seeMaskNoAsync, cmicUnicode = 0x100, 0x4000
+	info.mask = seeMaskNoAsync | cmicUnicode
 	cm.call(t, 4, uintptr(unsafe.Pointer(&info))) // InvokeCommand
 }
 
@@ -356,7 +365,7 @@ func TestExplorerMenuAsExplorerShowsIt(t *testing.T) {
 			if len(items) != len(all) {
 				t.Fatalf("%s: %q", path, texts(items))
 			}
-			invoke(t, cm, items[i].id)
+			invoke(t, cm, items[i].id, filepath.Dir(path))
 			got, cwd := started(t, out, action, path)
 			want := strings.Join([]string{"--action", action, "--path", path}, "\n")
 			if got != want {
@@ -378,7 +387,7 @@ func TestExplorerMenuAsExplorerShowsIt(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "args")
 	t.Setenv(menuArgsEnv, out)
 	cm := itemsMenu(t, inside)
-	invoke(t, cm, ours(read(t, cm))[0].id)
+	invoke(t, cm, ours(read(t, cm))[0].id, filepath.Dir(inside))
 	_, cwd := started(t, out, "sync", inside)
 	t.Logf("with NoWorkingDirectory: started in %q", cwd)
 
