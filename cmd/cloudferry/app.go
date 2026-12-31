@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -170,12 +171,15 @@ func (pp pairPaths) prepare(p config.Pair, linked bool) error {
 			return err
 		}
 		old, err := os.ReadFile(pp.Filters)
+		want = engine.KeepShortcutRules(want, old)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			// nothing to protect; written below
 		case err != nil:
 			return err
-		case !bytes.Equal(old, want) && !(p.HomeMode && otherProviderFilters(p, old)):
+		case bytes.Equal(old, want):
+			return nil // as the link left it, with what the link added
+		case !(p.HomeMode && otherProviderFilters(p, old)):
 			return filtersChangedError(p.Name, old, want)
 		}
 	}
@@ -282,7 +286,7 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 			return nil, fmt.Errorf("there is no CloudFerry sign-in yet (%s does not exist): run \"cloudferry login <pair>\" first", s.cfg.Daemon.RcloneConfig)
 		}
 	}
-	r := &rclonecmd.Runner{RclonePath: rpath, RcloneConfig: s.cfg.Daemon.RcloneConfig, InnerMounts: s.inner}
+	r := &rclonecmd.Runner{RclonePath: rpath, RcloneConfig: s.cfg.Daemon.RcloneConfig, InnerMounts: s.inner, Shortcuts: shortcutFolders}
 	if s.cfg.Daemon.OwnConfig { // own-config mode only: advanced mode never gets the flag (D-035)
 		if r.PasswordCommand, err = ownPassCmd(s.cfg.Daemon.RcloneConfig); err != nil {
 			return nil, err
@@ -333,7 +337,13 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
 		return "", []string{fmt.Sprintf("the local path %s is not a folder", real)}
 	}
-	problems = a.localProblems(real, p.Name)
+	problems = a.localProblems(real, p.Name, func(found []string) ([]string, error) {
+		st, err := readState(a.paths(p.Name).State)
+		if err != nil {
+			return nil, err
+		}
+		return linkLeavesOut(st.Linked, a.paths(p.Name).Filters, found)
+	}, engine.RemedyPair)
 	problems = append(problems, a.homeFolderOverlaps(real, p.Name)...) // not in localProblems: checkHome uses that for the home folders themselves
 	if len(problems) > 0 {
 		return "", problems
@@ -370,23 +380,68 @@ func (a *app) checkHomePair(p config.Pair) (string, []string) {
 
 // localProblems are the safety problems of a resolved local folder: the
 // config rules (overlap with CloudFerry's dirs and with every pair except
-// self), the rclone config file inside it and a mount point inside it.
-func (a *app) localProblems(real, self string) (problems []string) {
+// self), the rclone config file inside it and a mount point inside it. leftOut
+// is what of the shortcuts of Windows found in the folder its link leaves out,
+// and remedy how the folder gets a new first link; both are used only when
+// there is something inside.
+func (a *app) localProblems(real, self string, leftOut func(found []string) ([]string, error), remedy string) (problems []string) {
 	for _, e := range config.CheckLocal(real, a.env, a.resolved(), self) {
 		problems = append(problems, e.Error())
 	}
 	if rel, err := filepath.Rel(real, a.rcloneConfig); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		problems = append(problems, fmt.Sprintf("the local folder %s contains the rclone config file %s (it holds your cloud credentials)", real, a.rcloneConfig))
 	}
-	if a.inner != nil {
-		mounts, err := a.inner(real)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("cannot read the mount table: %v", err))
-		} else if len(mounts) > 0 {
-			problems = append(problems, fmt.Sprintf("a mount point lies inside the local folder (%s): if it went away, its files would look deleted", strings.Join(mounts, ", ")))
-		}
+	if a.inner == nil {
+		return problems
+	}
+	mounts, err := a.inner(real)
+	if err != nil {
+		return append(problems, fmt.Sprintf("cannot read the mount table: %v", err))
+	}
+	mounts, later, err := leaveOutShortcuts(mounts, real, leftOut)
+	if err != nil {
+		return append(problems, fmt.Sprintf("cannot check the shortcuts in the local folder: %v", err))
+	}
+	if len(later) > 0 {
+		problems = append(problems, engine.LaterShortcuts(later, remedy))
+	}
+	if len(mounts) > 0 {
+		problems = append(problems, fmt.Sprintf("a mount point lies inside the local folder (%s): if it went away, its files would look deleted", strings.Join(mounts, ", ")))
 	}
 	return problems
+}
+
+// leaveOutShortcuts takes out of mounts the shortcuts of Windows that lie in
+// real and that the link of the folder leaves out, and also, as later, those
+// that are there but not left out.
+func leaveOutShortcuts(mounts []string, real string, leftOut func(found []string) ([]string, error)) (stop, later []string, err error) {
+	if len(mounts) == 0 || shortcutFolders == nil {
+		return mounts, nil, nil
+	}
+	found, err := shortcutFolders(real)
+	if err != nil {
+		return nil, nil, err
+	}
+	ruled, err := leftOut(found)
+	if err != nil {
+		return nil, nil, err
+	}
+	stop = engine.WithoutShortcuts(mounts, real, found, ruled)
+	later = engine.ShortcutsAmong(stop, real, found)
+	return slices.DeleteFunc(stop, func(m string) bool { return slices.Contains(later, m) }), later, nil
+}
+
+// linkLeavesOut is what of found a link leaves out: all of it before the first
+// link, which lists them in its filters file, and then what that file lists.
+func linkLeavesOut(linked bool, filters string, found []string) ([]string, error) {
+	if !linked {
+		return found, nil
+	}
+	b, err := os.ReadFile(filters)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return engine.ShortcutRuleNames(b), err
 }
 
 // within reports whether path p is dir or lies inside it.
@@ -470,7 +525,15 @@ func (a *app) checkHome(pairWorkDir, name string) (string, error) {
 	if filepath.Dir(real) != realHome || filepath.Base(real) != name {
 		return "", fmt.Errorf("%s is not a direct child of your home folder %s", real, realHome)
 	}
-	if probs := a.localProblems(real, ""); len(probs) > 0 {
+	if probs := a.localProblems(real, "", func(found []string) ([]string, error) {
+		st, err := units.Store{Dir: pairWorkDir}.Load()
+		if err != nil {
+			return nil, err
+		}
+		linked := slices.ContainsFunc(st.Units, func(u units.Unit) bool { return u.Folder == name && u.Linked })
+		// The pair's work dir is named after the pair (see paths).
+		return linkLeavesOut(linked, units.FiltersFile(a.paths(filepath.Base(pairWorkDir)).Filters, name), found)
+	}, engine.RemedyFolder); len(probs) > 0 {
 		return "", fmt.Errorf("%s is refused: %s", real, strings.Join(probs, "; "))
 	}
 	self := ""

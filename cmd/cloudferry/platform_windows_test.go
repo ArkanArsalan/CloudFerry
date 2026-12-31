@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 )
 
 func TestWindowsPlatformIsRegistered(t *testing.T) {
@@ -48,6 +50,20 @@ func TestWindowsMountLookupFailsClosed(t *testing.T) {
 	mountTable = func() (map[string]bool, error) { return nil, errors.New("no volume list") }
 	if !isMountPoint(`C:\Users\a\Documents`) {
 		t.Error("a path passed although the list cannot be read")
+	}
+}
+
+// The home folder rules and the shortcuts of Windows come from the platform:
+// without them nothing of the home folder would be refused.
+func TestWindowsHomeRulesAreRegistered(t *testing.T) {
+	if units.HomeRefuse == nil || shortcutFolders == nil {
+		t.Fatal("not registered")
+	}
+	if why := units.HomeRefuse("AppData", filepath.Join(t.TempDir(), "AppData")); why == "" {
+		t.Error("AppData is offered")
+	}
+	if got, err := shortcutFolders(t.TempDir()); err != nil || len(got) != 0 {
+		t.Errorf("an empty folder: %v, %v", got, err)
 	}
 }
 

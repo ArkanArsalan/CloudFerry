@@ -1,5 +1,7 @@
 // The update button (FR-48): what the banner, the window and Settings show for each state of the
-// app's updater. Pure, no runtime imports.
+// app's updater. Pure, no runtime imports but the system's words.
+
+import { words } from "./platform.ts";
 
 export type UpdatePhase =
   | "idle" | "available" | "downloading" | "waiting" | "installing" | "restarting" | "failed" | "installed";
@@ -50,7 +52,6 @@ export interface Step {
   hint?: string;
 }
 
-const PASSWORD_HINT = "(your computer may ask for your password)";
 const STEP_OF: Partial<Record<UpdatePhase, Step["id"]>> = { downloading: "download", waiting: "wait", installing: "install", restarting: "restart" };
 
 /** The steps of a running update; the waiting step only when it was reached. */
@@ -68,7 +69,7 @@ export function updateSteps(s: UpdateState, waited: boolean): Step[] {
       return { id, state, label };
     }
     if (id === "wait") return { id, state, label: "Waiting for the current sync to finish" };
-    if (id === "install") return { id, state, label: "Installing…", hint: state === "done" ? undefined : PASSWORD_HINT };
+    if (id === "install") return { id, state, label: "Installing…", hint: state === "done" ? undefined : words().passwordHint || undefined };
     return { id, state, label: "Restarting" };
   });
 }
@@ -92,7 +93,6 @@ export function mainAction(s: UpdateState): { kind: "update" | "page"; label: st
 }
 
 const NOT_RESTARTED = "The update is installed, but CloudFerry could not restart.";
-const LOG_OUT = "Log out and in again to finish.";
 
 export function windowTitle(s: UpdateState): string {
   if (running(s.phase)) return `Updating to CloudFerry ${versionText(s.version)}`;
@@ -101,8 +101,8 @@ export function windowTitle(s: UpdateState): string {
   return availableText(s);
 }
 
-export const installedHelp = LOG_OUT;
-export const installedBannerText = `The update is installed. ${LOG_OUT}`;
+export const installedHelp = () => words().logInToFinish;
+export const installedBannerText = () => `The update is installed. ${installedHelp()}`;
 
 /** Never said after a partial update: the old version is then not what runs next. */
 export function stillRunningText(s: UpdateState): string | null {
@@ -114,10 +114,10 @@ export function announceText(s: UpdateState): string {
   switch (s.phase) {
     case "downloading": return "Downloading…";
     case "waiting": return "Downloaded and checked. Waiting for the current sync to finish.";
-    case "installing": return `Installing… ${PASSWORD_HINT}`;
+    case "installing": return ["Installing…", words().passwordHint].filter(Boolean).join(" ");
     case "restarting": return "Restarting";
     case "failed": return `${windowTitle(s)} ${s.error}`;
-    case "installed": return `${NOT_RESTARTED} ${LOG_OUT}`;
+    case "installed": return `${NOT_RESTARTED} ${installedHelp()}`;
     default: return "";
   }
 }

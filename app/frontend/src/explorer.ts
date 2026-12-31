@@ -1,5 +1,7 @@
 // Pure helpers of the Cloud tab (Explorer.tsx): paths of the cloud are relative to its root, "" = the root.
 
+import { words } from "./platform.ts";
+
 export interface Crumb { label: string; path: string }
 
 export const ROOT_LABEL = "iCloud Drive";
@@ -149,7 +151,7 @@ export function takeBlocker(cut: boolean, items: Item[]): string {
 /** "On this computer" of Properties; `localDir` mirrors the folder of the entry ("" = none). */
 export function localText(e: Item, localDir: string): string {
   if (isGoogleDoc(e)) return "Not synced: it stays in Google Drive";
-  return localDir && e.sync !== "off" ? joinPath(localDir, e.name) : "Not synced";
+  return localDir && e.sync !== "off" ? words().path(joinPath(localDir, e.name)) : "Not synced";
 }
 
 /** "Sync" of Properties. */

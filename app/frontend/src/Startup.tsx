@@ -4,13 +4,14 @@ import { api, Startup } from "./api";
 import { Notice, Skeleton, Toggle, errText } from "./ui";
 import { Icon } from "./icons";
 import type { Store } from "./store";
-
-const LABEL = "Start CloudFerry when I log in";
+import { words } from "./platform";
 
 export function StartupCard(props: { toast: Store["toast"] }) {
   const [startup, setStartup] = useState<Startup | null>(null);
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState<boolean | null>(null); // the value being saved
+
+  const label = words().startAtLogin;
 
   const load = useCallback(() => {
     setErr("");
@@ -43,10 +44,10 @@ export function StartupCard(props: { toast: Store["toast"] }) {
         <>
           <div className="switch-row">
             <span>
-              <strong>{LABEL}</strong>
+              <strong>{label}</strong>
               <span className="muted">Keeps your files syncing in the background and shows the tray icon after you sign in to your computer.</span>
             </span>
-            <Toggle label={LABEL} checked={saving ?? startup.start_at_login} disabled={saving !== null} onChange={change} />
+            <Toggle label={label} checked={saving ?? startup.start_at_login} disabled={saving !== null} onChange={change} />
           </div>
           {startup.note && <p className="muted note-line" role="status"><Icon name="info" size={16} /> {startup.note}</p>}
         </>

@@ -10,6 +10,7 @@ import type {
 } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { ROOT_KEY } from "./model";
 import { mockCloud } from "./mockCloud";
+import { setOS, type System } from "./platform";
 import type { DaemonEvent, LoginStep, Pair, Startup } from "./model";
 
 const MIN = 60_000;
@@ -21,6 +22,8 @@ const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
 interface World {
+  /** The system the scene shows (default Linux). */
+  os?: System;
   up: boolean;
   pairs: Pair[];
   folders: HomeFolderInfo[];
@@ -93,6 +96,26 @@ const GDRIVE: Partial<Pair> = {
 };
 const gdrive = (over: Partial<Pair> = {}) => pair({ ...GDRIVE, ...over });
 const byProvider = (id?: string) => (id === "gdrive" ? gdrive : id === "onedrive" ? onedrive : pair);
+/** The same world on Windows: its home folder and its settings file. */
+function onWindows(w: World) {
+  const local = "C:\\Users\\Name";
+  w.os = "windows";
+  w.pairs = w.pairs.map((p) => ({ ...p, local }));
+  w.config = { ...w.config, config_path: `${local}\\AppData\\Roaming\\cloudferry\\config.toml`, pairs: w.config.pairs!.map((p) => ({ ...p, local })) };
+}
+/** Home folders that Windows lets CloudFerry sync, and two that it refuses (the daemon's reasons). */
+function windowsFolders(): HomeFolderInfo[] {
+  const refused = (name: string, size: number, reason: string) => folder(name, size, false, { reason });
+  return [
+    folder("Desktop", 120 * MB, true),
+    refused("Contoso", 860 * MB, "C:\\Users\\Name\\Contoso\\Team is in a folder that OneDrive manages (C:\\Users\\Name\\Contoso), so CloudFerry does not sync it"),
+    refused("Documents", 4.2 * GB, "Windows keeps your Documents folder in another place (C:\\Users\\Name\\OneDrive\\Documents), so CloudFerry does not sync this one"),
+    folder("Downloads", 1.8 * GB, true),
+    folder("Music", 12.4 * GB, true, { ...both, note: "Windows marks this folder as hidden or as part of the system, so CloudFerry does not sync it" }),
+    folder("Pictures", 23.5 * GB, true, both),
+    folder("Videos", 41 * GB, false, { where: "cloud", note: "Made on another device. It will be downloaded to your home folder." }),
+  ];
+}
 /** Setup at the sign-in of a new Google Drive pair, which has no key yet. */
 function keyStep(w: World) {
   w.folders = folders(false);
@@ -504,6 +527,16 @@ export const STATES: Record<string, StateDef> = {
   "settings-update-error": { label: "Settings: check fails", build: (w) => { update(w, { phase: "idle", version: "" }); w.checkFail = "Could not check for updates. Try again later."; w.start = { tab: "settings" }; } },
   "settings-update-source": { label: "Settings: built from source", build: (w) => { update(w, { phase: "idle", current: "v1.1.0-5-gabc123", version: "" }); w.checkFail = SOURCE_BUILD; w.start = { tab: "settings" }; } },
   "daemon-down": { label: "CloudFerry is not running", build: (w) => { w.up = false; w.pairs = []; } },
+  "windows-folders": { label: "Windows: home folders", build: (w) => { w.folders = windowsFolders(); onWindows(w); } },
+  "windows-keyring": {
+    label: "Windows: key locked",
+    build: (w) => { onWindows(w); w.pairs = w.pairs.map((p) => ({ ...p, state: "backoff", outcome: "KeyUnavailable", reason: "Windows Credential Manager cannot be used here.", next_retry: iso(-1 * MIN) })); },
+  },
+  "windows-daemon-down": { label: "Windows: CloudFerry is not running", build: (w) => { onWindows(w); w.up = false; w.pairs = []; } },
+  "windows-settings": {
+    label: "Windows: Settings",
+    build: (w) => { onWindows(w); w.config.daemon.rclone_config_encrypted = false; w.start = { tab: "settings" }; },
+  },
   loading: { label: "Loading skeletons", build: (w) => { w.loading = true; } },
 };
 
@@ -524,6 +557,7 @@ export function mockApi(initial: string): Api {
     current = id;
     w = base();
     STATES[id].build(w);
+    setOS(w.os ?? "linux");
     // The sample history and notes are written for iCloud: under another cloud they name that one.
     const p = w.pairs[0];
     if (p?.provider_label && p.provider !== "icloud") {
@@ -655,6 +689,7 @@ export function mockApi(initial: string): Api {
 
   return {
     mode: "mock",
+    async platform() { return w.os ?? "linux"; },
     async getStatus() {
       if (w.loading) await new Promise(() => {});
       await sleep(120);

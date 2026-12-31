@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useCloud } from "./cloudContext";
 import type { HomeFolderInfo, HomeRootFiles, ProgressData } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 import { formatBytes } from "./model";
+import { words } from "./platform";
 
 import { ROOT_KEY } from "./model";
 export { ROOT_KEY };
@@ -85,7 +86,7 @@ export default function FolderRows(props: {
     <ul className="frows">
       {root && row(ROOT_KEY, "Files directly in your home folder",
         `${root.count} file${root.count === 1 ? "" : "s"}, not inside any folder`, sizeText(root.size_bytes), root.note ?? "", disabled(ROOT_KEY), root.state, root.progress)}
-      {folders.map((f) => row(f.name, f.name, `~/${f.name}`, sizeText(f.size_bytes),
+      {folders.map((f) => row(f.name, f.name, words().homeFolder(f.name), sizeText(f.size_bytes),
         f.reason || f.note || (f.where === "cloud" ? `Only in ${cloud} so far. It will be downloaded to your home folder.` : ""),
         disabled(f.name), f.state, f.progress))}
     </ul>

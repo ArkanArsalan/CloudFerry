@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as Service from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/bridge/service.js";
 import { LinkState } from "./FolderRows";
 import { useCloud } from "./cloudContext";
+import { words } from "./platform";
 import type { HomeFolderList, LinkPreview } from "../bindings/github.com/ArkanArsalan/CloudFerry/api/models.js";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -122,9 +123,9 @@ export default function HomeFolders(props: {
                 onChange={() => { setNote(""); setMsg(""); if (f.state === "on") setOffFor(f.name); else preview(f.name); }} />
               {" "}<strong>{f.name}</strong>
             </label>
-            <span className="muted"> ~/{f.name} ↔ {cloud}/{f.name}</span>
+            <span className="muted"> {words().homeFolder(f.name)} ↔ {cloud}/{f.name}</span>
             {f.reason && <div className="muted">{f.reason}</div>}
-            {f.state === "off" && f.note && <div className="note">{f.note}</div>}
+            {words().showsHomeNote(f.state) && f.note && <div className="note">{f.note}</div>}
             {(f.state === "queued" || f.state === "linking") && (
               <div className="frow-link">
                 <LinkState state={f.state} progress={f.progress} label={f.name} />

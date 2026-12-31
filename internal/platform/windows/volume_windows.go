@@ -16,8 +16,10 @@ import (
 
 // STORAGE_BUS_TYPE values (winioctl.h) that CheckSyncDir names.
 const (
+	busUnknown           = 0
 	bus1394              = 4
 	busUSB               = 7
+	busISCSI             = 9
 	busSD                = 12
 	busMMC               = 13
 	busVirtual           = 14
@@ -43,13 +45,15 @@ type volumeFacts struct {
 }
 
 // CheckSyncDir returns nil if path may be used as a sync folder: on a drive
-// letter, not the drive itself, on a fixed local NTFS or ReFS drive, and
-// reached without a junction, link or mounted folder. A path that does not
-// exist yet is judged by the part that does. Anything that cannot be checked is
-// an error (fail closed).
-func CheckSyncDir(path string) error { return checkSyncDir(path, readVolume) }
+// letter, not the drive itself, on a fixed local NTFS or ReFS drive, reached
+// without a junction, link or mounted folder, and outside the folders that
+// another cloud program manages. A path that does not exist yet is judged by the
+// part that does. Anything that cannot be checked is an error (fail closed).
+func CheckSyncDir(path string) error {
+	return checkSyncDir(path, readVolume, func(p string) error { return checkCloudFolders(p, os.Environ()) })
+}
 
-func checkSyncDir(path string, volume func(drive string) (volumeFacts, error)) error {
+func checkSyncDir(path string, volume func(drive string) (volumeFacts, error), managed func(path string) error) error {
 	// Not filepath.Abs: GetFullPathName rewrites names, and a relative path has
 	// no meaning for a sync folder.
 	if !filepath.IsAbs(path) {
@@ -71,7 +75,10 @@ func checkSyncDir(path string, volume func(drive string) (volumeFacts, error)) e
 	if err := judgeVolume(drive, facts); err != nil {
 		return err
 	}
-	return checkPathPlain(drive, p)
+	if err := checkPathPlain(drive, p); err != nil {
+		return err
+	}
+	return managed(p)
 }
 
 // judgeVolume applies the drive rules to the facts of a drive.
@@ -97,6 +104,10 @@ func judgeVolume(drive string, f volumeFacts) error {
 		return fmt.Errorf("drive %s is a substituted drive for %s; use the folder's real path", drive, strings.TrimPrefix(f.device, `\??\`))
 	}
 	switch f.busType {
+	case busUnknown:
+		return refuse("connected in a way that Windows cannot tell")
+	case busISCSI:
+		return refuse("a drive over the network")
 	case busUSB:
 		return refuse("an external USB drive")
 	case bus1394:
@@ -215,16 +226,23 @@ func volumePath(path string) (string, error) {
 	return windows.UTF16ToString(out), nil
 }
 
+// fileAttributes reads the attributes of the entry at path, an absolute path on
+// a drive letter, without following a link.
+func fileAttributes(path string) (*uint16, uint32, error) {
+	// The \\?\ form allows paths longer than MAX_PATH.
+	name, err := windows.UTF16PtrFromString(`\\?\` + path)
+	if err != nil {
+		return nil, 0, err
+	}
+	attrs, err := windows.GetFileAttributes(name)
+	return name, attrs, err
+}
+
 // standsForAnother reports whether the entry at path, an absolute path on a
 // drive letter, is a name surrogate (junction, mounted folder or symbolic
 // link), and whether it is a folder. It never follows one.
 func standsForAnother(path string) (surrogate, dir bool, err error) {
-	// The \\?\ form allows paths longer than MAX_PATH.
-	name, err := windows.UTF16PtrFromString(`\\?\` + path)
-	if err != nil {
-		return false, false, err
-	}
-	attrs, err := windows.GetFileAttributes(name)
+	name, attrs, err := fileAttributes(path)
 	if err != nil {
 		return false, false, err
 	}

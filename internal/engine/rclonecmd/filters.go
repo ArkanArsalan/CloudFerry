@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
@@ -15,11 +16,12 @@ import (
 const MarkerName = ".cloudferry-marker"
 
 // WriteFilters writes the rclone filters file: for each ignore pattern p, in
-// order, the lines "- p" and "- p/**", after a first line "+ .cloudferry-marker"
-// (without it an ignore pattern like ".cloudferry-*" hides the access-check
-// marker and every run fails). The write is atomic and happens only
-// if the content differs: bisync keeps an md5 of this file in its workdir, and
-// the .md5 file next to it is state that is never touched here.
+// order, the lines "- p" and "- p/**" (on Windows also for systemIgnores), after
+// a first line "+ .cloudferry-marker" (without it an ignore pattern like
+// ".cloudferry-*" hides the access-check marker and every run fails). The write
+// is atomic and happens only if the content differs: bisync keeps an md5 of
+// this file in its workdir, and the .md5 file next to it is state that is never
+// touched here.
 func WriteFilters(path string, ignore []string) error {
 	content, err := FiltersContent(ignore)
 	if err != nil {
@@ -45,6 +47,11 @@ func FiltersContent(ignore []string) ([]byte, error) {
 	// The marker must stay visible to --check-access even though the
 	// built-in ignore list contains ".cloudferry-*" (first match wins).
 	fmt.Fprintf(&b, "+ %s\n", MarkerName)
+	for _, p := range systemIgnores {
+		if !slices.Contains(ignore, p) {
+			ignore = append(slices.Clip(ignore), p)
+		}
+	}
 	for _, p := range ignore {
 		fmt.Fprintf(&b, "- %s\n- %s/**\n", p, p)
 	}
