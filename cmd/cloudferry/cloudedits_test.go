@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -174,7 +175,15 @@ func TestCloudDeleteNeedsTheRealRemoteType(t *testing.T) {
 	b2, cl := cloudEnv(t)
 	// A remote of another type than the setting says.
 	script := filepath.Join(b2.root, "rclone-icloud")
-	if err := os.WriteFile(script, []byte(strings.Replace(content(script), "iclouddrive", "s3", 1)), 0o700); err != nil {
+	// The daemon runs the script meanwhile: writing it in place, or a fork while
+	// the new one is open for writing, ends in "text file busy".
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(script+".new", []byte(strings.Replace(content(script), "iclouddrive", "s3", 1)), 0o700)
+	syscall.ForkLock.RUnlock()
+	if err == nil {
+		err = os.Rename(script+".new", script)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cl.CloudDeletePreview("t", []string{"out"}); !errors.Is(err, api.ErrConflict) {
