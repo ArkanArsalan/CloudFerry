@@ -17,7 +17,7 @@ import { SignInDialog } from "./SignIn";
 import { UpdateBanner, UpdateWindow } from "./Update";
 import { CloudContext } from "./cloudContext";
 import { cloudLabel, signInState } from "./cloud";
-import { words } from "./platform";
+import { namesFile, words } from "./platform";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "status", label: "Status", icon: "home" },
@@ -88,8 +88,8 @@ export default function App() {
 
   // A conflict that the file manager pointed at is highlighted.
   const match = focusPath === "" ? undefined : conflicts.find((c) => {
-    const local = pairs.find((p) => p.name === c.pair)?.local.replace(/\/+$/, "");
-    return local !== undefined && [c.path, c.copy].some((r) => `${local}/${r}` === focusPath);
+    const local = pairs.find((p) => p.name === c.pair)?.local;
+    return local !== undefined && [c.path, c.copy].some((r) => namesFile(focusPath, local, r));
   });
   const highlight = match ? `${match.pair}/${match.copy}` : "";
 
