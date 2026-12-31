@@ -51,3 +51,13 @@ func TestWindowsNoDaemonStartWhileAnUpdateInstalls(t *testing.T) {
 		}
 	}
 }
+
+// Explorer puts a drive as "C:\" into the command line; Windows reads \" as a
+// quote there.
+func TestMenuActionOnADrive(t *testing.T) {
+	for _, args := range [][]string{{"app", "--action", "sync", "--path", `C:"`}, {"app", "--action", "sync", "--path", `C:\`}} {
+		if a, _ := menuAction(args); a != (action{"sync", `C:\`}) {
+			t.Errorf("menuAction(%q) = %+v", args, a)
+		}
+	}
+}

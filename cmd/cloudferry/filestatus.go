@@ -53,15 +53,23 @@ func unitsView(workDir string) *filestatus.UnitsView {
 // FileStatus answers GET /v1/files/status (FR-20).
 func (b *daemonBackend) FileStatus(paths []string) []api.FileState {
 	var ts []*filestatus.Tracker
+	var names []string // of the pair of each tracker
 	for _, d := range b.list() {
 		if d.ft != nil {
 			ts = append(ts, d.ft)
+			names = append(names, d.pair.Name)
 		}
 	}
 	states := filestatus.Query(ts, paths)
 	out := make([]api.FileState, len(paths))
 	for i, p := range paths {
 		out[i] = api.FileState{Path: p, State: states[i]}
+		for k, t := range ts { // the pair that filestatus.Query answered from
+			if _, ok := t.Rel(p); ok {
+				out[i].Pair = names[k]
+				break
+			}
+		}
 	}
 	return out
 }

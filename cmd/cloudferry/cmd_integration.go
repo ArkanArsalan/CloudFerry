@@ -11,13 +11,6 @@ import (
 // newFileManager is replaced in tests.
 var newFileManager = func() (platform.FileManager, error) { return platform.Current().FileManager() }
 
-const integrationUsageText = `Usage: cloudferry integration <install|uninstall|status>
-
-  install     add sync status emblems, a "Sync status" column and right-click actions to Nautilus
-  uninstall   remove them (only files CloudFerry wrote)
-  status      show whether the Nautilus extension is installed and up to date
-`
-
 func embeddedExt() platform.FileManagerExt {
 	return platform.FileManagerExt{Script: nautilusext.Script(), Icons: nautilusext.Icons()}
 }
@@ -41,7 +34,13 @@ func cmdIntegration(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "cloudferry integration %s: %v\n", name, err)
 			return 1
 		}
-		ext := embeddedExt()
+		var ext platform.FileManagerExt
+		if name == "uninstall" { // removes whatever is ours, whatever the config says
+			ext = embeddedExt()
+		} else if ext, err = integrationExt(); err != nil {
+			fmt.Fprintf(stderr, "cloudferry integration %s: %v\n", name, err)
+			return 1
+		}
 		switch name {
 		case "install":
 			if p := firstExisting(systemNautilusPaths); p != "" {
@@ -54,11 +53,13 @@ func cmdIntegration(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "cloudferry integration install: %v\n", err)
 				return 1
 			}
-			fmt.Fprintln(stdout, "The CloudFerry Nautilus extension is installed. Next:")
+			fmt.Fprintln(stdout, textIntegrationInstalled)
 			for i, s := range steps {
 				fmt.Fprintf(stdout, "  %d. %s\n", i+1, s)
 			}
-			fmt.Fprintln(stdout, "CloudFerry does not install packages or restart Nautilus for you.")
+			if textIntegrationNote != "" {
+				fmt.Fprintln(stdout, textIntegrationNote)
+			}
 		case "uninstall":
 			removed, skipped, err := fm.Uninstall(ext)
 			if err != nil {
@@ -74,7 +75,7 @@ func cmdIntegration(args []string, stdout, stderr io.Writer) int {
 			if len(removed) == 0 {
 				fmt.Fprintln(stdout, "Nothing to remove.")
 			} else {
-				fmt.Fprintln(stdout, "Run \"nautilus -q\" and open Nautilus again to unload it.")
+				fmt.Fprintln(stdout, textIntegrationRemoved)
 			}
 		default:
 			st, err := fm.Status(ext)
@@ -82,11 +83,9 @@ func cmdIntegration(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "cloudferry integration status: %v\n", err)
 				return 1
 			}
-			fmt.Fprintf(stdout, "Nautilus extension: %s\n", st.State)
-			if st.Host {
-				fmt.Fprintln(stdout, "nautilus-python: present")
-			} else {
-				fmt.Fprintln(stdout, "nautilus-python: not found (sudo dnf install nautilus-python)")
+			fmt.Fprintf(stdout, "%s: %s\n", textIntegrationName, st.State)
+			if line := textExtensionHost(st.Host); line != "" {
+				fmt.Fprintln(stdout, line)
 			}
 			if p := firstExisting(systemNautilusPaths); p != "" {
 				fmt.Fprintf(stdout, "System-wide copy: %s (provided by the package)\n", p)

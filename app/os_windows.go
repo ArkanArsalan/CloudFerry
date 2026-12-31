@@ -30,6 +30,9 @@ func beforeApp() {
 	}
 }
 
+// menuAction is what File Explorer's right-click menu asks for.
+func menuAction(args []string) (action, bool) { return parseAction(args) }
+
 func windowsOptions() application.WindowsOptions {
 	return application.WindowsOptions{
 		// Closing the window hides it; only "Quit" ends the app.
