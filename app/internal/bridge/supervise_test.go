@@ -351,3 +351,48 @@ func TestSupervisorReturnsOnQuitAndLeavesTheDaemon(t *testing.T) {
 	}
 	close(d)
 }
+
+// A dialog stays open until the user clicks OK: the looking goes on meanwhile,
+// and no second dialog opens on top of it.
+func TestFinderKeepsLookingWhileItsDialogIsOpen(t *testing.T) {
+	var reports []string
+	f, looks := looking(append(repeat(sight{err: errors.New("access is denied")}, 3),
+		append(repeat(sight{locked: true}, 100), sight{})...), &reports)
+	shown, ok := make(chan string, 2), make(chan struct{})
+	f.report = oneAtATime(func(m string) { shown <- m; <-ok })
+	if d, runs := found(t, f); d != nil || runs || *looks != 104 {
+		t.Errorf("found %v, %v after %d looks", d, runs, *looks)
+	}
+	if m := <-shown; !strings.HasPrefix(m, cannotCheck) {
+		t.Errorf("shown %q", m)
+	}
+	close(ok)
+	select {
+	case m := <-shown:
+		t.Errorf("a second dialog: %q", m)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestOneAtATimeShowsAgainAfterTheDialogIsClosed(t *testing.T) {
+	shown, ok := make(chan string), make(chan struct{})
+	tell := oneAtATime(func(m string) { shown <- m; <-ok })
+	tell("first")
+	<-shown
+	ok <- struct{}{}
+	deadline := time.After(5 * time.Second)
+	for {
+		tell("second") // dropped as long as the first is still returning
+		select {
+		case m := <-shown:
+			if m != "second" {
+				t.Errorf("shown %q", m)
+			}
+			close(ok)
+			return
+		case <-deadline:
+			t.Fatal("nothing is shown after the first dialog")
+		case <-time.After(time.Millisecond):
+		}
+	}
+}

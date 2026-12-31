@@ -18,6 +18,13 @@ const daemonName = "cloudferry"
 // beforeApp has nothing to prepare on Linux.
 func beforeApp() {}
 
+// leaveFolder: a folder in use can be renamed and deleted here.
+func leaveFolder() {}
+
+// menuAction: the file manager's menu on Linux is the Nautilus extension, which
+// asks the daemon itself.
+func menuAction([]string) (action, bool) { return action{}, false }
+
 func windowsOptions() application.WindowsOptions { return application.WindowsOptions{} }
 
 // startDaemon asks systemd once for the daemon if nobody answers.

@@ -5,6 +5,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -284,4 +285,134 @@ func TestSmoke(t *testing.T) {
 	if said := strings.Join(texts, " "); !strings.Contains(said, "cloudferry.exe is missing") {
 		t.Errorf("the message says %q", said)
 	}
+}
+
+// What File Explorer's menu starts: the real app, cold and next to the one that
+// runs, with a daemon of its own whose synced folder is a test folder and whose
+// cloud is a folder too. It also shows that the app does not keep the folder it
+// was started in.
+func TestSmokeMenuActions(t *testing.T) {
+	dir := os.Getenv("CF_APP_DIR")
+	app, daemon := filepath.Join(dir, "cloudferry-app.exe"), filepath.Join(dir, "cloudferry.exe")
+	rclone, err := exec.LookPath("rclone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp("", "cfm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, clicked := filepath.Join(root, "L"), filepath.Join(root, "clicked")
+	for _, d := range []string{local, clicked, filepath.Join(root, "R", "C"), filepath.Join(root, "h"), filepath.Join(root, "xc", "cloudferry")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inside, outside := filepath.Join(local, "f.txt"), filepath.Join(clicked, "f.txt")
+	rc := filepath.Join(root, "rc.conf")
+	for path, content := range map[string]string{
+		inside: "in", outside: "out",
+		rc: fmt.Sprintf("[testremote]\ntype = alias\nremote = %s\n", filepath.Join(root, "R")),
+		filepath.Join(root, "xc", "cloudferry", "config.toml"): fmt.Sprintf("[daemon]\nrclone_config = %q\nrclone_path = %q\nnotifications = false\n\n"+
+			"[[pair]]\nname = \"t\"\nlocal = %q\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"C\"\n", rc, rclone, local),
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// SAFETY GUARD: the private config lists exactly testremote:.
+	if out, err := exec.Command(rclone, "--config", rc, "listremotes").Output(); err != nil || strings.TrimSpace(string(out)) != "testremote:" {
+		t.Fatalf("SAFETY: listremotes = %q, %v", out, err)
+	}
+	for name, sub := range map[string]string{"USERPROFILE": "h", "APPDATA": "ar", "LOCALAPPDATA": "al",
+		"XDG_CONFIG_HOME": "xc", "XDG_STATE_HOME": "xs", "XDG_DATA_HOME": "xd", "XDG_RUNTIME_DIR": "xr"} {
+		t.Setenv(name, filepath.Join(root, sub))
+	}
+	cli := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(daemon, args...).CombinedOutput(); err != nil {
+			t.Fatalf("cloudferry %v: %v %s", args, err, out)
+		}
+	}
+	state := filepath.Join(root, "xs", "cloudferry")
+	t.Cleanup(func() {
+		if out, err := exec.Command(daemon, "service", "stop").CombinedOutput(); err != nil {
+			t.Errorf("service stop: %v %s", err, out)
+		}
+		for _, name := range []string{"app.log", "daemon.log"} {
+			b, _ := os.ReadFile(filepath.Join(state, name))
+			t.Logf("%s:\n%s", name, b)
+		}
+		time.Sleep(2 * time.Second)
+		_ = os.RemoveAll(root)
+	})
+	cli("link", "--yes", "t")
+
+	client := &api.Client{SocketPath: api.SocketPath(filepath.Join(root, "xr", "cloudferry"))}
+	paused := func(want bool) func() bool {
+		return func() bool { p, err := client.Pair("t"); return err == nil && p.Paused == want }
+	}
+	// As Explorer does: the app starts in the folder of what was clicked.
+	startIn := func(folder string, args ...string) *running {
+		t.Helper()
+		r := &running{cmd: exec.Command(app, args...), done: make(chan struct{})}
+		r.cmd.Dir = folder
+		if err := r.cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = r.cmd.Wait(); close(r.done) }()
+		t.Cleanup(r.kill)
+		return r
+	}
+	action := func(name, path string) []string { return []string{"--action", name, "--path", path} }
+	handOver := func(name, path string) {
+		t.Helper()
+		r := startIn(filepath.Dir(path), action(name, path)...)
+		eventually(t, 30*time.Second, "the second start to end", func() bool { return !r.alive() })
+	}
+	windowOf := func(r *running) func() bool {
+		return func() bool {
+			return slices.ContainsFunc(ofProcess(r.cmd.Process.Pid), func(w window) bool { return w.title == "CloudFerry" })
+		}
+	}
+
+	// Cold: nothing runs, the app starts the daemon and pauses; no window.
+	cwd := filepath.Join(root, "opened")
+	if err := os.Mkdir(cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first := startIn(cwd, action("pause", inside)...)
+	eventually(t, 60*time.Second, "the pause of a cold start", paused(true))
+	time.Sleep(5 * time.Second) // for WebView2 to have started
+	if w := ofProcess(first.cmd.Process.Pid); len(w) != 0 {
+		t.Errorf("a cold pause shows windows: %v", w)
+	}
+	// The folder it was started in is free: neither the app nor WebView2 sits in it.
+	if err := os.Rename(cwd, cwd+" renamed"); err != nil {
+		t.Errorf("the folder the app was started in cannot be renamed: %v", err)
+	}
+	// Handed to the app that runs.
+	handOver("pause", inside)
+	eventually(t, 30*time.Second, "the resume", paused(false))
+	handOver("pause", outside)
+	time.Sleep(5 * time.Second)
+	if w := ofProcess(first.cmd.Process.Pid); len(w) != 0 || !paused(false)() {
+		t.Errorf("a path outside did something: windows %v", w)
+	}
+	handOver("conflicts", inside)
+	eventually(t, 30*time.Second, "the window", windowOf(first))
+	first.kill()
+	time.Sleep(3 * time.Second)
+
+	// Cold, with the daemon still running: outside does nothing, conflicts shows
+	// the window.
+	lone := startIn(clicked, action("pause", outside)...)
+	time.Sleep(10 * time.Second)
+	if w := ofProcess(lone.cmd.Process.Pid); !lone.alive() || len(w) != 0 || !paused(false)() {
+		t.Errorf("a cold start for a path outside: runs %v, windows %v", lone.alive(), w)
+	}
+	lone.kill()
+	time.Sleep(3 * time.Second)
+	again := startIn(clicked, action("conflicts", inside)...)
+	eventually(t, 30*time.Second, "the window of a cold start", windowOf(again))
 }

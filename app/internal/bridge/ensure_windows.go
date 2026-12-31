@@ -46,7 +46,7 @@ func EnsureDaemon(ctx context.Context, s *Service, o DaemonOptions) {
 		log.Print(m)
 		o.Report(m)
 	}
-	f := newFinder(s.client, runtimeDir, report)
+	f := newFinder(s.client, runtimeDir, oneAtATime(report))
 	(&Supervisor{
 		Find:       func() (Daemon, bool) { return f.find(ctx) },
 		Start:      func() (Daemon, error) { return startDaemon(o.Dir, o.LogDir) },

@@ -465,6 +465,18 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	for _, d := range ds {
 		launch(d)
 	}
+	if menu := folderMenu(); menu != nil {
+		keeper := &menuKeeper{menu: menu, log: log,
+			read: func(p config.Pair) ([]platform.SyncedFolder, error) { return pairFolders(s, p) },
+			pairs: func() (pairs []config.Pair) {
+				for _, d := range be.list() {
+					pairs = append(pairs, d.pairSnap())
+				}
+				return pairs
+			}}
+		wg.Add(1)
+		go func() { defer wg.Done(); keeper.run(ctx) }()
+	}
 	wg.Add(1)
 	go func() { defer wg.Done(); purgeTrashes(ctx, a, be.list, log) }()
 	wg.Add(1)

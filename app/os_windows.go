@@ -19,6 +19,8 @@ const daemonName = "cloudferry.exe"
 
 // beforeApp runs before a second launch hands over to the first one and ends.
 func beforeApp() {
+	// First: nothing may be started while the app sits in a folder of the user.
+	away := toOwnFolder()
 	// The user started this process, so Windows lets it come to the front. It
 	// passes that on, or the window of the app that runs would only blink in the
 	// taskbar.
@@ -28,7 +30,32 @@ func beforeApp() {
 	if f, err := bridge.OpenLog(bridge.StateDir(os.Getenv), "app.log"); err == nil {
 		log.SetOutput(f)
 	}
+	logAway(away)
 }
+
+// toOwnFolder makes the program's folder the current one. File Explorer starts
+// the app in the folder that was clicked, and a file dialog may move it: while
+// the app, or a program it started, is in a folder, nobody can rename or delete
+// that folder, and a rename that comes from the cloud fails.
+func toOwnFolder() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return os.Chdir(filepath.Dir(exe))
+}
+
+// leaveFolder is toOwnFolder after a file dialog.
+func leaveFolder() { logAway(toOwnFolder()) }
+
+func logAway(err error) {
+	if err != nil {
+		log.Printf("cannot leave the folder the app is in: %v", err)
+	}
+}
+
+// menuAction is what File Explorer's right-click menu asks for.
+func menuAction(args []string) (action, bool) { return parseAction(args) }
 
 func windowsOptions() application.WindowsOptions {
 	return application.WindowsOptions{

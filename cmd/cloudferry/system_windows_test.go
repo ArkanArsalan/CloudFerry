@@ -38,13 +38,19 @@ func TestWindowsTexts(t *testing.T) {
 	var out bytes.Buffer
 	run([]string{"help"}, &out, &out)
 	run([]string{"service", "--help"}, &out, &out)
+	run([]string{"integration", "--help"}, &out, &out)
 	for _, s := range []string{textEncrypted, textNotEncrypted, textKeyStored, textKeyMissing, textKeyLocked, textKeyUnknown,
 		textInstalled("x"), textLinkFirst, textLogs, textUninstalled, textRefreshNothing, textRefreshed("x"), textStopToEmpty,
+		textIntegrationName, textIntegrationInstalled, textIntegrationRemoved,
 		unlockThenCheck, keyMissingText, keyringLockedText, textCannotOpenConfig,
 		rclonecmd.KeyMissingMessage, rclonecmd.KeyUnavailableMessage} {
 		out.WriteString(s + "\n")
 	}
-	for _, word := range []string{"systemd", "systemctl", "journalctl", "keyring is", "your keyring", "Secret Service", "log in to"} {
+	// The daemon writes the menu again, and the text says so.
+	if !strings.Contains(textIntegrationRemoved, "adds them again") {
+		t.Errorf("after uninstall: %q", textIntegrationRemoved)
+	}
+	for _, word := range []string{"Nautilus", "nautilus", "systemd", "systemctl", "journalctl", "keyring is", "your keyring", "Secret Service", "log in to"} {
 		if strings.Contains(out.String(), word) {
 			t.Errorf("%q in the Windows texts:\n%s", word, out.String())
 		}

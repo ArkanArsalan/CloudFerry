@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 // Texts that name parts of the system; words_windows.go has the Windows ones.
@@ -57,3 +58,28 @@ func textInstalled(exe string) string {
 func textRefreshed(exe string) string {
 	return "Updated the unit file of cloudferry.service (" + exe + " run)."
 }
+
+// "cloudferry integration": the Nautilus extension.
+const (
+	integrationUsageText = `Usage: cloudferry integration <install|uninstall|status>
+
+  install     add sync status emblems, a "Sync status" column and right-click actions to Nautilus
+  uninstall   remove them (only files CloudFerry wrote)
+  status      show whether the Nautilus extension is installed and up to date
+`
+
+	usageIntegration         = "Nautilus emblems, column and right-click actions"
+	textIntegrationName      = "Nautilus extension"
+	textIntegrationInstalled = "The CloudFerry Nautilus extension is installed. Next:"
+	textIntegrationNote      = "CloudFerry does not install packages or restart Nautilus for you."
+	textIntegrationRemoved   = `Run "nautilus -q" and open Nautilus again to unload it.`
+)
+
+func textExtensionHost(present bool) string {
+	if present {
+		return "nautilus-python: present"
+	}
+	return "nautilus-python: not found (sudo dnf install nautilus-python)"
+}
+
+func integrationExt() (platform.FileManagerExt, error) { return embeddedExt(), nil }

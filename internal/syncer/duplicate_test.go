@@ -18,6 +18,8 @@ func TestDuplicateNamesBlocksAWholePair(t *testing.T) {
 	r := newRig(t, cfg, eng)
 	waitFor(t, "blocked", time.Second, func() bool { return r.s.Status().State == StateBlocked })
 	r.send("a.txt")
+	// The journal writes to disk, which can take long on a CI machine.
+	waitFor(t, "the change in the journal", 10*time.Second, func() bool { return r.s.Status().Pending == 1 })
 	r.s.ConfirmDeletes()
 	time.Sleep(150 * time.Millisecond)
 	st := r.s.Status()

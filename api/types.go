@@ -108,6 +108,8 @@ type (
 type FileState struct {
 	Path  string `json:"path"`
 	State string `json:"state"` // synced, syncing, pending, conflict, error, off, ignored, outside
+	// Pair is the pair the path lies in, "" if it is outside every one.
+	Pair string `json:"pair,omitempty"`
 }
 
 // FilesData is the data of a "files" event: paths whose state may have
