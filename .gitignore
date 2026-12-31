@@ -32,6 +32,7 @@ graphify-out/
 /app/frontend/node_modules/
 /app/frontend/dist/
 /app/build/bin/
+/app/*.syso
 __pycache__/
 *.pyc
 .claude/worktrees/

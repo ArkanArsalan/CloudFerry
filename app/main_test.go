@@ -24,7 +24,7 @@ func TestReleaseAppIDMatchesLauncher(t *testing.T) {
 	}
 	found := false
 	for _, line := range strings.Split(string(desktop), "\n") {
-		if line == "StartupWMClass="+id {
+		if strings.TrimSpace(line) == "StartupWMClass="+id { // a Windows checkout ends lines with CR LF
 			found = true
 		}
 	}

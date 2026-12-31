@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ import (
 func TestDetect(t *testing.T) {
 	const home = "/home/u"
 	const app = "/usr/bin/cloudferry-app"
-	const local = home + "/.local/bin/cloudferry-app"
+	local := filepath.FromSlash(home + "/.local/bin/cloudferry-app")
 	const (
 		dpkg = "dpkg-query -S " + app
 		rpm  = "rpm -qf --qf %{NAME} " + app

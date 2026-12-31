@@ -1,7 +1,8 @@
 // Command cloudferry-app is the CloudFerry desktop app (preview): a window and
 // a tray icon that show what the running daemon reports (docs/API.md). It never
-// runs rclone itself; if no daemon answers at startup it asks systemd to start
-// the packaged per-user cloudferry.service once.
+// runs rclone itself. If no daemon answers at startup, on Linux it asks systemd
+// to start the packaged per-user cloudferry.service once; on Windows it starts
+// the cloudferry.exe of its own folder and keeps it running (os_windows.go).
 package main
 
 import (
@@ -9,9 +10,7 @@ import (
 	"embed"
 	"log"
 	"os"
-	"os/exec"
 	"sync/atomic"
-	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -90,6 +89,7 @@ func linuxOptions() application.LinuxOptions {
 }
 
 func main() {
+	beforeApp()
 	em := &emitter{}
 	svc := bridge.New(bridge.SocketPath(runtimeDir()), em)
 	updates := newLaterUpdates()
@@ -123,7 +123,8 @@ func main() {
 				}
 			},
 		},
-		Linux: linuxOptions(),
+		Linux:   linuxOptions(),
+		Windows: windowsOptions(),
 	})
 	em.app = app
 	bridge.UsePickers(svc, pickers{app})
@@ -166,7 +167,7 @@ func main() {
 	defer cancel()
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go func() {
-			bridge.EnsureDaemon(svc, bridge.ExecRunner)
+			startDaemon(ctx, app, appPath, svc, updates)
 			bridge.Follow(ctx, svc)
 		}()
 		go followUpdates(ctx, updates, svc, em, appPath, func(version string) {
@@ -178,7 +179,7 @@ func main() {
 	err := app.Run()
 	if relaunch.Load() {
 		// Returns only if the new program could not take over this process.
-		err = restart(appPath, syscall.Exec, (*exec.Cmd).Start)
+		err = relaunchApp(appPath)
 	}
 	if err != nil {
 		log.Print(err)

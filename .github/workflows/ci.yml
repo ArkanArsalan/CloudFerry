@@ -88,11 +88,6 @@ jobs:
       - name: Watcher tests
         if: matrix.group == 'the rest' && !cancelled()
         run: go test -count=1 -v ./internal/watcher
-      - name: Desktop app tests
-        if: matrix.group == 'the rest' && !cancelled()
-        working-directory: app
-        shell: bash
-        run: CGO_ENABLED=0 go test -count=1 -v -tags purego -run Windows ./internal/bridge
 
   app:
     name: Desktop app
@@ -122,3 +117,65 @@ jobs:
         run: |
           CGO_ENABLED=0 go test -tags purego ./...
           go test -race ./internal/update
+      # The Windows app is cross-compiled here; the job below runs it on Windows.
+      - name: Build the Windows app
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go install -C app -tags purego github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          PATH="$(go env GOPATH)/bin:$PATH" make app-windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: app/build/bin/cloudferry-app.exe
+          if-no-files-found: error
+
+  windows-app:
+    name: Windows (desktop app)
+    needs: app
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+      - name: Install rclone ${{ env.CF_RCLONE_PIN }}
+        run: |
+          zip="rclone-v${CF_RCLONE_PIN}-windows-amd64.zip"
+          url="https://downloads.rclone.org/v${CF_RCLONE_PIN}"
+          cd "$(mktemp -d)"
+          curl -fsSL -O "$url/$zip" -O "$url/SHA256SUMS"
+          grep " $zip\$" SHA256SUMS | sha256sum -c -
+          7z x -bd "$zip"
+          cygpath -w "$PWD/${zip%.zip}" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-app
+          path: app/build/bin
+      - name: Desktop app vet and tests
+        working-directory: app
+        run: |
+          mkdir -p frontend/dist && touch frontend/dist/.keep
+          go vet ./...
+          go test -count=1 -v ./...
+      - name: WebView2 runtime
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          "WebView2 " + (Get-ItemProperty $key -ErrorAction Stop).pv
+      - name: Start the app next to its daemon
+        run: |
+          go build -o app/build/bin/cloudferry.exe ./cmd/cloudferry
+          cd app
+          export CF_APP_DIR="$(cygpath -w "$PWD/build/bin")"
+          CF_APP_SHOT="$(cygpath -w "$PWD/build/screen.png")" go test -count=1 -v -tags smoke -run Smoke .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-app-screen
+          path: app/build/screen.png

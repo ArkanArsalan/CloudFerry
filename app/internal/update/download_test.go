@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -37,7 +38,9 @@ func TestDownloadOK(t *testing.T) {
 	f.handle("/file", content(f.body))
 	f.start()
 	f.waitRelaunch()
-	if string(got) != string(f.body) || dirMode != 0o700 || fileMode != 0o644 {
+	// Windows has no modes: there the folder's permissions apply.
+	wrongModes := runtime.GOOS != "windows" && (dirMode != 0o700 || fileMode != 0o644)
+	if string(got) != string(f.body) || wrongModes {
 		t.Errorf("file %q, folder %v, file %v", got, dirMode, fileMode)
 	}
 }

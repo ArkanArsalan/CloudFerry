@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -165,14 +166,15 @@ func TestTarball(t *testing.T) {
 			var unpacked string
 			f.onRun = func(_ string, args []string) {
 				info, err := os.Stat(args[2])
-				runnable = err == nil && info.Mode()&0o100 != 0
+				// Windows has no execute bit: the script is run through bash.
+				runnable = err == nil && (runtime.GOOS == "windows" || info.Mode()&0o100 != 0)
 				b, _ := os.ReadFile(filepath.Join(filepath.Dir(args[2]), "bin", "cloudferry"))
 				unpacked = string(b)
 			}
 			f.start()
 			f.waitRelaunch()
-			line := f.commands()[0]
-			if !strings.HasPrefix(line, "env CLOUDFERRY_UPDATE=1 bash "+f.cache+"/") ||
+			line := filepath.ToSlash(f.commands()[0])
+			if !strings.HasPrefix(line, "env CLOUDFERRY_UPDATE=1 bash "+filepath.ToSlash(f.cache)+"/") ||
 				!strings.HasSuffix(line, "/"+top+"install.sh "+tt.flag) {
 				t.Errorf("command = %q", line)
 			}
