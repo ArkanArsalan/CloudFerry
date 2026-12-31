@@ -46,8 +46,6 @@ export function LinkState(props: { state: string; progress?: ProgressData | null
  */
 export default function FolderRows(props: {
   folders: HomeFolderInfo[];
-  /** The pair's local folder, which is the home folder. */
-  home?: string;
   root: HomeRootFiles | null | undefined;
   isOn: (key: string) => boolean;
   onToggle: (key: string, next: boolean) => void;
@@ -88,7 +86,7 @@ export default function FolderRows(props: {
     <ul className="frows">
       {root && row(ROOT_KEY, "Files directly in your home folder",
         `${root.count} file${root.count === 1 ? "" : "s"}, not inside any folder`, sizeText(root.size_bytes), root.note ?? "", disabled(ROOT_KEY), root.state, root.progress)}
-      {folders.map((f) => row(f.name, f.name, words().homePath(props.home, f.name), sizeText(f.size_bytes),
+      {folders.map((f) => row(f.name, f.name, words().homeFolder(f.name), sizeText(f.size_bytes),
         f.reason || f.note || (f.where === "cloud" ? `Only in ${cloud} so far. It will be downloaded to your home folder.` : ""),
         disabled(f.name), f.state, f.progress))}
     </ul>

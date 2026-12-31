@@ -1,5 +1,6 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { loadPlatform, setOS, words } from "./platform.ts";
 import { bannerFor } from "./view.ts";
 import { announceText, installedBannerText, installedHelp, updateSteps } from "./update.ts";
@@ -65,12 +66,15 @@ test("the file manager", () => {
   assert.equal(words("windows").showInFiles, "Show in File Explorer");
 });
 
-test("a folder of the home folder", () => {
-  assert.equal(words("linux").homePath("/home/sam", "Documents"), "~/Documents");
-  assert.equal(words("linux").homePath(undefined, "Documents"), "~/Documents");
-  assert.equal(words("windows").homePath("C:\\Users\\Name", "Documents"), "C:\\Users\\Name\\Documents");
-  assert.equal(words("windows").homePath("C:\\Users\\Name\\", "Documents"), "C:\\Users\\Name\\Documents");
-  assert.equal(words("windows").homePath(undefined, "Documents"), "Documents");
+test("a folder of the home folder: Windows shows the name only, the app does not know the home path there", () => {
+  assert.equal(words("linux").homeFolder("Documents"), "~/Documents");
+  assert.equal(words("windows").homeFolder("Documents"), "Documents");
+});
+
+test("a Linux home folder row shows a note only while it is off; Windows also while it is on", () => {
+  const states = ["off", "check_queued", "checking", "checked", "queued", "linking", "on"];
+  assert.deepEqual(states.filter((s) => words("linux").showsHomeNote(s)), ["off"]);
+  assert.deepEqual(states.filter((s) => words("windows").showsHomeNote(s)), ["off", "on"]);
 });
 
 test("the path of a synced file in Properties", () => {
@@ -86,6 +90,66 @@ test("the system comes from the bridge; without an answer the Linux words stay",
   assert.equal(words().keyringRow, "Windows Credential Manager");
   await loadPlatform(async () => { throw new Error("no bridge"); });
   assert.equal(words().keyringRow, "Keyring");
+  setOS("windows");
+  await loadPlatform(() => { throw new Error("no bindings"); });
+  assert.equal(words().keyringRow, "Keyring");
   await loadPlatform(async () => "freebsd");
   assert.equal(words().keyringRow, "Keyring");
+});
+
+test("a bridge that never answers does not keep the window blank", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let ready = false;
+  const loading = loadPlatform(() => new Promise<string>(() => {})).then(() => { ready = true; });
+  const turn = () => new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(1999);
+  await turn();
+  assert.equal(ready, false);
+  t.mock.timers.tick(1);
+  await loading;
+  assert.equal(words().keyringRow, "Keyring");
+});
+
+test("an answer after the time limit does not change the words on screen", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let answer = (_: string) => {};
+  const loading = loadPlatform(() => new Promise<string>((r) => { answer = r; }));
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(2000);
+  await loading;
+  answer("windows");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(words().keyringRow, "Keyring");
+});
+
+test("an answer in time clears the timer", async (t) => {
+  const cleared = t.mock.method(globalThis, "clearTimeout");
+  await loadPlatform(async () => "windows");
+  await loadPlatform(async () => { throw new Error("no bridge"); });
+  assert.equal(cleared.mock.callCount(), 2);
+});
+
+// The screens take the texts from platform.ts: a Linux text built into a screen would show on Windows.
+const LINUX_ONLY = [
+  /when I log in/, /when you log in/, /logging out/, /systemctl --user/, /Log out and in again/,
+  /["'>`]Keyring["'<`]/, /no keyring found/, /Unlock your keyring so/, /Unlock it, then try again\. CloudFerry also/,
+  /your computer may ask for your password/, /Show in Files/, /~\/(\$?\{|<)/,
+];
+
+test("no screen has a Linux-only text built in", () => {
+  const dir = new URL(".", import.meta.url);
+  const screens = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/^(platform|mock)|\.test\./.test(f));
+  assert.ok(screens.includes("App.tsx") && screens.includes("view.ts"));
+  const found = screens.flatMap((f) => {
+    const source = readFileSync(new URL(f, dir), "utf8");
+    return LINUX_ONLY.filter((text) => text.test(source)).map((text) => `${f}: ${text.source}`);
+  });
+  assert.deepEqual(found, []);
+});
+
+test("every guarded text is one of the Linux texts", () => {
+  const l = words("linux");
+  const texts = [l.startAtLogin, l.serviceDown.text, l.serviceDown.command, l.logInToFinish, `"${l.keyringRow}"`, l.notEncrypted,
+    l.keyLockedTitle("iCloud"), l.keyLockedDetail, l.passwordHint, l.showInFiles, "~/{name}"];
+  for (const guard of LINUX_ONLY) assert.ok(texts.some((t) => guard.test(t)), guard.source);
 });

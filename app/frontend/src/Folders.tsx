@@ -290,7 +290,7 @@ export default function Folders(props: { pair: string; info?: Pair; store: Store
           )}
         </>
       )}
-      <HomeFolders key={signedIn} pair={pair} home={props.info?.local} onError={refresh} mode={list.mode} busy={!!busy} onChanged={load}
+      <HomeFolders key={signedIn} pair={pair} onError={refresh} mode={list.mode} busy={!!busy} onChanged={load}
         onEnableFolders={list.mode !== "units" && !choosing ? startChoosing : undefined} />
     </section>
   );

@@ -9,13 +9,23 @@ export function setOS(name: string): void {
   current = name === "windows" ? "windows" : "linux";
 }
 
-/** Asked once, before the first screen shows, so no text changes in front of the user. */
-export async function loadPlatform(ask: () => Promise<string>): Promise<void> {
-  try {
-    setOS(await ask());
-  } catch {
-    setOS("linux");
-  }
+/**
+ * Asked once, before the first screen shows, so no text changes in front of the user. Without an
+ * answer in `ms` the Linux words stay, and a later answer is ignored: the window is never blank.
+ */
+export function loadPlatform(ask: () => Promise<string>, ms = 2000): Promise<void> {
+  return new Promise((done) => {
+    let answered = false;
+    const finish = (name: string) => {
+      if (answered) return;
+      answered = true;
+      clearTimeout(timer);
+      setOS(name);
+      done();
+    };
+    const timer = setTimeout(() => finish("linux"), ms);
+    new Promise<string>((r) => r(ask())).then(finish, () => finish("linux"));
+  });
 }
 
 /** Every text that differs: the Linux one first, the Windows one second. */
@@ -62,9 +72,14 @@ export function words(system: System = current) {
       "Show in Files",
       "Show in File Explorer"),
     path,
-    /** A folder of the home folder; `home` is the pair's local folder. */
-    homePath: (home: string | undefined, name: string) => pick(
+    /**
+     * A folder of the home folder, in the list of a pair without home mode. There the app does not
+     * know the home path (the pair's local folder is another one), so Windows shows the name only.
+     */
+    homeFolder: (name: string) => pick(
       `~/${name}`,
-      home ? path(`${home.replace(/[\\/]+$/, "")}/${name}`) : name),
+      name),
+    /** Whether that list shows a folder's note; the daemon's Windows notes are also about folders that are on. */
+    showsHomeNote: (state: string) => state === "off" || pick(false, state === "on"),
   };
 }

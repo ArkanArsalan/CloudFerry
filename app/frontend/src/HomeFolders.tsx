@@ -13,7 +13,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * shows the first-link preview and asks; switching off only stops syncing.
  */
 export default function HomeFolders(props: {
-  pair: string; /** The pair's local folder, which is the home folder. */ home?: string; mode: string; busy: boolean; onChanged: () => void; onEnableFolders?: () => void;
+  pair: string; mode: string; busy: boolean; onChanged: () => void; onEnableFolders?: () => void;
   /** A failed call may be a sign-in error: the page reads the pair again. */
   onError: () => unknown;
 }) {
@@ -123,9 +123,9 @@ export default function HomeFolders(props: {
                 onChange={() => { setNote(""); setMsg(""); if (f.state === "on") setOffFor(f.name); else preview(f.name); }} />
               {" "}<strong>{f.name}</strong>
             </label>
-            <span className="muted"> {words().homePath(props.home, f.name)} ↔ {cloud}/{f.name}</span>
+            <span className="muted"> {words().homeFolder(f.name)} ↔ {cloud}/{f.name}</span>
             {f.reason && <div className="muted">{f.reason}</div>}
-            {(f.state === "off" || f.state === "on") && f.note && <div className="note">{f.note}</div>}
+            {words().showsHomeNote(f.state) && f.note && <div className="note">{f.note}</div>}
             {(f.state === "queued" || f.state === "linking") && (
               <div className="frow-link">
                 <LinkState state={f.state} progress={f.progress} label={f.name} />
