@@ -187,7 +187,7 @@ details.card[open] > summary { margin-bottom: 8px; }
 .frow-ctl .size { width: 88px; }
 .frow-slot { width: 124px; flex: none; display: flex; align-items: center; }
 .frow-text strong { overflow-wrap: break-word; font-weight: 600; font-size: 15px; }
-.frow-text .muted { overflow-wrap: break-word; }
+.frow-text .muted, .frow-text .note { overflow-wrap: anywhere; } /* a folder's reason can name a long path */
 .frow-text .note { font-size: 12px; color: var(--warn); }
 .size { color: var(--text); font-family: var(--mono); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
 .size.counting { font-style: italic; animation: pulse 1.4s ease-in-out infinite; }
@@ -376,7 +376,7 @@ dialog.dialog::backdrop { background: rgba(0,0,0,.5); }
 
 /* ---- old-style folder cards (kept usable) ---- */
 .folder-list { list-style: none; margin: 8px 0; padding: 0; }
-.folder-list li { padding: 8px 0; border-top: 1px solid var(--line); }
+.folder-list li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .pill { font-size: 12px; padding: 2px 10px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); margin-left: 8px; }
 .pill.folder-on { color: var(--ok); border-color: var(--ok); }
 .pill.folder-new, .pill.folder-missing { color: var(--warn); border-color: var(--warn); }

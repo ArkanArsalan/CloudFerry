@@ -17,6 +17,7 @@ import { SignInDialog } from "./SignIn";
 import { UpdateBanner, UpdateWindow } from "./Update";
 import { CloudContext } from "./cloudContext";
 import { cloudLabel, signInState } from "./cloud";
+import { words } from "./platform";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "status", label: "Status", icon: "home" },
@@ -93,6 +94,7 @@ export default function App() {
   const highlight = match ? `${match.pair}/${match.copy}` : "";
 
   const cloud = cloudLabel(store.home ?? pairs[0]);
+  const serviceDown = words().serviceDown;
   const signInPair = store.signIn ? pairs.find((p) => p.name === store.signIn!.pair) : undefined;
   const ready = up !== null && loaded && !(api.mode === "mock" && mockStart.loading && up !== false);
   const page = up === true && setup ? (
@@ -128,7 +130,7 @@ export default function App() {
         {up === false && (
           <section className="card down" aria-labelledby="down-h">
             <Empty icon="offline" title="CloudFerry is not running.">
-              CloudFerry's background service is not running. It normally starts by itself when you log in. Try logging out and in again, or run <code>systemctl --user start cloudferry</code>. Your files are safe; this window updates by itself as soon as it starts.
+              {serviceDown.text}{serviceDown.command && <code>{serviceDown.command}</code>}{serviceDown.rest}
             </Empty>
             <h2 id="down-h" className="sr-only">CloudFerry is not running</h2>
           </section>

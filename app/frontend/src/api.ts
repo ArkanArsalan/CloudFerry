@@ -71,6 +71,8 @@ export interface MockStart {
 
 export interface Api {
   mode: "real" | "mock";
+  /** "linux" or "windows": which words the screens use. */
+  platform(): Promise<string>;
   getStatus(): Promise<Status>;
   syncNow(pair: string): Promise<void>;
   syncAll(): Promise<void>;

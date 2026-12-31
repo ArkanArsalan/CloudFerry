@@ -2,6 +2,7 @@
 import { deleteCountText, guardFolders, guardStopped, relativeTime, ROOT_KEY } from "./model.ts";
 import type { DaemonEvent, Pair, Progress } from "./model.ts";
 import { cloudLabel, cloudTrash, shortCloud, signInState } from "./cloud.ts";
+import { words } from "./platform.ts";
 
 export type Tone = "ok" | "info" | "warn" | "bad";
 export type BannerKind =
@@ -181,7 +182,7 @@ function pairBanner(
     return { kind: "error", tone: "bad", title: "Something went wrong.", detail: p.reason || "Nothing was lost." };
   }
   if (p.state === "backoff" && p.outcome === "KeyUnavailable") {
-    return { kind: "keyring", tone: "warn", title: `Unlock your keyring so CloudFerry can reach ${cloud}.`, detail: "Nothing is lost. Unlock it, then try again. CloudFerry also tries by itself." };
+    return { kind: "keyring", tone: "warn", title: words().keyLockedTitle(cloud), detail: words().keyLockedDetail };
   }
   if (p.state === "backoff") {
     return { kind: "retrying", tone: "warn", title: `Something went wrong. Trying again in ${inMinutes(p.next_retry, now)}.`, detail: p.reason || undefined };
