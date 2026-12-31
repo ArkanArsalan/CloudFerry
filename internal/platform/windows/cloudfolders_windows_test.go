@@ -109,19 +109,26 @@ func listed(t *testing.T, environ []string, keys cloudKeys) map[string]string {
 
 func TestCloudFoldersOfOneDrive(t *testing.T) {
 	t.Setenv("CF_TEST_ROOT", `D:\expanded`)
-	root := testKey(t, "Accounts", `Accounts\Personal`, `Accounts\Business1`, `Accounts\Business2`)
+	root := testKey(t, "Accounts", `Accounts\Personal`, `Accounts\Business1`, `Accounts\Business2`, `Accounts\Business3`,
+		`Accounts\Business4`, `Accounts\Business5`)
 	setValue(t, root+`\Accounts\Personal`, `C:\Users\Ann\OneDrive`, false)
 	setValue(t, root+`\Accounts\Business1`, `%CF_TEST_ROOT%\Work`, true)
 	// Business2 has no folder: an account that is not set up.
+	setValue(t, root+`\Accounts\Business3`, "", false)
+	setValue(t, root+`\Accounts\Business4`, `%CF_TEST_ROOT%\Plain`, false) // variables in a REG_SZ
+	setValue(t, root+`\Accounts\Business5`, `\\?\UNC\server\share\Team`, false)
 	got := listed(t, []string{
 		`OneDrive=C:\Users\Ann\OneDrive`,
 		`ONEDRIVECOMMERCIAL=E:\OneDrive - Firm\`,
-		`OneDriveConsumer=relative`,
+		`OneDriveConsumer=\\?\F:\Consumer`,
 		`OneDriveEmpty=`,
+		`OneDriveTenant=contoso`, // not one of OneDrive's folders
+		`OneDriveLibraries=\\server\libraries`,
 		`NotOneDrive=C:\no`,
 		`=C:=C:\hidden`,
 	}, testKeys(root))
-	want := map[string]string{`C:\Users\Ann\OneDrive`: "OneDrive", `D:\expanded\Work`: "OneDrive", `E:\OneDrive - Firm`: "OneDrive"}
+	want := map[string]string{`C:\Users\Ann\OneDrive`: "OneDrive", `D:\expanded\Work`: "OneDrive", `E:\OneDrive - Firm`: "OneDrive",
+		`D:\expanded\Plain`: "OneDrive", `\\server\share\Team`: "OneDrive", `F:\Consumer`: "OneDrive", `\\server\libraries`: "OneDrive"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
@@ -259,6 +266,27 @@ func TestCheckCloudFoldersRefusesWhatItCannotRead(t *testing.T) {
 			root := testKey(t, "Sync", `Sync\`+id, `Sync\`+id+`\UserSyncRoots`)
 			setNumber(t, root+`\Sync\`+id+`\UserSyncRoots`, mySID)
 			return nil, testKeys(root)
+		},
+		"an account that is no path": func(t *testing.T) ([]string, cloudKeys) {
+			root := testKey(t, "Accounts", `Accounts\Personal`)
+			setValue(t, root+`\Accounts\Personal`, "OneDrive", false)
+			return nil, testKeys(root)
+		},
+		"a sync root on a volume without a letter": func(t *testing.T) ([]string, cloudKeys) {
+			root := testKey(t, "Sync", `Sync\`+id, `Sync\`+id+`\UserSyncRoots`)
+			setNamed(t, root+`\Sync\`+id+`\UserSyncRoots`, mySID, `\\?\Volume{11111111-2222-3333-4444-555555555555}\Box`, false)
+			return nil, testKeys(root)
+		},
+		"a library on a device": func(t *testing.T) ([]string, cloudKeys) {
+			root := testKey(t, "Engines", `Engines\OneDrive`, `Engines\OneDrive\abc`)
+			setNamed(t, root+`\Engines\OneDrive\abc`, "MountPoint", `\\.\pipe\box`, false)
+			return nil, testKeys(root)
+		},
+		"a Dropbox folder that is no path": func(t *testing.T) ([]string, cloudKeys) {
+			return dropbox(t, func(p string) error { return os.WriteFile(p, []byte(`{"personal": {"path": "C:Dropbox"}}`), 0o600) }), testKeys(testKey(t))
+		},
+		"a variable of OneDrive that is no path": func(t *testing.T) ([]string, cloudKeys) {
+			return []string{`OneDriveCommercial=\Users\Ann\OneDrive`}, testKeys(testKey(t))
 		},
 		"who the user is": func(t *testing.T) ([]string, cloudKeys) {
 			keys := testKeys(testKey(t, "Sync", `Sync\`+id))
