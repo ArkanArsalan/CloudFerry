@@ -48,6 +48,9 @@ const firstID = 1
 type comObject struct{ vtbl *[32]uintptr }
 
 // call runs method n of the object's table and fails the test on an error.
+// The pointers in args must not move when the stack grows on the way down.
+//
+//go:uintptrescapes
 func (o *comObject) call(t *testing.T, n int, args ...uintptr) {
 	t.Helper()
 	hr, _, _ := syscall.SyscallN(o.vtbl[n], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)

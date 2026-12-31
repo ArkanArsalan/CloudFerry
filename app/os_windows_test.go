@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/app/internal/bridge"
@@ -59,5 +61,33 @@ func TestMenuActionOnADrive(t *testing.T) {
 		if a, _ := menuAction(args); a != (action{"sync", `C:\`}) {
 			t.Errorf("menuAction(%q) = %+v", args, a)
 		}
+	}
+}
+
+// Windows lets nobody rename or delete the current folder of a running program,
+// and File Explorer starts the app in the folder that was clicked.
+func TestToOwnFolderLeavesTheFolderItWasStartedIn(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clicked := filepath.Join(t.TempDir(), "clicked")
+	if err := os.Mkdir(clicked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(clicked)
+	if err := os.Rename(clicked, clicked+" 2"); err == nil {
+		t.Fatal("the current folder can be renamed: this test shows nothing")
+	}
+	if err := toOwnFolder(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(clicked, clicked+" 2"); err != nil {
+		t.Errorf("still in use: %v", err)
+	}
+	here, err := os.Stat(".")
+	own, err2 := os.Stat(filepath.Dir(exe))
+	if err != nil || err2 != nil || !os.SameFile(here, own) {
+		t.Errorf("not in the program's folder: %v %v", err, err2)
 	}
 }
