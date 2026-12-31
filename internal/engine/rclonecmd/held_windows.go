@@ -7,14 +7,9 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
-
-	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
 func init() {
-	if !engine.CaseBlind {
-		return // switched on by the next commit
-	}
 	literalPath = windowsLiteralPath
 	longName = windowsLongName
 	nameCannotExist = func(err error) bool {

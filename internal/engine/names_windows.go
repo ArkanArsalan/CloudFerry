@@ -9,6 +9,7 @@ import (
 var rtlUpcaseUnicodeChar = windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlUpcaseUnicodeChar")
 
 func init() {
+	CaseBlind = true
 	// The table of the system, which NTFS writes to every volume it formats.
 	upper = func(r rune) rune {
 		if r < 0x80 {
