@@ -175,7 +175,9 @@ func (e *Explorer) want(class string, folders []platform.SyncedFolder) (k regKey
 	items := map[string]regKey{}
 	for _, it := range menuItems {
 		items[it.key] = regKey{
-			values: map[string]string{"MUIVerb": it.text},
+			// Without it the app starts in the folder that is shown and keeps it
+			// in use until it leaves (app/os_windows.go).
+			values: map[string]string{"MUIVerb": it.text, "NoWorkingDirectory": ""},
 			subs:   map[string]regKey{"command": {values: map[string]string{"": e.command(it.action)}}},
 		}
 	}

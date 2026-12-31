@@ -371,26 +371,14 @@ func TestExplorerMenuAsExplorerShowsIt(t *testing.T) {
 			if got != want {
 				t.Errorf("%s: started with %q, want %q", action, got, want)
 			}
-			// The app has to leave this folder itself (app/os_windows.go).
-			t.Logf("%s on %s: started in %q", action, path, cwd)
+			// Not in the folder that is shown (NoWorkingDirectory).
+			if here, err := os.Stat(cwd); err != nil {
+				t.Errorf("%s: working directory %q: %v", action, cwd, err)
+			} else if shown, err := os.Stat(filepath.Dir(path)); err != nil || os.SameFile(here, shown) {
+				t.Errorf("%s on %s: started in %q (%v)", action, path, cwd, err)
+			}
 		}
 	}
-	// Whether NoWorkingDirectory changes that.
-	k, err := registry.OpenKey(registry.CURRENT_USER, e.path("*")+`\shell\1sync`, registry.SET_VALUE)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer k.Close()
-	if err := k.SetStringValue("NoWorkingDirectory", ""); err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), "args")
-	t.Setenv(menuArgsEnv, out)
-	cm := itemsMenu(t, inside)
-	invoke(t, cm, ours(read(t, cm))[0].id, filepath.Dir(inside))
-	_, cwd := started(t, out, "sync", inside)
-	t.Logf("with NoWorkingDirectory: started in %q", cwd)
-
 	// Uninstalled, nothing of it is left to see.
 	if _, _, err := e.Uninstall(platform.FileManagerExt{}); err != nil {
 		t.Fatal(err)

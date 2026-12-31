@@ -75,6 +75,14 @@ func TestExplorerKeys(t *testing.T) {
 			if got := get(t, e, class, `\shell\`+sub, "MUIVerb"); got != c[1] {
 				t.Errorf("%s %s: text %q", class, sub, got)
 			}
+			k, err := registry.OpenKey(e.Service.Root, e.path(class)+`\shell\`+sub, registry.QUERY_VALUE)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := k.GetStringValue("NoWorkingDirectory"); err != nil {
+				t.Errorf("%s %s: the app would start in the folder: %v", class, sub, err)
+			}
+			k.Close()
 			want := `"` + app + `" --action ` + c[0] + ` --path "%1"`
 			if got := get(t, e, class, `\shell\`+sub+`\command`, ""); got != want {
 				t.Errorf("%s %s: command %q, want %q", class, sub, got, want)
