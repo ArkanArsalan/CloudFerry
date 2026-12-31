@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -21,10 +22,12 @@ type action struct{ name, path string }
 
 var actionNames = []string{"sync", "conflicts", "web", "pause"}
 
-// How long an action waits for a daemon that is just starting.
+// How long an action waits for a daemon that is just starting. A pause or
+// resume that happens long after it was chosen would be a surprise.
 const (
-	actionWait = time.Minute
-	actionPoll = 200 * time.Millisecond
+	actionWait      = time.Minute
+	actionPauseWait = 15 * time.Second
+	actionPoll      = 200 * time.Millisecond
 )
 
 // parseAction reads the request from args, which start with the program name.
@@ -73,11 +76,11 @@ type actionDaemon interface {
 }
 
 type actions struct {
-	daemon     actionDaemon
-	openCloud  func(pair string) error
-	conflicts  func(path string) // shows the window
-	report     func(message string)
-	wait, poll time.Duration
+	daemon                actionDaemon
+	openCloud             func(pair string) error
+	conflicts             func(path string) // shows the window
+	report                func(message string)
+	wait, pauseWait, poll time.Duration
 }
 
 var actionFailed = map[string]string{
@@ -101,7 +104,11 @@ func (r *actions) do(ctx context.Context, a action) {
 }
 
 func (r *actions) run(ctx context.Context, a action) error {
-	at, err := r.status(ctx, a.path)
+	wait := r.wait
+	if a.name == "pause" {
+		wait = r.pauseWait
+	}
+	at, err := r.status(ctx, a.path, wait)
 	if err != nil || at.Pair == "" || at.State == "outside" || at.State == "off" || at.State == "ignored" {
 		return err
 	}
@@ -127,13 +134,16 @@ func (r *actions) run(ctx context.Context, a action) error {
 	return nil
 }
 
-// status asks the daemon about path until it answers, at most r.wait: the app
-// may only just have started it.
-func (r *actions) status(ctx context.Context, path string) (api.FileState, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.wait)
+// status asks the daemon about path until it answers, at most wait: the app
+// may only just have started it. A later answer counts as none.
+func (r *actions) status(ctx context.Context, path string, wait time.Duration) (api.FileState, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for {
 		states, err := r.daemon.FileStatus([]string{path})
+		if ctx.Err() != nil {
+			return api.FileState{}, cmp.Or(err, errors.New("the background program did not answer in time"))
+		}
 		if err == nil && len(states) == 1 {
 			return states[0], nil
 		}

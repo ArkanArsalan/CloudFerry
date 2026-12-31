@@ -1,12 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
@@ -75,11 +81,20 @@ func (f *fakeMenu) Sync(folders []platform.SyncedFolder) (bool, error) {
 	return true, f.fail
 }
 
+func onePairKeeper(f *fakeMenu, read func(config.Pair) ([]platform.SyncedFolder, error), log io.Writer, names ...string) *menuKeeper {
+	return &menuKeeper{menu: f, read: read, log: slog.New(slog.NewTextHandler(log, nil)), pairs: func() (out []config.Pair) {
+		for _, n := range names {
+			out = append(out, config.Pair{Name: n})
+		}
+		return out
+	}}
+}
+
 func TestMenuIsWrittenOnlyWhenTheFoldersChange(t *testing.T) {
 	a, b := []platform.SyncedFolder{{Path: "/a"}}, []platform.SyncedFolder{{Path: "/b"}}
-	now, readErr := a, error(nil)
+	now := a
 	f := &fakeMenu{}
-	m := &menuKeeper{menu: f, folders: func() ([]platform.SyncedFolder, error) { return now, readErr }, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	m := onePairKeeper(f, func(config.Pair) ([]platform.SyncedFolder, error) { return now, nil }, io.Discard, "p")
 	step := func(want int) {
 		t.Helper()
 		m.update()
@@ -91,10 +106,7 @@ func TestMenuIsWrittenOnlyWhenTheFoldersChange(t *testing.T) {
 	step(1)
 	now = b
 	step(2)
-	readErr = errors.New("cannot read")
 	now = nil
-	step(2) // what cannot be read changes nothing
-	readErr = nil
 	step(3) // nothing is synced now: the entries go
 	step(3)
 	f.fail = errors.New("registry")
@@ -104,6 +116,94 @@ func TestMenuIsWrittenOnlyWhenTheFoldersChange(t *testing.T) {
 	f.fail = nil
 	step(6)
 	step(6)
+}
+
+// One pair whose state cannot be read keeps its entries; the others are followed.
+func TestMenuKeepsWhatItKnewOfAPairThatCannotBeRead(t *testing.T) {
+	folders := map[string][]platform.SyncedFolder{"a": {{Path: "/a"}}, "b": {{Path: "/b"}}}
+	broken := map[string]bool{}
+	var log bytes.Buffer
+	f := &fakeMenu{}
+	m := onePairKeeper(f, func(p config.Pair) ([]platform.SyncedFolder, error) {
+		if broken[p.Name] {
+			return nil, errors.New("damaged file")
+		}
+		return folders[p.Name], nil
+	}, &log, "a", "b")
+	step := func(written int, want ...string) {
+		t.Helper()
+		m.update()
+		var got []string
+		for _, x := range f.got[len(f.got)-1] {
+			got = append(got, x.Path)
+		}
+		if len(f.got) != written || !slices.Equal(got, want) {
+			t.Errorf("written %d times, last %q; want %d, %q", len(f.got), got, written, want)
+		}
+	}
+	step(1, "/a", "/b")
+	broken["a"] = true
+	folders["b"] = nil // signed out: its entries go although a cannot be read
+	step(2, "/a")
+	step(2, "/a")
+	if n := strings.Count(log.String(), "damaged file"); n != 1 {
+		t.Errorf("logged %d times:\n%s", n, log.String())
+	}
+	broken["a"] = false
+	folders["a"] = []platform.SyncedFolder{{Path: "/a2"}}
+	step(3, "/a2")
+	broken["a"] = true // a new failure is logged again
+	step(3, "/a2")
+	if n := strings.Count(log.String(), "damaged file"); n != 2 {
+		t.Errorf("logged %d times:\n%s", n, log.String())
+	}
+}
+
+type menuSignal chan []platform.SyncedFolder
+
+func (m menuSignal) Sync(folders []platform.SyncedFolder) (bool, error) {
+	select {
+	case m <- folders:
+	default:
+	}
+	return true, nil
+}
+
+// The running daemon writes the menu for its linked pairs.
+func TestDaemonWritesTheMenu(t *testing.T) {
+	e := newTestEnv(t)
+	e.needRclone(t)
+	// The test folder is too long a place for the daemon's socket.
+	run, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(run) })
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	env, _, err := platformEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeState((&setup{env: env}).paths("t").State, pairState{Linked: true}); err != nil {
+		t.Fatal(err)
+	}
+	written := make(menuSignal, 1)
+	old := folderMenu
+	folderMenu = func() platform.FolderMenu { return written }
+	t.Cleanup(func() { folderMenu = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	var logs lockedBuf
+	done := make(chan int, 1)
+	go func() { done <- runDaemon(ctx, []string{"--config", e.cfg}, &logs, &logs) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case got := <-written:
+		if len(got) != 1 || got[0].Path != e.local {
+			t.Errorf("menu for %+v, want %s", got, e.local)
+		}
+	case <-time.After(time.Minute):
+		t.Fatalf("no menu was written:\n%s", logs.String())
+	}
 }
 
 // The app asks which pair a path of the right-click menu belongs to.

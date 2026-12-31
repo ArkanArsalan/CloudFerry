@@ -41,13 +41,15 @@ func TestParseAction(t *testing.T) {
 // fakeDaemon answers as the daemon does and notes what it was asked to change.
 type fakeDaemon struct {
 	state, pair string
-	down        int // how many first questions find nobody
+	down        int           // how many first questions find nobody
+	delay       time.Duration // how long an answer takes
 	info        api.Pair
 	fail        error
 	did         []string
 }
 
 func (f *fakeDaemon) FileStatus(paths []string) ([]api.FileState, error) {
+	time.Sleep(f.delay)
 	if f.down > 0 {
 		f.down--
 		return nil, errors.New("nobody answers")
@@ -72,6 +74,7 @@ func runAction(f *fakeDaemon, name string) []string {
 		conflicts: func(path string) { f.did = append(f.did, "conflicts "+path) },
 		report:    func(m string) { f.did = append(f.did, "report "+m) },
 		wait:      time.Second,
+		pauseWait: 30 * time.Millisecond,
 		poll:      time.Millisecond,
 	}
 	r.do(context.Background(), action{name, "/c/x"})
@@ -121,6 +124,27 @@ func TestActionWaitsForTheDaemonAndSaysWhatFailed(t *testing.T) {
 		got := runAction(&fakeDaemon{state: "synced", pair: "p", info: linked, fail: errors.New("the reason")}, name)
 		if len(got) != 2 || !strings.HasPrefix(got[1], start) || !strings.HasSuffix(got[1], "the reason") {
 			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// A pause that happens long after it was chosen would be a surprise: it gives
+// up much sooner than the other actions, also when the answer comes late.
+func TestPauseDoesNotActLate(t *testing.T) {
+	linked := api.Pair{Name: "p", Linked: true}
+	for what, slow := range map[string]fakeDaemon{
+		"starting": {down: 100},
+		"slow":     {delay: 60 * time.Millisecond},
+	} {
+		f := slow
+		f.state, f.pair, f.info = "synced", "p", linked
+		if got := runAction(&f, "pause"); len(got) != 1 || !strings.HasPrefix(got[0], "report CloudFerry could not pause or resume syncing.") {
+			t.Errorf("%s: pause did %q", what, got)
+		}
+		f = slow
+		f.state, f.pair, f.info = "synced", "p", linked
+		if got := runAction(&f, "sync"); !slices.Equal(got, []string{"sync p"}) {
+			t.Errorf("%s: sync did %q", what, got)
 		}
 	}
 }

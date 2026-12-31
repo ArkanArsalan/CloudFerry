@@ -46,6 +46,10 @@ func TestWindowsTexts(t *testing.T) {
 		rclonecmd.KeyMissingMessage, rclonecmd.KeyUnavailableMessage} {
 		out.WriteString(s + "\n")
 	}
+	// The daemon writes the menu again, and the text says so.
+	if !strings.Contains(textIntegrationRemoved, "adds them again") {
+		t.Errorf("after uninstall: %q", textIntegrationRemoved)
+	}
 	for _, word := range []string{"Nautilus", "nautilus", "systemd", "systemctl", "journalctl", "keyring is", "your keyring", "Secret Service", "log in to"} {
 		if strings.Contains(out.String(), word) {
 			t.Errorf("%q in the Windows texts:\n%s", word, out.String())

@@ -182,9 +182,10 @@ func main() {
 			show()
 			em.Emit(EventNavigate, Launch{View: "conflicts", Path: path})
 		},
-		report: func(m string) { app.Dialog.Error().SetTitle(appName()).SetMessage(m).Show() },
-		wait:   actionWait,
-		poll:   actionPoll,
+		report:    func(m string) { app.Dialog.Error().SetTitle(appName()).SetMessage(m).Show() },
+		wait:      actionWait,
+		pauseWait: actionPauseWait,
+		poll:      actionPoll,
 	}
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go func() {

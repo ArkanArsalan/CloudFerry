@@ -466,13 +466,14 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		launch(d)
 	}
 	if menu := folderMenu(); menu != nil {
-		keeper := &menuKeeper{menu: menu, log: log, folders: func() ([]platform.SyncedFolder, error) {
-			var pairs []config.Pair
-			for _, d := range be.list() {
-				pairs = append(pairs, d.pairSnap())
-			}
-			return syncedFolders(s, pairs)
-		}}
+		keeper := &menuKeeper{menu: menu, log: log,
+			read: func(p config.Pair) ([]platform.SyncedFolder, error) { return pairFolders(s, p) },
+			pairs: func() (pairs []config.Pair) {
+				for _, d := range be.list() {
+					pairs = append(pairs, d.pairSnap())
+				}
+				return pairs
+			}}
 		wg.Add(1)
 		go func() { defer wg.Done(); keeper.run(ctx) }()
 	}

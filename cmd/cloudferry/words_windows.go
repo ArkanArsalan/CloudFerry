@@ -80,7 +80,7 @@ const (
 	textIntegrationName      = "File Explorer menu"
 	textIntegrationInstalled = "CloudFerry's right-click entries in File Explorer are set up. Next:"
 	textIntegrationNote      = ""
-	textIntegrationRemoved   = "File Explorer no longer shows them."
+	textIntegrationRemoved   = "File Explorer no longer shows them. CloudFerry adds them again when it starts or when the synced folders change."
 )
 
 // textExtensionHost: the menu needs nothing but File Explorer.

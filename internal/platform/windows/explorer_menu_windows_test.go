@@ -199,7 +199,11 @@ const menuArgsEnv = "CF_MENU_ARGS"
 // The test program also stands in for cloudferry-app.exe.
 func TestMain(m *testing.M) {
 	if out := os.Getenv(menuArgsEnv); out != "" && len(os.Args) > 1 && os.Args[1] == "--action" {
-		if err := os.WriteFile(out+".part", []byte(strings.Join(os.Args[1:], "\n")), 0o600); err != nil {
+		cwd, err := os.Getwd()
+		if err != nil {
+			os.Exit(1)
+		}
+		if err := os.WriteFile(out+".part", []byte(strings.Join(append(os.Args[1:], cwd), "\n")), 0o600); err != nil {
 			os.Exit(1)
 		}
 		if err := os.Rename(out+".part", out); err != nil {
@@ -228,10 +232,16 @@ func texts(entries []entry) []string {
 	return out
 }
 
+// realClassesEnv is set by CI only: the test below writes to the classes of the
+// user who runs it.
+const realClassesEnv = "CF_EXPLORER_REAL_CLASSES"
+
 // What File Explorer shows for the keys that Sync writes, and what it starts.
-// It writes to the real classes of the current user, so it only runs where
-// there is no CloudFerry: on CI.
+// It writes to the real classes of the current user.
 func TestExplorerMenuAsExplorerShowsIt(t *testing.T) {
+	if os.Getenv(realClassesEnv) != "1" {
+		t.Fatalf("this test writes to the real registry classes of this user; only CI, which sets %s, may run it", realClassesEnv)
+	}
 	comThread(t)
 	self, err := os.Executable()
 	if err != nil {
@@ -344,21 +354,30 @@ func TestExplorerMenuAsExplorerShowsIt(t *testing.T) {
 				t.Fatalf("%s: %q", path, texts(items))
 			}
 			invoke(t, cm, items[i].id)
-			var got []byte
-			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-				if got, err = os.ReadFile(out); err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("%s on %s started nothing: %v", action, path, err)
-				}
-			}
+			got, cwd := started(t, out, action, path)
 			want := strings.Join([]string{"--action", action, "--path", path}, "\n")
-			if string(got) != want {
+			if got != want {
 				t.Errorf("%s: started with %q, want %q", action, got, want)
 			}
+			// The app has to leave this folder itself (app/os_windows.go).
+			t.Logf("%s on %s: started in %q", action, path, cwd)
 		}
 	}
+	// Whether NoWorkingDirectory changes that.
+	k, err := registry.OpenKey(registry.CURRENT_USER, e.path("*")+`\shell\1sync`, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	if err := k.SetStringValue("NoWorkingDirectory", ""); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "args")
+	t.Setenv(menuArgsEnv, out)
+	cm := itemsMenu(t, inside)
+	invoke(t, cm, ours(read(t, cm))[0].id)
+	_, cwd := started(t, out, "sync", inside)
+	t.Logf("with NoWorkingDirectory: started in %q", cwd)
 
 	// Uninstalled, nothing of it is left to see.
 	if _, _, err := e.Uninstall(platform.FileManagerExt{}); err != nil {
@@ -366,5 +385,21 @@ func TestExplorerMenuAsExplorerShowsIt(t *testing.T) {
 	}
 	if got := ours(read(t, itemsMenu(t, inside))); got != nil {
 		t.Errorf("after uninstall: %q", texts(got))
+	}
+}
+
+// started waits for what the stand-in wrote: its arguments and its working
+// directory.
+func started(t *testing.T, out, action, path string) (args, cwd string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		got, err := os.ReadFile(out)
+		if err == nil {
+			i := strings.LastIndex(string(got), "\n")
+			return string(got[:i]), string(got[i+1:])
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s on %s started nothing: %v", action, path, err)
+		}
 	}
 }

@@ -3,11 +3,10 @@
 package main
 
 import (
-	"github.com/ArkanArsalan/CloudFerry/internal/platform"
-
 	"fmt"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
 // Texts that name parts of the system; words_windows.go has the Windows ones.
