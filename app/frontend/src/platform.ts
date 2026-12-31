@@ -83,3 +83,13 @@ export function words(system: System = current) {
     showsHomeNote: (state: string) => state === "off" || pick(false, state === "on"),
   };
 }
+
+/**
+ * Whether `handed`, the path the file manager passed on, is the file `relative` (with `/`) of the
+ * folder `local`. `local` is the text of the config: on Windows it may use either slash and other
+ * capitals. On Linux `\` is a normal character of a name, and capitals tell names apart.
+ */
+export function namesFile(handed: string, local: string, relative: string, system: System = current): boolean {
+  const plain = (p: string) => (system === "windows" ? p.replace(/\\/g, "/").toLowerCase() : p);
+  return plain(handed) === plain(`${plain(local).replace(/\/+$/, "")}/${relative}`);
+}
