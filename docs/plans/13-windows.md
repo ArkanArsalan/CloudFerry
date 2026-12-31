@@ -144,8 +144,8 @@ From Task 6: a daemon that ended with exit code 0 was stopped on purpose (`cloud
 ### Task 8: Windows words in the app  `frontend`, not small
 **Files:** Create `app/frontend/src/platform.ts` and test; Modify the screens that name the keyring, log out, `~/` or `systemctl` (`App.tsx`, `Settings.tsx`, `view.ts`, `HomeFolders.tsx`, `FolderRows.tsx`, `mock.ts`).
 
-- [ ] Step 1: tests for each text on both systems; on Linux every text stays the same. Paths show with `\` on Windows.
-- [ ] Step 2: a refused home folder shows its reason in the row; mock scenes for OneDrive-managed folders and for Windows; checked in light and dark. Commit `feat(ui): use windows words on windows`.
+- [x] Step 1: tests for each text on both systems; on Linux every text stays the same. Paths show with `\` on Windows.
+- [x] Step 2: a refused home folder shows its reason in the row; mock scenes for OneDrive-managed folders and for Windows; checked in light and dark. Commit `feat(ui): use windows words on windows`.
 
 ### Task 9: Right-click menu  `backend`, not small
 **Files:** Create `internal/platform/windows/explorer_windows.go` and test, `app/action.go` and test; Modify `cmd/cloudferry/cmd_integration.go`, `cmd_run.go`, `app/main.go`.
