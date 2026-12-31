@@ -60,7 +60,7 @@ One entry `CloudFerry` in the user's `Run` key starts `cloudferry-app.exe --back
 The key of the encrypted rclone config is kept in Windows Credential Manager. A missing key behaves as in FR-41. Notifications are normal Windows notifications.
 
 ### Right-click menu
-Entries "CloudFerry" on files, folders and the background of a folder, shown only inside synced folders: Sync now, Show conflict versions, Open in cloud, Pause or resume syncing. Written by the daemon in the user's registry when the synced folders change, and removed by the uninstaller. Unlike on Linux, "Show conflict versions" cannot be limited to files with conflicts; without one it opens the conflict page.
+Entries "CloudFerry" on files and folders (one selected item; not on the background of a folder, D-082), shown only inside synced folders: Sync now, Show conflict versions, Open in cloud, Pause or resume syncing. Written by the daemon in the user's registry when the synced folders change, and removed by the uninstaller. Unlike on Linux, "Show conflict versions" cannot be limited to files with conflicts; without one it opens the conflict page.
 
 ### Installer and updates
 The installer carries the app, the daemon, rclone and Microsoft's small WebView2 installer, which runs only if WebView2 is missing. An update stops the daemon gently, waits for the app to close, replaces the files and starts the app. The Update button (FR-48) downloads this file, checks it against `SHA256SUMS`, runs it silently and checks the version after the restart; a mismatch says that the update was not installed. Waiting for running work stays as it is. Start-at-login, settings and sign-ins are kept.
