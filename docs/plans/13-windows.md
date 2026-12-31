@@ -152,8 +152,8 @@ From Task 6: a daemon that ended with exit code 0 was stopped on purpose (`cloud
 
 **Interfaces:** `cloudferry-app.exe --action sync|conflicts|web|pause --path <abs>`: handed to the running app, no window except for `conflicts`; a path outside every synced folder does nothing.
 
-- [ ] Step 1: tests: exact registry keys under `HKCU\Software\Classes\{*,Directory,Directory\Background}\shell\CloudFerry` for given folders, an `AppliesTo` condition that matches only paths inside them, quotes and `%` in paths escaped; rewritten when folders change; foreign keys never touched; removed completely by `integration uninstall`.
-- [ ] Step 2: FAIL, implement, PASS; commit `feat(ui): add cloudferry to the explorer menu`.
+- [x] Step 1: tests: exact registry keys under `HKCU\Software\Classes\{*,Directory,Directory\Background}\shell\CloudFerry` for given folders, an `AppliesTo` condition that matches only paths inside them, quotes and `%` in paths escaped; rewritten when folders change; foreign keys never touched; removed completely by `integration uninstall`.
+- [x] Step 2: FAIL, implement, PASS; commit `feat(ui): add cloudferry to the explorer menu`.
 
 ### Task 10: Installer and updates  `backend`, not small, `effort: high`
 **Files:** Create `packaging/windows/cloudferry.iss`, `packaging/windows/build.ps1`, `app/internal/update/apply_windows.go` and tests; Modify `packaging/fetch-rclone.sh`, `app/internal/update/{install,release,updater}.go`, `.github/workflows/release.yml`.
