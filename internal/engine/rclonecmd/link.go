@@ -129,6 +129,9 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 	if err := r.linkPrecheck(req); err != nil {
 		return engine.Preview{}, err
 	}
+	if err := r.leaveShortcutsOut(req); err != nil {
+		return engine.Preview{}, err
+	}
 	if why, err := r.TwinPath(ctx, req.Dest); err != nil {
 		return engine.Preview{}, err
 	} else if why != "" {
@@ -186,6 +189,9 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if err := r.linkPrecheck(req); err != nil {
 		return engine.Result{}, err
 	}
+	if err := r.leaveShortcutsOut(req); err != nil {
+		return engine.Result{}, err
+	}
 	if why, err := r.TwinPath(ctx, req.Dest); err != nil {
 		return engine.Result{}, err
 	} else if why != "" {
@@ -200,13 +206,9 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if now.Token != p.Token {
 		return engine.Result{}, engine.ErrPreviewStale
 	}
-	if r.InnerMounts != nil && !req.TopLevelOnly {
-		mounts, err := r.InnerMounts(req.Local)
-		if err != nil {
-			return engine.Result{}, fmt.Errorf("rclonecmd: reading mount table: %w", err)
-		}
-		if len(mounts) > 0 {
-			return engine.Result{}, &engine.InnerMountError{Mounts: mounts}
+	if !req.TopLevelOnly {
+		if err := r.checkMounts(req.Local, req.FiltersFile); err != nil {
+			return engine.Result{}, err
 		}
 	}
 	var done []string
@@ -259,6 +261,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		return fail(res, err)
 	}
 	res.LocalRenamed = done
+	reportLeftOut(req.FiltersFile, &res)
 	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both: the resync ran to its end
 		for _, rp := range now.Replaced {
 			res.Transfers = append(res.Transfers, engine.Transfer{Op: engine.OpReplaced, Path: rp.Path, Winner: rp.Newer})

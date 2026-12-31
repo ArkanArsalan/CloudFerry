@@ -114,7 +114,7 @@ func dropFromListings(workdir string, paths []string) {
 		drop[p] = true
 	}
 	for _, pat := range []string{"*.path1.lst", "*.path2.lst"} {
-		files, _ := filepath.Glob(filepath.Join(workdir, pat))
+		files, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(workdir), pat))
 		for _, f := range files {
 			b, err := os.ReadFile(f)
 			if err != nil {

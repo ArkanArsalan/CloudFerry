@@ -113,9 +113,9 @@ func TestNoProviderNames(t *testing.T) {
 			return err
 		}
 		for _, cloud := range []string{"icloud", "onedrive"} {
-			// The Windows platform names OneDrive as a program of the system,
-			// whose folders are never synced; it is not a cloud of a pair there.
-			if cloud == "onedrive" && rel == "internal/platform/windows/onedrive_windows.go" {
+			// The Windows platform names programs of the computer whose folders
+			// are never synced; they are not clouds of a pair there.
+			if rel == "internal/platform/windows/cloudfolders_windows.go" {
 				continue
 			}
 			if strings.Contains(strings.ToLower(string(b)), cloud) {

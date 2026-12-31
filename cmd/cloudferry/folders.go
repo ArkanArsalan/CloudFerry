@@ -291,7 +291,7 @@ func (b *daemonBackend) HomeFolders(ctx context.Context, name string) (_ api.Hom
 	out := api.HomeFolderList{Mode: mode, Folders: []api.HomeFolderInfo{}}
 	for _, f := range hf {
 		home := b.onb.a.env.Dirs.Home
-		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Outcome: f.Outcome,
+		out.Folders = append(out.Folders, api.HomeFolderInfo{Name: f.Name, State: f.State, Reason: f.Reason, Note: f.Note, Outcome: f.Outcome,
 			Where: "local", SizeBytes: b.sizeOf(filepath.Join(home, f.Name)), Suggested: suggestedNames(home)[f.Name]})
 	}
 	decorate(&out, snap, csnap)

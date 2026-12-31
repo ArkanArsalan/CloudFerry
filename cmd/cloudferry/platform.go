@@ -37,6 +37,11 @@ func platformEnv() (config.Env, func(string) ([]string, error), error) {
 	}, p.InnerMounts, nil
 }
 
+// shortcutFolders names the hidden shortcuts of Windows that lie directly in a
+// folder, which a link of it leaves out; nil where the system has none. A
+// variable so tests can inject them.
+var shortcutFolders func(dir string) ([]string, error)
+
 // fsType is the filesystem type of the mount holding a path.
 func fsType(path string) (string, error) { return platform.Current().FSType(path) }
 

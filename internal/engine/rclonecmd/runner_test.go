@@ -211,7 +211,7 @@ func TestWriteFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(p)
-	if want := "+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n- .cloudferry-*\n- .cloudferry-*/**\n"; string(b) != want {
+	if want := "+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n- .cloudferry-*\n- .cloudferry-*/**\n" + systemLines; string(b) != want {
 		t.Fatalf("content %q", b)
 	}
 	old := time.Now().Add(-time.Hour)
@@ -225,7 +225,7 @@ func TestWriteFilters(t *testing.T) {
 	if err := WriteFilters(p, []string{"*.tmp"}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ = os.ReadFile(p); string(b) != "+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n" {
+	if b, _ = os.ReadFile(p); string(b) != "+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n"+systemLines {
 		t.Fatalf("change not written: %q", b)
 	}
 	if ents, _ := os.ReadDir(filepath.Dir(p)); len(ents) != 1 {

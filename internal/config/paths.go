@@ -11,6 +11,10 @@ func PathKey(p string) string { return foldPath(filepath.Clean(p)) }
 // SamePath reports whether two local paths name one folder.
 func SamePath(a, b string) bool { return PathKey(a) == PathKey(b) }
 
+// LocalWithin reports whether the local path p equals base or lies inside it,
+// comparing their long names. It reads the file system.
+func LocalWithin(p, base string) bool { return localWithin(LongPath(p), LongPath(base)) }
+
 // localWithin is within for local paths.
 func localWithin(p, base string) bool {
 	return within(foldPath(p), foldPath(base), string(filepath.Separator))

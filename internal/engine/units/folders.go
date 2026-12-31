@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -79,8 +80,10 @@ func needPaths(pr engine.LinkRequest) error {
 // ignoreMatcher reports whether the pair's ignore patterns (the "- pattern"
 // lines of its filters file) match a top-level folder name.
 func ignoreMatcher(filters []byte) func(string) bool {
+	// The "{{...}}" lines at the start are the shortcuts of Windows, by name.
+	shortcuts := engine.ShortcutRuleNames(filters)
 	var pats []string
-	for _, line := range strings.Split(string(filters), "\n") {
+	for _, line := range strings.Split(string(engine.SetShortcutRules(filters, nil)), "\n") {
 		p, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "- ")
 		if !ok || p == "" || strings.HasSuffix(p, "/**") {
 			continue
@@ -92,6 +95,9 @@ func ignoreMatcher(filters []byte) func(string) bool {
 		pats = append(pats, p)
 	}
 	return func(name string) bool {
+		if slices.ContainsFunc(shortcuts, func(s string) bool { return strings.EqualFold(s, name) }) {
+			return true
+		}
 		for _, p := range pats {
 			if ok, _ := path.Match(p, name); ok {
 				return true
@@ -233,6 +239,11 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 	}
 	sort.Slice(folders, func(i, j int) bool { return folders[i].Name < folders[j].Name })
 	return st.Mode, folders, nil
+}
+
+// FiltersFile is the filters file of the unit of a folder, next to the pair's.
+func FiltersFile(pairFilters, folder string) string {
+	return unitFiltersPath(pairFilters, FolderID(folder))
 }
 
 // unitReq is the link request of one unit. folder is "" for the root unit.

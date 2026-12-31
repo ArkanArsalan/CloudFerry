@@ -34,10 +34,19 @@ type Engine interface {
 var ErrInnerMount = errors.New("rclonecmd: mount point inside the sync folder")
 
 // InnerMountError lists the offending mount points; errors.Is(err, ErrInnerMount) holds.
-type InnerMountError struct{ Mounts []string }
+type InnerMountError struct {
+	Mounts []string
+	// Later are those of Mounts that are shortcuts of Windows which the first
+	// sync of the folder did not leave out.
+	Later []string
+}
 
 func (e *InnerMountError) Error() string {
-	return ErrInnerMount.Error() + ": " + strings.Join(e.Mounts, ", ")
+	s := ErrInnerMount.Error() + ": " + strings.Join(e.Mounts, ", ")
+	if len(e.Later) > 0 {
+		s += " (" + LaterShortcuts(e.Later, remedyEither) + ")"
+	}
+	return s
 }
 func (e *InnerMountError) Unwrap() error { return ErrInnerMount }
 

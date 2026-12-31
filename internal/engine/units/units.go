@@ -211,7 +211,7 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		files[unitFiltersPath(req.FiltersFile, u.ID)] = b
 	}
 	for p, b := range files {
-		if err := writeIfChanged(p, b); err != nil {
+		if err := rewriteFilters(p, b); err != nil {
 			return engine.Result{}, err
 		}
 	}
@@ -255,20 +255,8 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			return false, store.Save(st)
 		}
 		if u.Home != "" || (st.HomeMode && u.Folder == "") { // D-046: the path checks run before every run
-			want, what := u.Home, "home folder "+u.Folder
-			if u.Folder == "" { // home mode root unit: the home folder itself
-				want, what = req.Local, "the files in your home folder"
-			}
-			real, cerr := "", errors.New("home folders are not supported by this daemon")
-			if e.HomeCheck != nil {
-				real, cerr = e.HomeCheck(req.WorkDir, u.Folder)
-			}
-			if cerr == nil && real != want {
-				cerr = fmt.Errorf("it now resolves to %s, not %s", real, want)
-			}
-			if cerr != nil {
-				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1,
-					Message: fmt.Sprintf("%s is not safe to sync any more (%v); nothing was changed. Switch it off or fix it", what, cerr)}
+			if why := e.checkHomeUnit(req, st, *u, pairFilters); why != "" {
+				res = engine.Result{Outcome: engine.AccessCheckFailed, ExitCode: -1, Message: why}
 				m.add(u.Folder, label, res)
 				u.LastOutcome, u.LastMessage = res.Outcome.String(), res.Message
 				return false, store.Save(st)
@@ -324,6 +312,39 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		return m.result(), err
 	}
 	return e.runFolders(ctx, req, &st, folders, only, run, &m)
+}
+
+// checkHomeUnit is the check of a home folder, or of the files directly in the
+// home folder, before it runs. It returns why it must not run, "" if it may.
+func (e *Engine) checkHomeUnit(req engine.Request, st State, u Unit, pairFilters []byte) string {
+	want, what := u.Home, "home folder "+u.Folder
+	if u.Folder == "" { // home mode root unit: the home folder itself
+		want, what = req.Local, "the files in your home folder"
+	}
+	why := "" // a mount point is never looked at
+	if u.Folder != "" && !isMount(want) {
+		why = refusal(u.Folder, want)
+	}
+	real, err := "", errors.New("home folders are not supported by this daemon")
+	switch {
+	case why != "":
+		err = errors.New(why)
+	case e.HomeCheck != nil:
+		real, err = e.HomeCheck(req.WorkDir, u.Folder)
+	}
+	if err == nil && real != want {
+		err = fmt.Errorf("it now resolves to %s, not %s", real, want)
+	}
+	if err != nil {
+		return fmt.Sprintf("%s is not safe to sync any more (%v); nothing was changed. Switch it off or fix it", what, err)
+	}
+	if u.Folder == "" {
+		if err := checkRootFiles(want, rootFiltersFor(st, pairFilters)); err != nil {
+			// An automatic run skips what stopped here: only a user's run looks again.
+			return fmt.Sprintf("%v. Nothing was changed; press Sync now to try again", err)
+		}
+	}
+	return ""
 }
 
 // runFolders runs the folder units that are on and linked, by name, skipping

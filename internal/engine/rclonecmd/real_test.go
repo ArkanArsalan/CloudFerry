@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +308,39 @@ func TestRealMarkerVsFilters(t *testing.T) {
 	}
 }
 
+// The rules that leave the shortcuts of Windows out match their names, quoted,
+// at the top of the folder in any capitals, and nothing else.
+func TestRealShortcutRules(t *testing.T) {
+	e := newReal(t)
+	left := []string{"Musik (alt).v1 [x]/f", "mes VIDÉOS/f", "a+b {c}/f", "end}/f", "$^ x/f", "Mes images/deep/f"}
+	kept := []string{"Musik (alt)xv1 [x]/f", "Musik alt.v1 [x]/f", "Musik (alt).v1 x/f", "Mes vide\u0301os/f", "Mes videos/f",
+		"ab {c}/f", "aab {c}/f", "end}x/f", "sub/Mes images/f", "x$ x/f", "Mes imagesx/f"}
+	fdir := t.TempDir()
+	src := filepath.Join(fdir, "s")
+	for _, f := range append(slices.Clone(left), kept...) {
+		e.write(src, f, "x")
+	}
+	content, err := FiltersContent(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ff := filepath.Join(fdir, "filters")
+	names := []string{"Musik (alt).v1 [x]", "Mes vidéos", "a+b {c}", "end}", "$^ x", "Mes images"}
+	if err := os.WriteFile(ff, engine.SetShortcutRules(content, names), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.raw("lsf", "-R", "--files-only", "--filter-from", ff, src)
+	if err != nil {
+		t.Fatalf("lsf: %v %s", err, out)
+	}
+	got := strings.Split(strings.TrimSpace(out), "\n")
+	slices.Sort(got)
+	slices.Sort(kept)
+	if !slices.Equal(got, kept) {
+		t.Errorf("kept %q, want %q", got, kept)
+	}
+}
+
 // Question (ii): rclone's two filter lines versus path.Match on a path element.
 func TestRealFilterSemantics(t *testing.T) {
 	e := newReal(t)
@@ -325,12 +359,15 @@ func TestRealFilterSemantics(t *testing.T) {
 		for _, n := range names {
 			files = append(files, "ign/"+n)
 		}
-		// Expected by path.Match on any element of the path.
+		// Expected by path.Match on any element of the path, for the pattern and
+		// for those the system adds to every filters file.
 		ex := map[string]bool{}
-		for _, f := range files {
-			for _, el := range strings.Split(f, "/") {
-				if ok, _ := path.Match(p, el); ok {
-					ex[f] = true
+		for _, q := range append([]string{p}, systemIgnores...) {
+			for _, f := range files {
+				for _, el := range strings.Split(f, "/") {
+					if ok, _ := path.Match(q, el); ok {
+						ex[f] = true
+					}
 				}
 			}
 		}
