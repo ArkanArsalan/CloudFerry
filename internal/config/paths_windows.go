@@ -9,10 +9,26 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// driveType and longName are variables so that a test can see which paths are
+// opened.
+var driveType = func(root string) uint32 {
+	p, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return windows.DRIVE_UNKNOWN
+	}
+	return windows.GetDriveType(p) // answers without asking the drive
+}
+
 // LongPath is p with the short 8.3 names Windows may use in it written out, so
 // that two spellings of one folder compare equal. The part of p that does not
-// exist, or cannot be read, stays as it is.
+// exist, or cannot be read, stays as it is. A path on the network (a share or a
+// mapped drive) stays as it is as a whole: nothing there is opened, so one that
+// does not answer cannot hold up a run.
 func LongPath(p string) string {
+	drive := filepath.VolumeName(p)
+	if len(drive) != 2 || drive[1] != ':' || driveType(drive+`\`) == windows.DRIVE_REMOTE {
+		return p
+	}
 	rest := ""
 	for current := p; ; {
 		if long, err := longName(current); err == nil {
@@ -27,7 +43,7 @@ func LongPath(p string) string {
 	}
 }
 
-func longName(p string) (string, error) {
+var longName = func(p string) (string, error) {
 	in, err := windows.UTF16PtrFromString(p)
 	if err != nil {
 		return "", err

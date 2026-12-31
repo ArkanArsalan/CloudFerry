@@ -832,8 +832,8 @@ func checkHomeLocal(local string, env Env, rcloneConfig string) []error {
 }
 
 // checkedLongPath runs env.CheckSyncDir on local and returns the long form of
-// local to compare with. Only a folder that passed is looked at again: nothing
-// on a network drive is opened.
+// local to compare with. Only a folder that passed is looked at again; LongPath
+// opens nothing on the network, so no other folder compared can hold up a run.
 func checkedLongPath(local string, env Env) (string, error) {
 	if env.CheckSyncDir == nil {
 		return local, errors.New("cannot check the folder: no sync-folder check configured")

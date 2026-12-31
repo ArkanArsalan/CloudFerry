@@ -156,3 +156,30 @@ func TestWindowsShortNamesDoNotHideAnOverlap(t *testing.T) {
 		t.Errorf("home inside a CloudFerry folder: %v", errs)
 	}
 }
+
+// A share that does not answer would hold up every run: nothing on the network
+// is opened to find a long name.
+func TestWindowsLongPathOpensNothingOnTheNetwork(t *testing.T) {
+	long, kind := longName, driveType
+	t.Cleanup(func() { longName, driveType = long, kind })
+	var opened []string
+	longName = func(p string) (string, error) {
+		opened = append(opened, p)
+		return long(p)
+	}
+	driveType = func(root string) uint32 {
+		if root == `Q:\` {
+			return windows.DRIVE_REMOTE // a mapped drive
+		}
+		return kind(root)
+	}
+	for _, p := range []string{`\\server\share\LONGNA~1\x`, `\\?\UNC\server\share\x`, `Q:\LONGNA~1\x`} {
+		if got := LongPath(p); got != p || len(opened) != 0 {
+			t.Errorf("LongPath(%q) = %q, opened %q", p, got, opened)
+		}
+	}
+	d := t.TempDir()
+	if got := LongPath(d); !strings.EqualFold(filepath.Base(got), filepath.Base(d)) || len(opened) == 0 {
+		t.Errorf("LongPath(%q) = %q, opened %q", d, got, opened)
+	}
+}
