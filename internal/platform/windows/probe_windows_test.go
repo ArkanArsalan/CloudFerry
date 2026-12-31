@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
 func TestExplorerProbe(t *testing.T) {
 	comThread(t)
-	root := t.TempDir()
+	root := longPath(t, t.TempDir())
+	t.Logf("short %q long %q", os.TempDir(), root)
 	odd := "in Jörg & %TEMP% ^(x) 'q' 日本"
 	in, out, in2 := filepath.Join(root, "in"), filepath.Join(root, "out"), filepath.Join(root, odd)
 	for _, d := range []string{filepath.Join(in, "sub"), out, in2} {
@@ -36,6 +38,9 @@ func TestExplorerProbe(t *testing.T) {
 		"V-parsingUP":  under("System.ParsingPath", strings.ToUpper(in)),
 		"V-odd":        under("System.ParsingPath", in2),
 		"V-folderpath": `System.ItemFolderPathDisplay:=` + q(root),
+		"V-folderpars": `System.ParsingPath:~<` + q(root+`\`) + ` AND NOT System.ParsingPath:~<` + q(in+`\`),
+		"V-filesonly":  `System.ItemFolderPathDisplay:=` + q(root) + ` AND System.ItemType:<>"Directory"`,
+		"V-isfolder":   under("System.ItemPathDisplay", root) + " AND System.IsFolder:=System.StructuredQueryType.Boolean#False",
 		"V-many": func() string {
 			c := under("System.ParsingPath", in)
 			for i := range 200 {
@@ -82,6 +87,11 @@ func TestExplorerProbe(t *testing.T) {
 		set(p+`\shell\1a\command`, map[string]string{"": `cmd.exe /c rem`})
 		set(p+`\shell\2b`, map[string]string{"MUIVerb": "Second"})
 		set(p+`\shell\2b\command`, map[string]string{"": `cmd.exe /c rem`})
+		p = base + "CFProbeOpen"
+		made = append(made, p)
+		set(p, map[string]string{"MUIVerb": "Open", "SubCommands": ""})
+		set(p+`\shell\1a`, map[string]string{"MUIVerb": "Only"})
+		set(p+`\shell\1a\command`, map[string]string{"": `cmd.exe /c rem`})
 	}
 	show := func(what string, cm *comObject) {
 		var seen []string
@@ -89,12 +99,12 @@ func TestExplorerProbe(t *testing.T) {
 			if strings.HasPrefix(e.text, "V-") {
 				seen = append(seen, e.text)
 			}
-			if e.text == "Cascade" {
+			if e.text == "Cascade" || e.text == "Open" {
 				var subs []string
 				for _, s := range e.sub {
 					subs = append(subs, s.text)
 				}
-				seen = append(seen, "Cascade["+strings.Join(subs, ",")+"]")
+				seen = append(seen, e.text+"["+strings.Join(subs, ",")+"]")
 			}
 		}
 		cm.release()
@@ -130,4 +140,17 @@ func deleteTree(t *testing.T, path string) {
 	if err := registry.DeleteKey(registry.CURRENT_USER, path); err != nil {
 		t.Error(err)
 	}
+}
+
+func longPath(t *testing.T, p string) string {
+	short, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(short, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 {
+		t.Fatal(err)
+	}
+	return windows.UTF16ToString(buf[:n])
 }
