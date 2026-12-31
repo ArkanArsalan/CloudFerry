@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
@@ -58,16 +59,22 @@ func checkRootFiles(home string, filters []byte) error {
 	return nil
 }
 
-// shortcutNote is the note of a switched-on folder whose link leaves the
-// shortcuts of Windows out (engine.ShortcutNames).
-const shortcutNote = "My Music, My Pictures and My Videos in this folder are not synced: Windows uses these names for its own shortcuts."
-
+// leftOutNote is the note of a switched-on folder whose link leaves shortcuts
+// of Windows out: it names them.
 func leftOutNote(pairFilters, unitID string) string {
 	b, err := os.ReadFile(unitFiltersPath(pairFilters, unitID))
-	if err != nil || !engine.HasShortcutRules(b) {
+	if err != nil {
 		return ""
 	}
-	return shortcutNote
+	names := engine.ShortcutRuleNames(b)
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) == 1 {
+		return names[0] + " in this folder is not synced: Windows uses this name for its own shortcut."
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last] + " in this folder are not synced: Windows uses these names for its own shortcuts."
 }
 
 // rewriteFilters writes the filters file of a link that exists: what its first

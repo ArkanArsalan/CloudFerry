@@ -44,8 +44,8 @@ type Runner struct {
 	PasswordCommand string
 	// InnerMounts lists mount points strictly inside local. nil skips the check (tests).
 	InnerMounts func(local string) ([]string, error)
-	// Shortcuts names the hidden folder shortcuts that lie directly in local
-	// (engine.ShortcutNames). nil: the system has none.
+	// Shortcuts names the hidden shortcuts of Windows that lie directly in local.
+	// nil: the system has none.
 	Shortcuts func(local string) ([]string, error)
 	// DuplicatePlace names the cloud folder of dest in the message about two
 	// items with one name. "" means that cloud cannot hold them, so rclone's

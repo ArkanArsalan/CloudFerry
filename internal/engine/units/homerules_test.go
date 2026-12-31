@@ -214,7 +214,7 @@ func TestHomeHiddenFileStopsOnlyTheHomeFiles(t *testing.T) {
 	h.put(h.home, "Docs/new.txt", "n")
 	res := h.syncUnits()
 	if res.Outcome != engine.PartlyBlocked || len(res.Blocked) != 1 || res.Blocked[0].Folder != "" ||
-		!strings.Contains(res.Blocked[0].Reason, "secret.dat") {
+		!strings.Contains(res.Blocked[0].Reason, "secret.dat") || !strings.Contains(res.Blocked[0].Reason, "press Sync now") {
 		t.Fatalf("run: %+v", res)
 	}
 	if !h.exists(h.remote, "gone.txt") || h.exists(h.remote, "secret.dat") || h.exists(h.remote, "desktop.ini") {
@@ -229,7 +229,7 @@ func TestHomeHiddenFileStopsOnlyTheHomeFiles(t *testing.T) {
 // out; a later rewrite of its filters keeps that, and the list says so.
 func TestHomeFolderShortcutsStayLeftOut(t *testing.T) {
 	h := newHomeModePair(t)
-	names := []string{"My Music"}
+	names := []string{"Eigene Musik", "Eigene Videos"}
 	h.r.Shortcuts = func(local string) ([]string, error) {
 		if filepath.Base(local) == "Documents" {
 			return names, nil
@@ -246,32 +246,33 @@ func TestHomeFolderShortcutsStayLeftOut(t *testing.T) {
 		return out, nil
 	}
 	h.put(h.home, "Documents/a.txt", "a")
-	h.put(h.remote, "Documents/my music/c.txt", "cloud")
-	os.MkdirAll(filepath.Join(h.remote, "Documents", "MY VIDEOS", "empty"), 0o755) // not even an empty folder
-	h.put(h.remote, "Documents/sub/My Music/deep.txt", "deep")
+	h.put(h.remote, "Documents/eigene musik/c.txt", "cloud")
+	os.MkdirAll(filepath.Join(h.remote, "Documents", "EIGENE VIDEOS", "empty"), 0o755) // not even an empty folder
+	h.put(h.remote, "Documents/sub/Eigene Musik/deep.txt", "deep")
+	h.put(h.remote, "Documents/My Music/own.txt", "own") // no shortcut of this name: a folder like any other
 	h.switchOn("Documents")
 	unit := unitFiltersPath(h.filters, FolderID("Documents"))
 	before, err := os.ReadFile(unit)
-	if err != nil || !engine.HasShortcutRules(before) {
+	if err != nil || !slices.Equal(engine.ShortcutRuleNames(before), names) {
 		t.Fatalf("unit filters: %v\n%s", err, before)
 	}
 	check := func(step string) {
 		t.Helper()
 		res := h.syncUnits()
-		if res.Outcome != engine.OK || !slices.Contains(res.Skipped, "Documents/My Music") || !slices.Contains(res.Skipped, "Documents/My Videos") {
+		if res.Outcome != engine.OK || !slices.Contains(res.Skipped, "Documents/Eigene Musik") || !slices.Contains(res.Skipped, "Documents/Eigene Videos") {
 			t.Fatalf("%s: %+v", step, res)
 		}
-		if h.exists(h.home, "Documents/my music") || h.exists(h.home, "Documents/MY VIDEOS") ||
-			h.read(h.remote, "Documents/my music/c.txt") != "cloud" || !h.exists(h.remote, "Documents/MY VIDEOS/empty") {
+		if h.exists(h.home, "Documents/eigene musik") || h.exists(h.home, "Documents/EIGENE VIDEOS") ||
+			h.read(h.remote, "Documents/eigene musik/c.txt") != "cloud" || !h.exists(h.remote, "Documents/EIGENE VIDEOS/empty") {
 			t.Fatalf("%s: a cloud folder of the names was touched", step)
 		}
-		if h.read(h.home, "Documents/sub/My Music/deep.txt") != "deep" {
+		if h.read(h.home, "Documents/sub/Eigene Musik/deep.txt") != "deep" || h.read(h.home, "Documents/My Music/own.txt") != "own" {
 			t.Fatalf("%s: a folder of the user's own did not sync", step)
 		}
 		if after, _ := os.ReadFile(unit); string(after) != string(before) {
 			t.Fatalf("%s: the filters changed:\n%s", step, after)
 		}
-		if f := listed(t, h)["Documents"]; f.State != "on" || !strings.Contains(f.Note, "My Music, My Pictures and My Videos") {
+		if f := listed(t, h)["Documents"]; f.State != "on" || f.Note != "Eigene Musik and Eigene Videos in this folder are not synced: Windows uses these names for its own shortcuts." {
 			t.Fatalf("%s: %+v", step, f)
 		}
 	}
@@ -280,25 +281,55 @@ func TestHomeFolderShortcutsStayLeftOut(t *testing.T) {
 	check("without the shortcut")
 
 	_, l, err := h.m.ListHome(h.pr)
-	if err != nil || len(l) != 1 || !strings.Contains(l[0].Note, "My Music") {
+	if err != nil || len(l) != 1 || !strings.Contains(l[0].Note, "Eigene Musik") {
 		t.Fatalf("ListHome: %+v %v", l, err)
+	}
+}
+
+// The note names what is really left out.
+func TestLeftOutNote(t *testing.T) {
+	pair := filepath.Join(t.TempDir(), "pair.txt")
+	for _, c := range []struct {
+		names []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"Mes images"}, "Mes images in this folder is not synced: Windows uses this name for its own shortcut."},
+		{[]string{"Ma musique", "Mes images", "Mes vidéos"}, "Ma musique, Mes images and Mes vidéos in this folder are not synced: Windows uses these names for its own shortcuts."},
+	} {
+		unit := unitFiltersPath(pair, "u")
+		if err := os.MkdirAll(filepath.Dir(unit), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(unit, engine.SetShortcutRules([]byte("- *.tmp\n"), c.names), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := leftOutNote(pair, "u"); got != c.want {
+			t.Errorf("%q: %q", c.names, got)
+		}
+	}
+	if got := leftOutNote(pair, "missing"); got != "" {
+		t.Errorf("no filters: %q", got)
 	}
 }
 
 // The pair's own shortcut rules are for the top of the pair only.
 func TestShortcutRulesInFiltersFiles(t *testing.T) {
-	pair := engine.AddShortcutRules([]byte("+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n"))
-	b, err := folderFilters(pair, "My Music")
-	if err != nil || string(b) != "+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n" {
+	base := []byte("+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n")
+	pair := engine.SetShortcutRules(base, []string{"Eigene Musik", "Musik (alt).v1"})
+	b, err := folderFilters(pair, "Eigene Musik")
+	if err != nil || string(b) != string(base) {
 		t.Fatalf("folder: %q %v", b, err)
 	}
 	// The root unit of the pair sees the top of the pair. (The one of a home
 	// mode pair excludes every folder by itself.)
-	if out := rootFilters(pair); !engine.HasShortcutRules(out) {
+	if out := rootFilters(pair); len(engine.ShortcutRuleNames(out)) != 2 {
 		t.Errorf("root filters lost the rules:\n%s", out)
 	}
-	ignored := ignoreMatcher(pair)
-	for name, want := range map[string]bool{"My Music": true, "my MUSIC": true, "My Videos": true, "My Music 2": false, "Music": false, "a.tmp": true} {
+	// A line that looks like a rule further down is not one: it names no folder.
+	ignored := ignoreMatcher(append(pair, "- /{{(?i)Videos}}\n"...))
+	for name, want := range map[string]bool{"Eigene Musik": true, "eigene MUSIK": true, "musik (ALT).V1": true, "a.tmp": true,
+		"Musik (alt)xv1": false, "Eigene Musik 2": false, "Musik": false, "Videos": false} {
 		if ignored(name) != want {
 			t.Errorf("ignored(%q) = %v, want %v", name, !want, want)
 		}

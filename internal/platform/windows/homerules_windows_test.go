@@ -2,6 +2,7 @@ package windows
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,11 +10,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
-	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
 func setAttributes(t *testing.T, path string, attrs uint32) {
@@ -131,33 +132,87 @@ func compatJunction(t *testing.T, link, target string) {
 	t.Cleanup(func() { _ = exec.Command("icacls", link, "/remove:d", "*S-1-1-0", "/L").Run() })
 }
 
-func TestHiddenLinks(t *testing.T) {
-	d := t.TempDir()
-	dir := mkdir(t, filepath.Join(d, "Documents"))
-	target := mkdir(t, filepath.Join(d, "Music"))
-	names := []string{"My Music", "My Pictures", "My Videos", "Real", "Plain", "Gone"}
-	compatJunction(t, filepath.Join(dir, "my music"), target) // any spelling
-	compatJunction(t, filepath.Join(dir, "My Videos"), target)
-	junction(t, filepath.Join(dir, "Plain"), target) // not hidden
-	mkdir(t, filepath.Join(dir, "Real"))
-	setAttributes(t, filepath.Join(dir, "Real"), hiddenOrSystem) // not a junction
-	compatJunction(t, filepath.Join(dir, "Other"), target)       // not one of the names
-	got, err := HiddenLinks(dir, names)
-	if err != nil || !slices.Equal(got, []string{"My Music", "My Videos"}) {
-		t.Errorf("got %v, %v", got, err)
+// shortPath is the 8.3 form of p, as Windows may still write a junction's target.
+func shortPath(t *testing.T, p string) string {
+	t.Helper()
+	in, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, err := HiddenLinks(filepath.Join(d, "missing"), names); err != nil || len(got) != 0 {
+	out := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(in, &out[0], uint32(len(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return windows.UTF16ToString(out[:n])
+}
+
+// The shortcuts that Windows keeps for old programs are found by where they
+// lead, whatever their names: Windows translates them.
+func TestShortcuts(t *testing.T) {
+	home := config.LongPath(t.TempDir())
+	environ := []string{"USERPROFILE=" + home}
+	dir := mkdir(t, filepath.Join(home, "Documents"))
+	music := mkdir(t, filepath.Join(home, "Music"))
+	pictures := mkdir(t, filepath.Join(home, "Pictures"))
+	videos := mkdir(t, filepath.Join(home, "Videos"))
+	moved := mkdir(t, filepath.Join(home, "elsewhere", "My own music folder"))
+	other := mkdir(t, filepath.Join(home, "Other"))
+	known := func() (map[string]string, error) {
+		return map[string]string{"Music": moved, "Pictures": pictures, "Videos": videos, "Documents": dir}, nil
+	}
+	compatJunction(t, filepath.Join(dir, "Eigene Musik"), music) // the usual place
+	compatJunction(t, filepath.Join(dir, "Ma musique"), moved)   // where Windows keeps it now
+	compatJunction(t, filepath.Join(dir, "Mes images"), strings.ToUpper(pictures))
+	compatJunction(t, filepath.Join(dir, "Mes vidéos"), videos)
+	t.Logf("short name: %s", shortPath(t, moved))
+	compatJunction(t, filepath.Join(dir, "Short"), shortPath(t, moved))
+	// None of these.
+	compatJunction(t, filepath.Join(dir, "To another folder"), other)
+	compatJunction(t, filepath.Join(dir, "Into Music"), mkdir(t, filepath.Join(music, "sub")))
+	compatJunction(t, filepath.Join(dir, "To Documents"), dir)
+	junction(t, filepath.Join(dir, "Plain"), music)
+	junction(t, filepath.Join(dir, "Only hidden"), music)
+	setAttributes(t, filepath.Join(dir, "Only hidden"), windows.FILE_ATTRIBUTE_HIDDEN)
+	mkdir(t, filepath.Join(dir, "Real"))
+	setAttributes(t, filepath.Join(dir, "Real"), hiddenOrSystem)
+	link := filepath.Join(dir, "Symbolic link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/D", link, music).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /D: %v: %s", err, out)
+	}
+	t.Cleanup(func() { os.Remove(link) })
+	setAttributes(t, link, hiddenOrSystem)
+
+	got, err := shortcuts(dir, environ, known)
+	if want := []string{"Eigene Musik", "Ma musique", "Mes images", "Mes vidéos", "Short"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q, %v; want %q", got, err, want)
+	}
+	// Where Windows cannot say where the folders are, only the usual places count.
+	boom := func() (map[string]string, error) { return nil, errors.New("boom") }
+	got, err = shortcuts(dir, environ, boom)
+	if want := []string{"Eigene Musik", "Mes images", "Mes vidéos"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("without the known folders: %q, %v", got, err)
+	}
+	// A junction whose target cannot be read is none.
+	old := readLink
+	readLink = func(string) (string, error) { return "", errors.New("cannot read") }
+	got, err = shortcuts(dir, environ, known)
+	readLink = old
+	if err != nil || len(got) != 0 {
+		t.Errorf("targets that cannot be read: %q, %v", got, err)
+	}
+	if got, err := shortcuts(filepath.Join(home, "missing"), environ, known); err != nil || len(got) != 0 {
 		t.Errorf("a missing folder: %v, %v", got, err)
 	}
 	// What cannot be checked is an error.
-	if _, err := HiddenLinks(`C:\a<b`, names); err == nil {
+	if _, err := shortcuts(`C:\a<b`, environ, known); err == nil {
 		t.Error("a folder that cannot be checked passed")
 	}
 }
 
 // The rules that leave the shortcuts out match any capitals with Go's case
-// folding (engine.ShortcutRules). Every other spelling that NTFS takes for one
-// of the names must be among them: it would be written through the junction.
+// folding (engine.SetShortcutRules). Every other spelling that NTFS takes for
+// one of the names must be among them: it would be written through the junction.
 func TestShortcutRulesCoverWhatNTFSTakesForTheName(t *testing.T) {
 	d := t.TempDir()
 	proc := windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlUpcaseUnicodeChar")
@@ -165,24 +220,31 @@ func TestShortcutRulesCoverWhatNTFSTakesForTheName(t *testing.T) {
 		v, _, _ := proc.Call(uintptr(r))
 		return rune(uint16(v))
 	}
-	for _, name := range engine.ShortcutNames() {
+	for _, name := range []string{"My Music", "My Pictures", "My Videos", "Eigene Musik", "Ma musique", "Mes images", "Mes vidéos"} {
 		mkdir(t, filepath.Join(d, name))
 		if _, err := os.Stat(filepath.Join(d, strings.ToLower(name))); err != nil {
 			t.Fatalf("this drive does not ignore capitals: %v", err)
 		}
-		rule := regexp.MustCompile("^(?:(?i)" + name + ")$")
-		for i, letter := range name { // the names are ASCII
+		rule := regexp.MustCompile("^(?:(?i)" + regexp.QuoteMeta(name) + ")$")
+		for i, letter := range name {
 			want := upper(letter)
 			for r := rune(1); r <= 0xFFFF; r++ {
 				if r == letter || upper(r) != want {
 					continue
 				}
-				other := name[:i] + string(r) + name[i+1:]
+				other := name[:i] + string(r) + name[i+utf8.RuneLen(letter):]
 				_, err := os.Stat(filepath.Join(d, other))
 				t.Logf("%q (U+%04X) is %q: %v, left out: %v", other, r, name, err == nil, rule.MatchString(other))
 				if err == nil && !rule.MatchString(other) {
 					t.Errorf("%q is %q on this drive and is not left out", other, name)
 				}
+			}
+		}
+		// An é written as e and an accent is another name here: a cloud folder
+		// of it does not reach the junction, though no rule matches it.
+		if decomposed := strings.ReplaceAll(name, "é", "e\u0301"); decomposed != name {
+			if _, err := os.Stat(filepath.Join(d, decomposed)); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%q is %q on this drive: %v", decomposed, name, err)
 			}
 		}
 	}

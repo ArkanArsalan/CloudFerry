@@ -8,7 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -80,9 +80,10 @@ func needPaths(pr engine.LinkRequest) error {
 // ignoreMatcher reports whether the pair's ignore patterns (the "- pattern"
 // lines of its filters file) match a top-level folder name.
 func ignoreMatcher(filters []byte) func(string) bool {
+	// The "{{...}}" lines at the start are the shortcuts of Windows, by name.
+	shortcuts := engine.ShortcutRuleNames(filters)
 	var pats []string
-	var exprs []*regexp.Regexp // the "{{...}}" lines, which only CloudFerry writes
-	for _, line := range strings.Split(string(filters), "\n") {
+	for _, line := range strings.Split(string(engine.SetShortcutRules(filters, nil)), "\n") {
 		p, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "- ")
 		if !ok || p == "" || strings.HasSuffix(p, "/**") {
 			continue
@@ -91,19 +92,11 @@ func ignoreMatcher(filters []byte) func(string) bool {
 		if strings.Contains(p, "/") {
 			continue
 		}
-		if inner, ok := strings.CutPrefix(p, "{{"); ok && strings.HasSuffix(inner, "}}") {
-			if re, err := regexp.Compile("^(?:" + strings.TrimSuffix(inner, "}}") + ")$"); err == nil {
-				exprs = append(exprs, re)
-				continue
-			}
-		}
 		pats = append(pats, p)
 	}
 	return func(name string) bool {
-		for _, re := range exprs {
-			if re.MatchString(name) {
-				return true
-			}
+		if slices.ContainsFunc(shortcuts, func(s string) bool { return strings.EqualFold(s, name) }) {
+			return true
 		}
 		for _, p := range pats {
 			if ok, _ := path.Match(p, name); ok {

@@ -13,6 +13,7 @@ import (
 // systemLines are the lines Windows adds to every filters file.
 const systemLines = "- [Nn][Tt][Uu][Ss][Ee][Rr].[Dd][Aa][Tt]*\n- [Nn][Tt][Uu][Ss][Ee][Rr].[Dd][Aa][Tt]*/**\n" +
 	"- [Nn][Tt][Uu][Ss][Ee][Rr].[Ii][Nn][Ii]\n- [Nn][Tt][Uu][Ss][Ee][Rr].[Ii][Nn][Ii]/**\n" +
+	"- [Nn][Tt][Uu][Ss][Ee][Rr].[Pp][Oo][Ll]\n- [Nn][Tt][Uu][Ss][Ee][Rr].[Pp][Oo][Ll]/**\n" +
 	"- [Dd][Ee][Ss][Kk][Tt][Oo][Pp].[Ii][Nn][Ii]\n- [Dd][Ee][Ss][Kk][Tt][Oo][Pp].[Ii][Nn][Ii]/**\n" +
 	"- [Tt][Hh][Uu][Mm][Bb][Ss].[Dd][Bb]\n- [Tt][Hh][Uu][Mm][Bb][Ss].[Dd][Bb]/**\n" +
 	"- ~$*\n- ~$*/**\n"
@@ -41,8 +42,8 @@ func TestWindowsFiltersContent(t *testing.T) {
 // deleted, in any spelling, at the first link and at a sync.
 func TestWindowsSystemFilesStayAsTheyAre(t *testing.T) {
 	e := newReal(t)
-	localOnly := []string{"NTUSER.DAT", "ntuser.dat.LOG1", "Ntuser.Ini", "sub/DESKTOP.INI", "sub/thumbs.db", "sub/~$doc.docx"}
-	cloudOnly := []string{"ntuser.ini", "NTUSER.DAT{01}.TM.blf", "desktop.ini", "Thumbs.DB", "~$other.xlsx"}
+	localOnly := []string{"NTUSER.DAT", "ntuser.dat.LOG1", "Ntuser.Ini", "NTUSER.POL", "sub/DESKTOP.INI", "sub/thumbs.db", "sub/~$doc.docx"}
+	cloudOnly := []string{"ntuser.ini", "ntuser.pol", "NTUSER.DAT{01}.TM.blf", "desktop.ini", "Thumbs.DB", "~$other.xlsx"}
 	for _, f := range localOnly {
 		e.write(e.local, f, "local "+f)
 	}

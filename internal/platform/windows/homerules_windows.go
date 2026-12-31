@@ -93,29 +93,91 @@ func refuseMoved(name, abs string, known func() (map[string]string, error)) stri
 	return ""
 }
 
-// HiddenLinks returns those of names that lie directly in dir as a hidden
-// system junction or link, as Windows makes them for old programs.
-func HiddenLinks(dir string, names []string) ([]string, error) {
+// The folders of the user that the shortcuts Windows keeps in Documents for old
+// programs lead to.
+var shortcutTargets = []string{"Music", "Pictures", "Videos"}
+
+// readLink reads where a junction leads without following it; a variable so a
+// test can make it fail.
+var readLink = os.Readlink
+
+// Shortcuts names the hidden shortcuts that Windows keeps for old programs
+// directly in dir (Documents\My Music): hidden system junctions to the user's
+// own Music, Pictures or Videos folder. Windows translates their names, so only
+// where they lead tells them apart. One whose target cannot be read is none.
+func Shortcuts(dir string) ([]string, error) { return shortcuts(dir, os.Environ(), KnownFolders) }
+
+func shortcuts(dir string, environ []string, known func() (map[string]string, error)) ([]string, error) {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot check %s: %w", dir, err)
+	}
+	own := ownFolders(environ, known)
 	var out []string
-	for _, n := range names {
-		p := filepath.Join(dir, n)
-		_, attrs, err := fileAttributes(p)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && attrs&hiddenOrSystem != hiddenOrSystem {
+	for _, e := range ents {
+		if e.Type()&os.ModeIrregular == 0 { // how Go reports a junction
 			continue
 		}
-		if err != nil {
-			return nil, fmt.Errorf("cannot check %s: %w", p, err)
-		}
-		surrogate, isDir, err := standsForAnother(p)
+		p := filepath.Join(dir, e.Name())
+		ok, err := hiddenJunction(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("cannot check %s: %w", p, err)
 		}
-		if surrogate && isDir {
-			out = append(out, n)
+		if !ok {
+			continue
+		}
+		if target, err := readLink(p); err == nil && own[config.PathKey(config.LongPath(target))] {
+			out = append(out, e.Name())
 		}
 	}
 	return out, nil
+}
+
+// ownFolders are the places of the user's shortcutTargets, as config.PathKey of
+// their long names: directly in the profile, where a shortcut still leads after
+// the user moved a folder, and where Windows keeps them now.
+func ownFolders(environ []string, known func() (map[string]string, error)) map[string]bool {
+	out := map[string]bool{}
+	add := func(p string) {
+		if filepath.IsAbs(p) {
+			out[config.PathKey(config.LongPath(p))] = true
+		}
+	}
+	folders, err := known() // without an answer only the usual places count
+	home := envValue(environ, "USERPROFILE")
+	for _, name := range shortcutTargets {
+		if home != "" {
+			add(filepath.Join(home, name))
+		}
+		if err == nil {
+			add(folders[name])
+		}
+	}
+	return out
+}
+
+// hiddenJunction reports whether the entry at p is a hidden system junction to a
+// folder. A symbolic link is not one.
+func hiddenJunction(p string) (bool, error) {
+	name, attrs, err := fileAttributes(p)
+	if err != nil {
+		return false, err
+	}
+	const want = windows.FILE_ATTRIBUTE_DIRECTORY | windows.FILE_ATTRIBUTE_REPARSE_POINT | hiddenOrSystem
+	if attrs&want != want {
+		return false, nil
+	}
+	var data windows.Win32finddata
+	h, err := windows.FindFirstFile(name, &data)
+	if err != nil {
+		return false, err
+	}
+	windows.FindClose(h)
+	return data.Reserved0 == windows.IO_REPARSE_TAG_MOUNT_POINT, nil
 }

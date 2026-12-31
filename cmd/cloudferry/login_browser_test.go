@@ -265,7 +265,7 @@ func TestRemoteNamesAndFilters(t *testing.T) {
 	}
 	if runtime.GOOS == "windows" { // the files of Windows are never synced
 		for _, p := range []string{"[Nn][Tt][Uu][Ss][Ee][Rr].[Dd][Aa][Tt]*", "[Nn][Tt][Uu][Ss][Ee][Rr].[Ii][Nn][Ii]",
-			"[Dd][Ee][Ss][Kk][Tt][Oo][Pp].[Ii][Nn][Ii]", "[Tt][Hh][Uu][Mm][Bb][Ss].[Dd][Bb]"} {
+			"[Nn][Tt][Uu][Ss][Ee][Rr].[Pp][Oo][Ll]", "[Dd][Ee][Ss][Kk][Tt][Oo][Pp].[Ii][Nn][Ii]", "[Tt][Hh][Uu][Mm][Bb][Ss].[Dd][Bb]"} {
 			golden += "- " + p + "\n- " + p + "/**\n"
 		}
 	}

@@ -92,37 +92,56 @@ func junctionStillThere(t *testing.T, link string) {
 // they, not lines of the test, keep the target of a junction safe.
 func throughJunctions(e *realEnv) {
 	e.runner.InnerMounts = winplatform.InnerMounts
-	e.runner.Shortcuts = func(dir string) ([]string, error) { return winplatform.HiddenLinks(dir, engine.ShortcutNames()) }
+	e.runner.Shortcuts = winplatform.Shortcuts
 }
 
-// musicJunction puts the shortcut "My Music" into the local folder, with a song
-// in its target, and returns a check that neither was touched.
+// shortcut is one that Windows keeps in Documents in some language: its name and
+// the folder of the profile it leads to.
+type shortcut struct{ name, folder string }
+
+// makeShortcuts puts the shortcuts into the local folder, each with a song in its
+// target, and returns a check that no target and no junction changed.
+func makeShortcuts(t *testing.T, e *realEnv, list ...shortcut) (untouched func(step string)) {
+	t.Helper()
+	var checks []func(step string)
+	for _, sc := range list {
+		target := filepath.Join(os.Getenv("USERPROFILE"), sc.folder) // newReal's own profile
+		if err := os.MkdirAll(target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(target, "song.txt"), []byte("song"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(e.local, sc.name)
+		compatJunction(t, link, target)
+		checks = append(checks, func(step string) {
+			t.Helper()
+			if got := listTree(t, target); !slices.Equal(got, []string{"song.txt=song"}) {
+				t.Errorf("%s: the target of %q changed: %v", step, sc.name, got)
+			}
+			junctionStillThere(t, link)
+		})
+	}
+	return func(step string) {
+		t.Helper()
+		for _, check := range checks {
+			check(step)
+		}
+	}
+}
+
+// musicJunction puts the shortcut "My Music" into the local folder.
 func musicJunction(t *testing.T, e *realEnv) (music string, untouched func(step string)) {
 	t.Helper()
-	music = filepath.Join(filepath.Dir(e.local), "Music")
-	if err := os.Mkdir(music, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(music, "song.txt"), []byte("song"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(e.local, "My Music")
-	compatJunction(t, link, music)
-	return music, func(step string) {
-		t.Helper()
-		if got := listTree(t, music); !slices.Equal(got, []string{"song.txt=song"}) {
-			t.Errorf("%s: the target of the junction changed: %v", step, got)
-		}
-		junctionStillThere(t, link)
-	}
+	return filepath.Join(os.Getenv("USERPROFILE"), "Music"), makeShortcuts(t, e, shortcut{"My Music", "Music"})
 }
 
-// ofTheName lists what the cloud holds under the junction's name, in any
-// spelling.
-func ofTheName(t *testing.T, e *realEnv) []string {
+// underName lists what root holds under the top folder name, in any spelling.
+func underName(t *testing.T, root, name string) []string {
 	t.Helper()
-	return slices.DeleteFunc(listTree(t, e.remote), func(p string) bool {
-		return !strings.HasPrefix(strings.ToLower(p), "my music")
+	return slices.DeleteFunc(listTree(t, root), func(p string) bool {
+		first, _, _ := strings.Cut(p, "/")
+		return !strings.EqualFold(first, name)
 	})
 }
 
@@ -133,8 +152,25 @@ func ofTheName(t *testing.T, e *realEnv) []string {
 // product's own checks the link leaves the name out, in any spelling.
 func TestWindowsBisyncAndCompatibilityJunctions(t *testing.T) {
 	t.Run("no rule", junctionWithoutRule)
-	for _, name := range []string{"My Music", "my music"} {
-		t.Run("left out by the link: "+name, func(t *testing.T) { junctionLeftOut(t, name) })
+	for _, c := range []struct {
+		name  string
+		list  []shortcut
+		cloud []string // the spelling of each shortcut's cloud folder
+		own   []string // files in the cloud that only look like they are under one
+	}{
+		{"English", []shortcut{{"My Music", "Music"}, {"My Videos", "Videos"}}, []string{"My Music", "MY VIDEOS"},
+			[]string{"My Pictures/own.txt"}},
+		{"English, other capitals", []shortcut{{"My Music", "Music"}}, []string{"my music"}, nil},
+		{"German", []shortcut{{"Eigene Bilder", "Pictures"}, {"Eigene Musik", "Music"}, {"Eigene Videos", "Videos"}},
+			[]string{"EIGENE BILDER", "eigene musik", "Eigene Videos"}, []string{"My Music/own.txt"}},
+		{"French", []shortcut{{"Ma musique", "Music"}, {"Mes images", "Pictures"}, {"Mes vidéos", "Videos"}},
+			[]string{"MA MUSIQUE", "Mes images", "MES VIDÉOS"},
+			// é written as e and an accent is another folder on NTFS.
+			[]string{"Mes vide\u0301os/own.txt"}},
+		{"a name with a dot and brackets", []shortcut{{"Musik (alt) [1.0]", "Music"}}, []string{"musik (ALT) [1.0]"},
+			[]string{"Musik (alt) 1.0/own.txt", "Musik alt [1a0]/own.txt"}},
+	} {
+		t.Run("left out by the link: "+c.name, func(t *testing.T) { junctionLeftOut(t, c.list, c.cloud, c.own) })
 	}
 }
 
@@ -189,7 +225,7 @@ func junctionWithoutRule(t *testing.T) {
 	}
 	syncJunction(t, e, "sync with changes")
 	untouched("sync with changes")
-	if got := ofTheName(t, e); len(got) != 0 {
+	if got := underName(t, e.remote, "My Music"); len(got) != 0 {
 		t.Errorf("the cloud got %v", got)
 	}
 
@@ -206,37 +242,54 @@ func junctionWithoutRule(t *testing.T) {
 	t.Logf("local: %v", listTree(t, e.local))
 }
 
-func junctionLeftOut(t *testing.T, name string) {
+func junctionLeftOut(t *testing.T, list []shortcut, spelled, own []string) {
 	e := newReal(t)
 	throughJunctions(e)
-	_, untouched := musicJunction(t, e)
+	untouchedTargets := makeShortcuts(t, e, list...)
 	e.write(e.local, "a.txt", "a")
 	e.write(e.remote, "c.txt", "c")
-	// Already there at the first link, and an empty folder of a name that has
-	// no shortcut here.
-	e.write(e.remote, name+"/from-cloud.txt", "cloud")
-	if err := os.MkdirAll(filepath.Join(e.remote, "MY VIDEOS", "empty"), 0o700); err != nil {
-		t.Fatal(err)
+	// Already there at the first link: a folder of each shortcut's name with a
+	// file and, for the first, an empty folder in it.
+	want := map[string][]string{}
+	for i, name := range spelled {
+		e.write(e.remote, name+"/from-cloud.txt", "cloud")
+		want[name] = []string{name + "/", name + "/from-cloud.txt=cloud"}
+		if i == 0 {
+			if err := os.MkdirAll(filepath.Join(e.remote, name, "empty"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			want[name] = []string{name + "/", name + "/empty/", name + "/from-cloud.txt=cloud"}
+		}
 	}
-	cloud := []string{name + "/", name + "/from-cloud.txt=cloud"}
+	for _, f := range own {
+		e.write(e.remote, f, "own")
+	}
+	var names []string
+	for _, sc := range list {
+		names = append(names, sc.name)
+	}
 	check := func(step string, res engine.Result) {
 		t.Helper()
-		untouched(step)
-		if got := ofTheName(t, e); !slices.Equal(got, cloud) {
-			t.Errorf("%s: the cloud folder of the name is %v, want %v", step, got, cloud)
+		untouchedTargets(step)
+		for _, name := range spelled {
+			if got := underName(t, e.remote, name); !slices.Equal(got, want[name]) {
+				t.Errorf("%s: the cloud folder %q is %v, want %v", step, name, got, want[name])
+			}
 		}
-		if e.exists(e.local, "MY VIDEOS") || !e.exists(e.remote, "MY VIDEOS/empty") {
-			t.Errorf("%s: a folder of a left out name was copied or removed", step)
+		for _, f := range own {
+			if !e.exists(e.local, f) {
+				t.Errorf("%s: %q did not sync", step, f)
+			}
 		}
-		if !slices.Contains(res.Skipped, "My Music") {
-			t.Errorf("%s: skipped %v", step, res.Skipped)
+		if !slices.Equal(res.Skipped, names) {
+			t.Errorf("%s: skipped %q, want %q", step, res.Skipped, names)
 		}
 	}
-	check("first link", linkThrough(t, e, "my music", "my videos"))
+	check("first link", linkThrough(t, e, names...))
 	check("sync without changes", syncJunction(t, e, "sync without changes"))
 	e.write(e.local, "b.txt", "b")
-	e.write(e.remote, name+"/later.txt", "later")
-	cloud = append(cloud, name+"/later.txt=later")
+	e.write(e.remote, spelled[0]+"/later.txt", "later")
+	want[spelled[0]] = append(want[spelled[0]], spelled[0]+"/later.txt=later")
 	if err := os.Remove(filepath.Join(e.remote, "c.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -258,11 +311,20 @@ func TestWindowsJunctionThatAppearsLaterStopsTheSync(t *testing.T) {
 	e.write(e.remote, "My Music/from-cloud.txt", "cloud")
 	_, err := e.runner.Sync(context.Background(), e.req(false))
 	var inner *engine.InnerMountError
-	if !errors.As(err, &inner) {
+	if !errors.As(err, &inner) || len(inner.Later) != 1 || !strings.Contains(err.Error(), "switch the folder off and on again") {
 		t.Errorf("sync: %v", err)
 	}
 	untouched("refused sync")
 	if e.read(e.remote, "My Music/from-cloud.txt") != "cloud" {
 		t.Error("the cloud file is gone")
+	}
+
+	e.work = filepath.Join(filepath.Dir(e.work), "w-again") // a new first link, as a switch-on makes
+	linkThrough(t, e, "My Music")
+	untouched("new first link")
+	syncJunction(t, e, "sync after the new first link")
+	untouched("sync after the new first link")
+	if e.read(e.remote, "My Music/from-cloud.txt") != "cloud" {
+		t.Error("the cloud file is gone after the new first link")
 	}
 }

@@ -340,7 +340,8 @@ func (e *Engine) checkHomeUnit(req engine.Request, st State, u Unit, pairFilters
 	}
 	if u.Folder == "" {
 		if err := checkRootFiles(want, rootFiltersFor(st, pairFilters)); err != nil {
-			return fmt.Sprintf("%v. Nothing was changed", err)
+			// An automatic run skips what stopped here: only a user's run looks again.
+			return fmt.Sprintf("%v. Nothing was changed; press Sync now to try again", err)
 		}
 	}
 	return ""
