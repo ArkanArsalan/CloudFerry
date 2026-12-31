@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"sync/atomic"
 	"time"
 )
 
@@ -123,6 +124,22 @@ func exitCode(ctx context.Context, d Daemon) (code int, ended bool) {
 		return code, true
 	case <-ctx.Done():
 		return 0, false
+	}
+}
+
+// oneAtATime shows a message without waiting for the user to close it, so that
+// the caller goes on trying. While one is open, further ones only go to the log.
+func oneAtATime(show func(message string)) func(string) {
+	var open atomic.Bool
+	return func(message string) {
+		if !open.CompareAndSwap(false, true) {
+			log.Print(message)
+			return
+		}
+		go func() {
+			defer open.Store(false)
+			show(message)
+		}()
 	}
 }
 
