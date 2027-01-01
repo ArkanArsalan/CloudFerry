@@ -212,7 +212,7 @@ func isMarker(p string) bool { return strings.Contains(p, MarkerName) }
 
 // A change of capitals on this computer after the check loses nothing: the file
 // stays here with its content, and the cloud has it again at the latest after
-// the next run.
+// the next run. In a link, every version stays here or in the trash.
 func TestWindowsCapitalsChangedInTheGapBesideNamesThatLookAlike(t *testing.T) {
 	for _, n := range []int{8, 100} {
 		t.Run(fmt.Sprintf("a run/%d files", n), func(t *testing.T) {
@@ -242,12 +242,19 @@ func TestWindowsCapitalsChangedInTheGapBesideNamesThatLookAlike(t *testing.T) {
 			changed(t, e.local, "report.txt", "mine")
 			changed(t, e.cloud, "report.txt", "theirs")
 			p := e.preview()
-			e.r.afterCheck = func() { move(t, e.local, "report.txt", "Report.txt") }
+			// The user writes a file and changes its capitals while the link
+			// compares and copies.
+			e.r.afterCheck = func() {
+				changed(t, e.local, "other000", "written since")
+				move(t, e.local, "other000", "Other000")
+			}
 			e.ran(e.apply(p), "the link")
 			e.r.afterCheck = nil
 			all := slices.Concat(listTree(t, e.local), listTree(t, e.trash))
-			if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, "=mine") }) {
-				t.Errorf("the version of this computer is gone: %v", all)
+			for _, want := range []string{"=mine", "=written since"} {
+				if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, want) }) {
+					t.Errorf("a version of this computer is gone, %q: %v", want, all)
+				}
 			}
 		})
 	}

@@ -852,6 +852,16 @@ func TestWindowsNewSpellingInTheGap(t *testing.T) {
 	}
 }
 
+// Windows keeps a "~" of a long name in its short name, which the check must know.
+func TestWindowsShortNameKeepsATilde(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "my~file long.txt")
+	short := shortName(t, filepath.Join(dir, "my~file long.txt"))
+	if !shortOf(short, "my~file long.txt") || !shortPath.MatchString(short) {
+		t.Errorf("short name %q", short)
+	}
+}
+
 // The rules for the gap keep a file out in every spelling that NTFS takes for
 // its name: none of the pairs of the disk is missing from theirs.
 func TestWindowsRulesTakeEveryPairOfNTFS(t *testing.T) {
@@ -873,19 +883,37 @@ func TestWindowsRulesTakeEveryPairOfNTFS(t *testing.T) {
 	}
 }
 
-// What the check costs on a folder of 1000 files.
+// What the check costs, and what it costs beside names that look alike, where
+// rules take the place of ignoreCapitals.
 func TestWindowsCostOfTheNameCheck(t *testing.T) {
-	e := newWinNames(t)
-	for i := range 1000 {
-		put(t, e.local, fmt.Sprintf("d%02d/file %03d.txt", i%20, i))
+	for _, files := range []int{1000, 20000} { // TEMPORARY: 20000 for one run
+		t.Run(fmt.Sprintf("%d files", files), func(t *testing.T) {
+			e := newWinNames(t)
+			gapClouds["drive"](e)
+			var names []string
+			for i := range files {
+				names = append(names, fmt.Sprintf("d%03d/file %05d.txt", i%(files/50), i))
+			}
+			e.both(names...)
+			e.linkNow()
+			costOfTheCheck(e, files, "no such names")
+			e.both(alikePairs["dotted I and i"]...)
+			e.ran(e.sync(), "with the pair")
+			costOfTheCheck(e, files, "with such names")
+		})
 	}
-	e.linkNow()
-	e.want(e.sync(), engine.OK, "a run with nothing to do")
-	const n = 5
+}
+
+func costOfTheCheck(e *winNames, files int, what string) {
+	t := e.t
+	t.Helper()
+	e.ran(e.sync(), "a run with nothing to do")
+	const n = 3
 	var listing, check, gap time.Duration
+	var args, size int
 	for range n {
 		start := time.Now()
-		list, stop, err := e.r.listNames(context.Background(), e.cloud, e.filters)
+		list, stop, err := e.r.listNames(context.Background(), e.dest, e.filters)
 		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}
@@ -900,25 +928,22 @@ func TestWindowsCostOfTheNameCheck(t *testing.T) {
 		}
 		check += time.Since(start)
 		start = time.Now()
-		_, remove, stop, err := e.r.gapArgs(context.Background(), e.local, e.filters, names)
+		more, remove, stop, err := e.r.gapArgs(context.Background(), e.local, e.filters, names)
 		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}
-		remove()
 		gap += time.Since(start)
-	}
-	here, _, err := e.r.listNames(context.Background(), e.local, e.filters)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept, err := keptOut(e.local, here, here)
-	if err != nil {
-		t.Fatal(err)
+		fi, err := os.Stat(more[len(more)-1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, args = int(fi.Size()), len(more)
+		remove()
 	}
 	start := time.Now()
-	e.want(e.sync(), engine.OK, "a run with nothing to do")
-	t.Logf("1000 files in 20 folders: the listing %v, the comparison %v, the rules for the gap (%d paths kept out) %v, the whole run %v",
-		listing/n, check/n, len(kept), gap/n, time.Since(start))
+	e.ran(e.sync(), "a run with nothing to do")
+	t.Logf("%d files, %s: the listing %v, the comparison %v, the rules for the gap (%d KiB, %d arguments) %v, the whole run %v",
+		files, what, listing/n, check/n, size/1024, args, gap/n, time.Since(start))
 	if (listing+check)/n > 20*time.Second {
 		t.Errorf("the check takes %v", (listing+check)/n)
 	}

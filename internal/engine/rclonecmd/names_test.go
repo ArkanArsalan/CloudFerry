@@ -3,6 +3,8 @@ package rclonecmd
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -169,6 +171,7 @@ func TestShortOf(t *testing.T) {
 		{"longfo~12", "Long Folder Name", false}, // more than eight characters
 		{"LONGF~12", "Long Folder Name", false},  // NTFS cuts to five here, which the start does not match
 		{"MYMUSI~1", "My Music", true},
+		{"MY~FIL~1.TXT", "my~file long.txt", true}, // a "~" of the long name stays
 		{"LONGRE~1.TXT", "Long Report Name.txtx", true},
 		{"LONGRE~1.DOC", "Long Report Name.txt", false},
 		{"GITIGN~1", ".gitignore", true},
@@ -207,13 +210,177 @@ func TestRespell(t *testing.T) {
 	for _, p := range []string{"SUB", "SUB/A.TXT", "B.txt", "C.txt"} {
 		now[engine.FoldName(p)] = p
 	}
-	respell(work, now)
+	if err := respell(work, now); err != nil {
+		t.Fatal(err)
+	}
 	want := strings.NewReplacer(`"Sub"`, `"SUB"`, `"Sub/a.txt"`, `"SUB/A.TXT"`, `"Sub/gone.txt"`, `"SUB/gone.txt"`,
 		`"b.txt"`, `"B.txt"`).Replace(listing) // c.txt stays: C.txt is taken
 	for f, want := range map[string]string{"x.path1.lst": want, "x.path2.lst": want, "x.path1.lst-old": want, "x.path1.lst-err": listing} {
 		if got, _ := os.ReadFile(filepath.Join(work, f)); string(got) != want {
 			t.Errorf("%s:\n%s\nwant\n%s", f, got, want)
 		}
+	}
+}
+
+// A listing that cannot take its new spelling stops the run: bisync never sees
+// one side with the new spelling and the other with the old one. The next run
+// rewrites what is left and goes on, with no copy and no delete.
+func TestRealListingsRewrittenInPartWaitForTheRest(t *testing.T) {
+	caseBlind(t)
+	e := newReal(t)
+	put(t, e.local, "Docs/1", "Docs/2", "Docs/3", "a.txt", "b.txt", "c.txt")
+	e.link()
+	e.want(e.sync(false), engine.OK)
+	for _, root := range []string{e.local, e.remote} {
+		for from, to := range map[string]string{"a.txt": "A.txt", "Docs": "DOCS"} {
+			if err := os.Rename(filepath.Join(root, from), filepath.Join(root, to)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	before := snapshot(t, e.local, e.remote, e.trash)
+	old := replaceListing
+	t.Cleanup(func() { replaceListing = old })
+	replaced := 0
+	replaceListing = func(from, to string) error {
+		if replaced > 0 {
+			return errors.New("the listing is locked")
+		}
+		replaced++
+		return old(from, to)
+	}
+	res := e.sync(false)
+	e.want(res, engine.Retryable)
+	if !strings.Contains(res.Message, "the listing is locked") || res.Copied != 0 || res.Deleted != 0 {
+		t.Errorf("%q, copied %d deleted %d", res.Message, res.Copied, res.Deleted)
+	}
+	if after := snapshot(t, e.local, e.remote, e.trash); !slices.Equal(after, before) {
+		t.Errorf("the stop changed files:\n%v\nwas\n%v", after, before)
+	}
+	if left, _ := filepath.Glob(filepath.Join(e.work, "*.cf-tmp")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	replaceListing = old
+	res = e.sync(false)
+	e.want(res, engine.OK)
+	if res.Copied != 0 || res.Deleted != 0 {
+		t.Errorf("copied %d deleted %d", res.Copied, res.Deleted)
+	}
+	e.want(e.sync(false), engine.OK)
+	if after := snapshot(t, e.local, e.remote, e.trash); !slices.Equal(after, before) {
+		t.Errorf("files changed:\n%v\nwas\n%v", after, before)
+	}
+}
+
+// snapshot is every file, with its content, and folder under the roots.
+func snapshot(t *testing.T, roots ...string) []string {
+	t.Helper()
+	var out []string
+	for i, root := range roots {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || p == root {
+				return err
+			}
+			rel, _ := filepath.Rel(root, p)
+			line := fmt.Sprintf("%d:%s", i, filepath.ToSlash(rel))
+			if d.IsDir() {
+				out = append(out, line+"/")
+				return nil
+			}
+			b, err := os.ReadFile(p)
+			out = append(out, line+"="+string(b))
+			return err
+		})
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // no trash folder: nothing in it
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A folder that is gone, in the cloud or here, ends the run the same way where
+// capitals do not tell names apart as where they do: never as an empty folder.
+func TestRealGoneFolderEndsTheRunAsElsewhere(t *testing.T) {
+	for _, gone := range []string{"cloud", "local"} {
+		t.Run(gone, func(t *testing.T) {
+			var ends []string
+			for _, blind := range []bool{false, true} {
+				e := newReal(t)
+				put(t, e.local, "a.txt", "b.txt")
+				e.link()
+				e.want(e.sync(false), engine.OK)
+				old := engine.CaseBlind
+				engine.CaseBlind = blind
+				t.Cleanup(func() { engine.CaseBlind = old }) // also after a Fatal
+				if err := os.RemoveAll(map[string]string{"cloud": e.remote, "local": e.local}[gone]); err != nil {
+					t.Fatal(err)
+				}
+				res, err := e.runner.Sync(context.Background(), e.req(false))
+				if err == nil && res.Outcome != engine.AccessCheckFailed {
+					t.Errorf("%v %q", res.Outcome, res.Message)
+				}
+				engine.CaseBlind = old
+				end := fmt.Sprintf("%v %q %v", res.Outcome, res.Message, err)
+				ends = append(ends, strings.ReplaceAll(end, filepath.Dir(e.local), ""))
+			}
+			if ends[0] != ends[1] {
+				t.Errorf("where capitals tell names apart: %s\nwhere they do not: %s", ends[0], ends[1])
+			}
+		})
+	}
+}
+
+// A folder that holds only ignored files and folders is left out by one rule
+// (keptOut). That deletes nothing: the folders made and removed in it go the
+// same way as where no rule leaves them out.
+func TestRealRuledOutFolderDeletesNothing(t *testing.T) {
+	var ends [2][]string
+	for i, blind := range []bool{false, true} {
+		e := newReal(t)
+		put(t, e.local, "a.txt", "out/x.tmp", "out/empty/", "out/deep/er/", "bare/sub/")
+		e.link()
+		old := engine.CaseBlind
+		engine.CaseBlind = blind
+		t.Cleanup(func() { engine.CaseBlind = old }) // also after a Fatal
+		sync := func(step string) {
+			t.Helper()
+			for range 2 {
+				res := e.sync(false)
+				e.want(res, engine.OK)
+			}
+			ends[i] = append(ends[i], step+": "+strings.Join(snapshot(t, e.local, e.remote), " "))
+		}
+		sync("linked")
+		if blind { // the rule is there
+			here, _, err := e.runner.listNames(context.Background(), e.local, e.filters)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept, err := keptOut(e.local, here, here); err != nil || !slices.Contains(kept, "out") || !slices.Contains(kept, "bare") {
+				t.Fatalf("left out: %q %v", kept, err)
+			}
+		}
+		put(t, e.local, "out/here/", "bare/here/")
+		put(t, e.remote, "out/there/")
+		sync("made")
+		for _, p := range []string{filepath.Join(e.local, "out", "empty"), filepath.Join(e.remote, "out", "deep", "er"),
+			filepath.Join(e.remote, "bare", "sub")} {
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sync("removed")
+		engine.CaseBlind = old
+		want := []string{"0:.cloudferry-marker=m", "0:a.txt=a.txt", "0:bare/", "0:bare/here/", "0:out/", "0:out/deep/",
+			"0:out/here/", "0:out/there/", "0:out/x.tmp=out/x.tmp", "1:.cloudferry-marker=m", "1:a.txt=a.txt", "1:bare/",
+			"1:bare/here/", "1:out/", "1:out/deep/", "1:out/here/", "1:out/there/"}
+		if got := snapshot(t, e.local, e.remote); !slices.Equal(got, want) {
+			t.Errorf("left out %v:\n%q\nwant\n%q", blind, got, want)
+		}
+	}
+	if !slices.Equal(ends[0], ends[1]) {
+		t.Errorf("without the rules:\n%q\nwith them:\n%q", ends[0], ends[1])
 	}
 }
 
@@ -393,6 +560,38 @@ func TestHeldByLink(t *testing.T) {
 	}
 	if want := []string{"renamed", "theirs-wins"}; !slices.Equal(held, want) {
 		t.Errorf("held %v, want %v", held, want)
+	}
+}
+
+// A run that also failed for another reason keeps its outcome and message: a
+// held file does not hide it.
+func TestOnlyAHeldFileIsReportedAsOne(t *testing.T) {
+	old := patterns
+	t.Cleanup(func() { patterns = old })
+	patterns = append(slices.Clone(old), pattern{sig: sigInUse, text: "used by another program"})
+	line := func(msg string) string { return `{"level":"error","object":"a.txt","msg":"` + msg + `"}` }
+	held := []string{line("Failed to copy: failed to open source object: it is used by another program."),
+		line("not deleting files as there were IO errors"), line("Failed to copy: context canceled")}
+	for _, c := range []struct {
+		name, also string
+		want       engine.Outcome
+		message    string
+	}{
+		{"nothing else", "", engine.Retryable, `"a.txt" is open in another program`},
+		{"no room in the cloud", "Failed to copy: the storage quota has been exceeded", engine.Fatal, "quota"},
+		{"too many requests", "Error 403: userRateLimitExceeded", engine.Retryable, "Google is slowing things down"},
+		{"signed out", "couldn't fetch token: invalid_grant", engine.AuthRequired, AuthRequiredMessage},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			lines := held
+			if c.also != "" {
+				lines = append(slices.Clone(held), line(c.also))
+			}
+			res := newFake(t, scenario{Lines: lines, Exit: 7}).sync(context.Background())
+			if res.Outcome != c.want || !strings.Contains(res.Message, c.message) || res.InUse != (c.also == "") {
+				t.Errorf("%v %v %q", res.Outcome, res.InUse, res.Message)
+			}
+		})
 	}
 }
 

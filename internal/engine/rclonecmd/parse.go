@@ -58,6 +58,7 @@ type logState struct {
 	duplicateLocal         bool
 	resync                 bool   // the log is a resync's: set before the first line
 	onDuplicate            func() // called at that line, if set
+	otherError             bool   // an error line that no held file explains
 
 	copied, deleted, renamed int
 	statsTransfers           int // highest transfer count seen in a stats line
@@ -165,6 +166,9 @@ func (st *logState) add(raw string) {
 			continue
 		}
 		st.first[p.sig] = st.seq
+	}
+	if (level == "error" || level == "critical") && !ofHeldFile(errText) {
+		st.otherError = true
 	}
 	if st.first[sigDuplicate] == 0 && duplicateRe.MatchString(ll.Msg) {
 		st.first[sigDuplicate], st.duplicate = st.seq, ll.Object

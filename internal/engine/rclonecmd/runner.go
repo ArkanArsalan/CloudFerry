@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -246,7 +247,10 @@ func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args [
 	if stop != nil || err != nil {
 		return nil, nil, stop, err
 	}
-	respell(req.WorkDir, names.both)
+	if err := respell(req.WorkDir, names.both); err != nil {
+		slog.Warn("cannot rewrite the sync records after a change of capitals", "error", err)
+		return nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
+	}
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
 		return nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
@@ -345,7 +349,8 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors
 	res.ErrorPaths = st.errPaths
-	res.InUse = st.first[sigInUse] > 0
+	// A run that failed for another reason as well keeps its outcome and message.
+	res.InUse = st.first[sigInUse] > 0 && !st.otherError
 	if res.Outcome == engine.DeleteGuard {
 		res.WouldDelete = st.wouldDelete
 	}

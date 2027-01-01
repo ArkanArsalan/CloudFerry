@@ -4,7 +4,8 @@ package rclonecmd
 // item of this computer that bisync does not know by that path: the short name
 // of an item, or other capitals of an item that the filters keep out. bisync
 // takes such a path for a new file and writes it over that item, with no copy in
-// the trash. Every run on Windows therefore leaves these paths out.
+// the trash. Every run on Windows therefore leaves these paths out. A run that
+// cannot get ignoreCapitals leaves out every other spelling of a listed path too.
 
 import (
 	"context"
@@ -21,13 +22,6 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
-// shortShape is the shape of a short name that Windows makes: up to six
-// characters, "~", a number, and up to three more after a full stop.
-const shortShape = `[^/. ]{0,6}~[0-9]{1,6}(\.[^/. ]{0,3})?`
-
-// shortPath matches a path with a name of that shape in it.
-var shortPath = regexp.MustCompile(`(^|/)(` + shortShape + `)(/|$)`)
-
 // gapArgs are the arguments that guard a bisync of local against what appears
 // after its check, which found names. done removes what they refer to.
 func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names nameReport) (args []string, done func(), stop *engine.Result, err error) {
@@ -39,14 +33,17 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names n
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	file, err := tempRules(gapRules(here, names.cloud, kept))
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	rules := gapRules(here, names.cloud, kept)
 	// The check compared the names in the folders of the cloud. Those in a folder
 	// that only this computer has show in its listing alone.
 	if names.plain && !listedAlike(here) {
 		args = []string{ignoreCapitals}
+	} else { // nothing else stops a second spelling that appears from now on
+		rules += spellingRules(here, names.cloud)
+	}
+	file, err := tempRules(rules)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	// rclone reads these after the filters of the run, which keep the last word.
 	return append(args, "--filter-from", file), func() { os.Remove(file) }, nil, nil
@@ -132,6 +129,50 @@ func gapRules(here, cloud []Entry, kept []string) string {
 	fmt.Fprintf(&b, "- {{%s}}\n- {{%s}}/**\n", shortShape, shortShape)
 	ruleLines(&b, "- /{{(?i)", kept, "}}", "}}/**")
 	return b.String()
+}
+
+// spellingRules leave out every other spelling of the paths that a side has, so
+// that one that appears in the cloud after the check is not written over the file
+// on this computer. The listed paths are let through first and are never left
+// out, and so is what appears in a folder under the spelling it has. What is left
+// out is synced by a later run, or stops it by name. These rules come after those
+// of gapRules, which keep the last word.
+func spellingRules(here, cloud []Entry) string {
+	var all, dirs, files []string
+	for _, e := range slices.Concat(here, cloud) {
+		all = append(all, e.Name)
+		if e.IsDir {
+			dirs = append(dirs, e.Name)
+		} else {
+			files = append(files, e.Name)
+		}
+	}
+	all, dirs, files = distinct(all), distinct(dirs), distinct(files)
+	var b strings.Builder
+	ruleLines(&b, "+ /{{", all, "}}")
+	ruleLines(&b, "- /{{(?i)", files, "}}{{(?s:/.*)?}}")
+	ruleLines(&b, "- /{{(?i)", dirs, "}}")
+	// What is new under another spelling of a folder must not pass as new in the
+	// folder above it: the deepest folders come first.
+	depth := func(p string) int { return strings.Count(p, "/") }
+	slices.SortStableFunc(dirs, func(a, b string) int { return depth(b) - depth(a) })
+	for len(dirs) > 0 {
+		n := 1
+		for n < len(dirs) && depth(dirs[n]) == depth(dirs[0]) {
+			n++
+		}
+		ruleLines(&b, "+ /{{", dirs[:n], "}}{{(?s:/.*)}}")
+		ruleLines(&b, "- /{{(?i)", dirs[:n], "}}{{(?s:/.*)}}")
+		dirs = dirs[n:]
+	}
+	return b.String()
+}
+
+// distinct sorts paths and drops the repeats. Paths of one folder then share a
+// rule and its start, which keeps matching quick.
+func distinct(paths []string) []string {
+	slices.Sort(paths)
+	return slices.Compact(paths)
 }
 
 // ruleSize keeps a line of the rules well under the 64 KiB that rclone reads.

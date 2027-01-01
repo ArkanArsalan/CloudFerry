@@ -13,13 +13,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
-	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -353,118 +350,4 @@ func (c *nameCheck) shortPair(rel string, missing []string) string {
 		}
 	}
 	return ""
-}
-
-// shortNameRe is the shape of an 8.3 name that Windows makes: up to six
-// characters, "~", a number, and up to three more after a full stop.
-var shortNameRe = regexp.MustCompile(`^([^. ~]{1,6})~([0-9]{1,6})(\.[^. ]{1,3})?$`)
-
-// shortOf reports whether short can be the 8.3 name Windows gives long. NTFS
-// takes the first six characters without spaces and full stops and the first
-// three after the last full stop; after four such names, two characters and
-// four hex digits of a hash stand before the "~". A name that fits 8.3 already
-// gets no short name.
-func shortOf(short, long string) bool {
-	m := shortNameRe.FindStringSubmatch(engine.FoldName(short))
-	if m == nil || len([]rune(m[1]))+len(m[2])+1 > 8 || fits83(long) {
-		return false
-	}
-	clean := strings.NewReplacer(" ", "", "+", "_", ",", "_", ";", "_", "=", "_", "[", "_", "]", "_")
-	stem := strings.TrimLeft(clean.Replace(engine.FoldName(long)), ".")
-	ext := ""
-	if i := strings.LastIndex(stem, "."); i >= 0 {
-		stem, ext = stem[:i], "."+first(stem[i+1:], 3)
-	}
-	stem = strings.ReplaceAll(stem, ".", "")
-	prefix := m[1]
-	if m[3] != ext {
-		return false
-	}
-	if prefix == first(stem, 6) {
-		return true
-	}
-	start, hash := first(stem, 2), strings.TrimPrefix(prefix, first(stem, 2))
-	_, err := strconv.ParseUint(hash, 16, 16)
-	return strings.HasPrefix(prefix, start) && len(hash) == 4 && err == nil
-}
-
-// fits83 reports whether name is a valid 8.3 name as it is.
-func fits83(name string) bool {
-	stem, ext, _ := strings.Cut(name, ".")
-	return stem != "" && len([]rune(stem)) <= 8 && len([]rune(ext)) <= 3 && !strings.ContainsAny(name, " +,;=[]") && !strings.Contains(ext, ".")
-}
-
-// first is the first n characters of s.
-func first(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n])
-	}
-	return s
-}
-
-// listedRe matches an entry of a bisync listing: flags, size, hash, id, time and
-// the quoted name.
-var listedRe = regexp.MustCompile(`^(\S) +(-?[0-9]+) \S+ \S+ (\S+) (".*")$`)
-
-// respell gives the prior listings of workDir the spelling that an item now has
-// on both sides (now: folded path -> path). bisync would take a change of
-// capitals for a delete and a new file, and the delete guard would stop it for
-// good. Entries are renamed only, never added or dropped. A listing that cannot
-// be read or rewritten is left as it is: the worst case is a guard stop, never
-// a lost file.
-func respell(workDir string, now map[string]string) {
-	for _, pat := range []string{"*.path1.lst", "*.path2.lst", "*.path1.lst-old", "*.path2.lst-old"} {
-		files, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(workDir), pat))
-		for _, f := range files {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				continue
-			}
-			out, changed := respellListing(string(b), now)
-			if !changed {
-				continue
-			}
-			tmp := f + ".cf-tmp"
-			if os.WriteFile(tmp, []byte(out), 0o600) != nil || fsutil.Replace(tmp, f) != nil {
-				os.Remove(tmp)
-			}
-		}
-	}
-}
-
-func respellListing(listing string, now map[string]string) (out string, changed bool) {
-	lines := strings.SplitAfter(listing, "\n")
-	taken := map[string]bool{}
-	names := make([]string, len(lines))
-	for i, line := range lines {
-		if m := listedRe.FindStringSubmatch(strings.TrimRight(line, "\r\n")); m != nil {
-			names[i], _ = strconv.Unquote(m[4])
-			taken[names[i]] = true
-		}
-	}
-	for i, name := range names {
-		if name == "" {
-			continue
-		}
-		to := spelled(name, now)
-		if to == name || taken[to] {
-			continue
-		}
-		taken[to] = true
-		lines[i] = lines[i][:strings.IndexByte(lines[i], '"')] + strconv.Quote(to) + "\n"
-		changed = true
-	}
-	return strings.Join(lines, ""), changed
-}
-
-// spelled is name with the longest start of it that both sides have now spelled
-// as they spell it.
-func spelled(name string, now map[string]string) string {
-	parts := strings.Split(name, "/")
-	for n := len(parts); n > 0; n-- {
-		if s, ok := now[engine.FoldName(strings.Join(parts[:n], "/"))]; ok {
-			return strings.Join(append(strings.Split(s, "/"), parts[n:]...), "/")
-		}
-	}
-	return name
 }

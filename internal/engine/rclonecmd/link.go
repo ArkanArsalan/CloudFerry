@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -249,7 +250,8 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	}
 	// D-051: the older version of each file changed on both sides goes to the
 	// trash first. Nothing is overwritten before its old content is saved.
-	if err := r.saveReplaced(ctx, req, now.Replaced); err != nil {
+	keepLocal := engine.CaseBlind && !slices.Contains(more, ignoreCapitals)
+	if err := r.saveReplaced(ctx, req, now.Replaced, keepLocal); err != nil {
 		return engine.Result{}, err
 	}
 	for _, from := range sortedKeys(now.LocalRenames) {
@@ -868,14 +870,17 @@ func token(p *engine.Preview, times map[string]fileTimes) string {
 // the resync, which lets the cloud win every remaining difference:
 //   - cloud newer: nothing to do here. The resync downloads the cloud version and
 //     --backup-dir1 moves the overwritten local file into the trash (pinned by a
-//     real-rclone test); a failed resync leaves the local file in place.
+//     real-rclone test); a failed resync leaves the local file in place. With
+//     keepLocal a copy of the local file goes to the trash first: a resync that
+//     leaves other spellings out (spellingRules) would write over a file that got
+//     other capitals since the check without seeing it.
 //   - local newer: the cloud (older) version is downloaded into a new trash run
 //     and checked, and only then the local file is uploaded over it. The resync
 //     then finds the two sides equal.
 //
 // Nothing is deleted. On any error it stops: what was already done is safe
 // (every overwritten version is in the trash), and previewing again is fine.
-func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files []engine.Replace) error {
+func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files []engine.Replace, keepLocal bool) error {
 	if len(files) == 0 {
 		return nil
 	}
@@ -889,29 +894,37 @@ func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files
 			return fmt.Errorf("rclonecmd: refusing the path %q", f.Path)
 		}
 		local := filepath.Join(req.Local, filepath.FromSlash(f.Path))
+		cloud := strings.TrimRight(req.Dest, "/") + "/" + f.Path
+		older, what := cloud, "the cloud version of "+f.Path // the version that goes to the trash
 		switch f.Newer {
 		case engine.SideCloud: // the resync downloads it; the local file goes to the trash via --backup-dir1
+			if !keepLocal {
+				continue
+			}
+			older, what = local, "the version of "+f.Path+" on this computer"
 		case engine.SideLocal: // the cloud file is the older one
-			saved := filepath.Join(dir, filepath.FromSlash(f.Path))
-			cloud := strings.TrimRight(req.Dest, "/") + "/" + f.Path
-			if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
-				return err
-			}
-			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", cloud, saved); err != nil {
-				return err
-			} else if exit != 0 {
-				return signInOr(exit, errOut, fmt.Errorf("rclonecmd: saving the cloud version of %s in the trash failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
-			}
-			if fi, err := os.Lstat(saved); err != nil || !fi.Mode().IsRegular() {
-				return fmt.Errorf("rclonecmd: the cloud version of %s was not saved in the trash; nothing was overwritten", f.Path)
-			}
-			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", local, cloud); err != nil {
-				return err
-			} else if exit != 0 {
-				return signInOr(exit, errOut, fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
-			}
 		default:
 			return fmt.Errorf("rclonecmd: no newer side for %s", f.Path)
+		}
+		saved := filepath.Join(dir, filepath.FromSlash(f.Path))
+		if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
+			return err
+		}
+		if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", older, saved); err != nil {
+			return err
+		} else if exit != 0 {
+			return signInOr(exit, errOut, fmt.Errorf("rclonecmd: saving %s in the trash failed (exit %d): %s", what, exit, strings.TrimSpace(plainLog(errOut))))
+		}
+		if fi, err := os.Lstat(saved); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("rclonecmd: %s was not saved in the trash; nothing was overwritten", what)
+		}
+		if f.Newer == engine.SideCloud {
+			continue
+		}
+		if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", local, cloud); err != nil {
+			return err
+		} else if exit != 0 {
+			return signInOr(exit, errOut, fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
 		}
 	}
 	return nil

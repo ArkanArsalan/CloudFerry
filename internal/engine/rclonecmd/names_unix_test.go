@@ -5,9 +5,6 @@ package rclonecmd
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,31 +123,4 @@ func TestRealTwinsOnlyHereAreNotTakenForNewOnes(t *testing.T) {
 	if res.Recheck || !strings.Contains(res.Message, "on this computer") {
 		t.Errorf("%v %q", res.Recheck, res.Message)
 	}
-}
-
-// snapshot is every file, with its content, and folder under the roots.
-func snapshot(t *testing.T, roots ...string) []string {
-	t.Helper()
-	var out []string
-	for i, root := range roots {
-		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || p == root {
-				return err
-			}
-			rel, _ := filepath.Rel(root, p)
-			line := fmt.Sprintf("%d:%s", i, filepath.ToSlash(rel))
-			if d.IsDir() {
-				out = append(out, line+"/")
-				return nil
-			}
-			b, err := os.ReadFile(p)
-			out = append(out, line+"="+string(b))
-			return err
-		})
-		if err != nil && !errors.Is(err, fs.ErrNotExist) { // no trash folder: nothing in it
-			t.Fatal(err)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
