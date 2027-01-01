@@ -210,6 +210,13 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		if r.afterCheck != nil {
 			r.afterCheck()
 		}
+		// The listings of the check take long, and rclone writes through a
+		// junction that it does not list: look again for one made meanwhile.
+		if !req.TopLevelOnly {
+			if err := r.checkMounts(req.Local, req.FiltersFile); err != nil {
+				return engine.Result{}, err
+			}
+		}
 	}
 	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {

@@ -324,6 +324,12 @@ func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, name
 		}
 		defer remove()
 		more = args
+		// As in Sync: a junction may have been made since the first look.
+		if !req.TopLevelOnly {
+			if err := r.checkMounts(req.Local, req.FiltersFile); err != nil {
+				return engine.Result{}, false, err
+			}
+		}
 	}
 	res, err = r.resyncOnce(ctx, req, more...)
 	return res, true, err
