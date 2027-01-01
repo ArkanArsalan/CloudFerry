@@ -7,6 +7,7 @@ package rclonecmd
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
@@ -289,13 +290,187 @@ var foldingClouds = map[string]func(dir string) string{
 	"icloud":   func(dir string) string { return ":local,case_sensitive=true:" + dir },
 }
 
+// Large, so that writing one takes far longer than stopping rclone, and of one
+// length, so that bisync compares two of them before it writes.
+var bigMine, bigTheirs = strings.Repeat("mine\n", 1<<20), strings.Repeat("them\n", 1<<20)
+
+// apartCase is a change after the check of a run that leaves the sides with two
+// spellings of one name.
+type apartCase struct {
+	name         string
+	files        []string        // in the folder at the last sync
+	set          func(*winNames) // further files of the last sync
+	before       func(*winNames) // a change that waits for the run
+	gap          func(*winNames) // happens after the check
+	local, cloud string          // the spellings that the next run names
+	fix          func(*winNames) // the user spells them alike again
+	keep         []string        // contents that stay somewhere
+	dirs         []string        // folders that stay on both sides
+}
+
+var apartCases = func() []apartCase {
+	inCloud := func(content string) func(*winNames) {
+		return func(e *winNames) {
+			if content != "" {
+				changed(e.t, e.cloud, "report.txt", content)
+			}
+			move(e.t, e.cloud, "report.txt", "Report.txt")
+		}
+	}
+	here := func(e *winNames) { move(e.t, e.local, "report.txt", "Report.txt") }
+	edit := func(rel string) func(*winNames) {
+		return func(e *winNames) { changed(e.t, e.local, rel, bigMine) }
+	}
+	cloudBack := func(from, to string) func(*winNames) {
+		return func(e *winNames) { spell(e.t, e.cloud, from, to) }
+	}
+	localBack := func(e *winNames) { spell(e.t, e.local, "Report.txt", "report.txt") }
+	folder := func(e *winNames) { move(e.t, e.cloud, "docs", "DOCS") }
+	report, docs := []string{"report.txt"}, []string{"docs/a.txt", "docs/b.txt"}
+	return []apartCase{
+		{name: "renamed and changed in the cloud, changed here", files: report, before: edit("report.txt"),
+			gap: inCloud(bigTheirs), local: "report.txt", cloud: "Report.txt",
+			fix: cloudBack("Report.txt", "report.txt"), keep: []string{bigMine, bigTheirs}},
+		{name: "renamed and changed in the cloud", files: report, gap: inCloud(bigTheirs),
+			local: "report.txt", cloud: "Report.txt", fix: cloudBack("Report.txt", "report.txt"),
+			keep: []string{"report.txt", bigTheirs}},
+		{name: "renamed in the cloud", files: report, gap: inCloud(""), local: "report.txt", cloud: "Report.txt",
+			fix: cloudBack("Report.txt", "report.txt"), keep: report},
+		{name: "new here, then new in the cloud", before: edit("plan.txt"),
+			gap:   func(e *winNames) { changed(e.t, e.cloud, "Plan.txt", bigTheirs) },
+			local: "plan.txt", cloud: "Plan.txt", fix: cloudBack("Plan.txt", "plan.txt"),
+			keep: []string{bigMine, bigTheirs}},
+		{name: "new on both sides", gap: func(e *winNames) {
+			changed(e.t, e.local, "notes.txt", bigMine)
+			changed(e.t, e.cloud, "Notes.txt", bigTheirs)
+		}, local: "notes.txt", cloud: "Notes.txt", fix: cloudBack("Notes.txt", "notes.txt"),
+			keep: []string{bigMine, bigTheirs}},
+		{name: "folder renamed in the cloud, a file changed here", files: docs,
+			set:    func(e *winNames) { changed(e.t, e.local, "docs/a.txt", bigTheirs) },
+			before: edit("docs/a.txt"), gap: folder, local: "docs", cloud: "DOCS",
+			fix: cloudBack("DOCS", "docs"), keep: []string{bigMine, "docs/b.txt"}},
+		{name: "folder renamed in the cloud", files: docs, gap: folder, local: "docs", cloud: "DOCS",
+			fix: cloudBack("DOCS", "docs"), keep: docs},
+		{name: "empty folder renamed in the cloud", files: []string{"docs/sub/"}, gap: folder,
+			local: "docs", cloud: "DOCS", fix: cloudBack("DOCS", "docs"), dirs: []string{"docs/sub"}},
+		{name: "renamed here", files: report, gap: here, local: "Report.txt", cloud: "report.txt",
+			fix: localBack, keep: report},
+		{name: "renamed here, changed in the cloud", files: report,
+			before: func(e *winNames) { changed(e.t, e.cloud, "report.txt", bigTheirs) },
+			gap:    here, local: "Report.txt", cloud: "report.txt", fix: localBack,
+			keep: []string{"report.txt", bigTheirs}},
+	}
+}()
+
+// exact reports whether root has the item rel under just this spelling.
+func exact(t *testing.T, root, rel string) bool {
+	t.Helper()
+	return slices.ContainsFunc(listTree(t, root), func(p string) bool {
+		return p == rel+"/" || strings.HasPrefix(p, rel+"=")
+	})
+}
+
+// spell gives the item from of root the spelling to, as a user does to end a
+// stop. Where both are there, the second gets a name of its own.
+func spell(t *testing.T, root, from, to string) {
+	t.Helper()
+	switch {
+	case !exact(t, root, from):
+	case exact(t, root, to):
+		move(t, root, from, "second-"+to)
+	default:
+		move(t, root, from, to)
+	}
+}
+
+// brief is a snapshot with long contents cut to their length and a checksum, and
+// without what a killed rclone leaves half written.
+func brief(list []string) []string {
+	list = slices.DeleteFunc(list, func(p string) bool {
+		name, _, _ := strings.Cut(p, "=")
+		return strings.HasSuffix(name, ".partial")
+	})
+	for i, p := range list {
+		if name, content, ok := strings.Cut(p, "="); ok && len(content) > 100 {
+			sum := sha256.Sum256([]byte(content))
+			list[i] = fmt.Sprintf("%s=%d bytes %x", name, len(content), sum[:4])
+		}
+	}
+	return list
+}
+
+// runApart runs c on the linked folder of e. Every content stays and the folder
+// syncs again once the names are spelled alike. With stops, the run must also
+// stop before it writes anything, and the next one name both spellings.
+func (e *winNames) runApart(c apartCase, stops bool) {
+	t := e.t
+	t.Helper()
+	if c.before != nil {
+		c.before(e)
+	}
+	var seen []string
+	e.r.afterCheck = func() { c.gap(e); seen = brief(e.snapshot()) }
+	res := e.sync()
+	e.r.afterCheck = nil
+	if seen == nil {
+		t.Fatalf("the run stopped before the gap: %q", res.Message)
+	}
+	kept := func(step string) {
+		t.Helper()
+		for _, v := range c.keep {
+			if !holdsContent(t, v, e.local, e.cloud, e.trash) {
+				t.Errorf("%s: a version of %d bytes, %.20q, is gone: %v", step, len(v), v, brief(e.snapshot()))
+			}
+		}
+		for _, d := range c.dirs {
+			for _, root := range []string{e.local, e.cloud} {
+				if !slices.ContainsFunc(listTree(t, root), func(p string) bool { return strings.EqualFold(p, d+"/") }) {
+					t.Errorf("%s: the folder %s is gone: %v", step, d, brief(e.snapshot()))
+				}
+			}
+		}
+	}
+	untouched := func(step string) {
+		t.Helper()
+		if now := brief(e.snapshot()); stops && !slices.Equal(now, seen) {
+			t.Errorf("%s changed files:\n%v\nwas\n%v", step, now, seen)
+		}
+	}
+	t.Logf("the run: %v %q", res.Outcome, res.Message)
+	if stops && (res.Outcome != engine.DuplicateNames || !res.Recheck) {
+		t.Errorf("the run was not stopped: %v %q", res.Outcome, res.Message)
+	}
+	untouched("the run")
+	kept("the run")
+	res = e.sync()
+	t.Logf("the next run: %v %q", res.Outcome, res.Message)
+	apart := res.Outcome == engine.DuplicateNames && strings.Contains(res.Message, "on this computer and")
+	if want := fmt.Sprintf("%q on this computer and %q in the cloud", c.local, c.cloud); stops && (!apart || !strings.Contains(res.Message, want)) {
+		t.Errorf("the next run: %v %q, want %s", res.Outcome, res.Message, want)
+	}
+	untouched("the next run")
+	kept("the next run")
+	if apart {
+		c.fix(e)
+	}
+	res = e.sync()
+	t.Logf("spelled alike: %v %q", res.Outcome, res.Message)
+	if res.Outcome == engine.NeedsRelink && !stops { // the app offers it
+		e.unlink()
+		res = e.apply(e.preview())
+		t.Logf("linked again: %v %q", res.Outcome, res.Message)
+	}
+	e.ran(res, "spelled alike")
+	kept("spelled alike")
+	e.ran(e.sync(), "at last")
+	kept("at last")
+}
+
 // On iCloud Drive and OneDrive no second spelling can appear beside a file, and
-// a lookup in the cloud takes any capitals. A file that the cloud renames by
-// capitals while a re-link works must then be taken for that file: a rule that
+// a lookup in the cloud takes any capitals. A name that changes its capitals
+// there while a re-link or a run works must be taken for that item: a rule that
 // leaves the new spelling out lets this computer's version be written over it.
-// A run keeps the rule: without it the renamed file is written over this
-// computer's with no copy in the trash. rclone does not know that iCloud Drive
-// takes any capitals.
+// rclone does not know that iCloud Drive takes any capitals.
 func TestWindowsCapitalsChangedInTheCloudInTheGap(t *testing.T) {
 	// A re-link reaches a folder with such a pair only where rclone does not
 	// know that the cloud takes any capitals: elsewhere the preview refuses it.
@@ -323,37 +498,50 @@ func TestWindowsCapitalsChangedInTheCloudInTheGap(t *testing.T) {
 			t.Logf("the link: %v %q", res.Outcome, res.Message)
 			e.bothVersionsKept("the link")
 		})
-		// bisync sends this computer's version over the renamed file: only
-		// this computer's version is checked (a known limit of such folders).
-		t.Run(fmt.Sprintf("a run/icloud/%d files", n), func(t *testing.T) {
-			e := foldingCloud(t, foldingClouds["icloud"])
-			put(t, e.local, "report.txt")
-			others(e, n)
-			e.linkNow()
-			e.both(alikePairs["dotted I and i"]...)
-			e.ran(e.sync(), "with the pair")
-			changed(t, e.local, "report.txt", "mine")
-			gapped := false
-			e.r.afterCheck = func() {
-				changed(t, e.cloud, "report.txt", "theirs")
-				move(t, e.cloud, "report.txt", "Report.txt")
-				gapped = true
+	}
+	// A run in a folder where rclone may not ignore capitals is stopped.
+	for _, cloud := range []string{"icloud", "onedrive"} {
+		for _, c := range apartCases {
+			for _, n := range []int{8, 100} {
+				t.Run(fmt.Sprintf("a run/%s/%s/%d files", cloud, c.name, n), func(t *testing.T) {
+					e := foldingCloud(t, foldingClouds[cloud])
+					put(t, e.local, c.files...)
+					if c.set != nil {
+						c.set(e)
+					}
+					others(e, n)
+					e.linkNow()
+					e.both(alikePairs["dotted I and i"]...)
+					e.ran(e.sync(), "with the pair")
+					e.runApart(c, true)
+				})
 			}
-			res := e.sync()
-			e.r.afterCheck = nil
-			if !gapped {
-				t.Fatalf("the run stopped before the gap: %q", res.Message)
-			}
-			t.Logf("the run: %v %q", res.Outcome, res.Message)
-			if !holdsContent(t, "mine", e.local, e.trash) {
-				t.Errorf("the run: the version of this computer is gone: %v", listTree(t, e.local))
-			}
-			res = e.sync()
-			t.Logf("the next run: %v %q", res.Outcome, res.Message)
-			if !holdsContent(t, "mine", e.local, e.trash) {
-				t.Errorf("the next run: the version of this computer is gone: %v", listTree(t, e.local))
-			}
-		})
+		}
+	}
+}
+
+// Where rclone may ignore capitals, it pairs the two spellings itself. No
+// content is lost, whether the run is stopped or not.
+func TestWindowsCapitalsApartInTheGapOfAPlainRun(t *testing.T) {
+	for _, cloud := range []string{"drive", "onedrive", "icloud"} {
+		for _, c := range apartCases {
+			t.Run(cloud+"/"+c.name, func(t *testing.T) {
+				var e *winNames
+				if cloud == "drive" {
+					e = newWinNames(t)
+					gapClouds["drive"](e)
+				} else {
+					e = foldingCloud(t, foldingClouds[cloud])
+				}
+				put(t, e.local, c.files...)
+				if c.set != nil {
+					c.set(e)
+				}
+				others(e, 8)
+				e.linkNow()
+				e.runApart(c, false)
+			})
+		}
 	}
 }
 
