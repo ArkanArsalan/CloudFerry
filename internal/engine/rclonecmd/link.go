@@ -205,25 +205,26 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	} else if why != "" {
 		return engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why}, nil
 	}
-	var more []string
+	var names nameReport
+	keepLocal := false // see saveReplaced
 	if engine.CaseBlind {
 		if held := heldByLink(req.Local, p); len(held) > 0 {
 			return engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, linkAgain), InUse: true}, nil
 		}
-		names, stop, err := r.checkLink(ctx, req)
+		found, stop, err := r.checkLink(ctx, req)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
 		}
-		args, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+		args, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, found)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
 		}
-		defer remove()
-		more = args
+		remove() // the resync takes its rules from a later look at the folder
+		names, keepLocal = found, !slices.Contains(args, ignoreCapitals)
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
@@ -250,7 +251,6 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	}
 	// D-051: the older version of each file changed on both sides goes to the
 	// trash first. Nothing is overwritten before its old content is saved.
-	keepLocal := engine.CaseBlind && !slices.Contains(more, ignoreCapitals)
 	if err := r.saveReplaced(ctx, req, now.Replaced, keepLocal); err != nil {
 		return engine.Result{}, err
 	}
@@ -271,13 +271,13 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if r.afterCheck != nil {
 		r.afterCheck()
 	}
-	res, err := r.resyncOnce(ctx, req, more...)
+	res, ran, err := r.resyncGuarded(ctx, req, names)
 	if err == nil && res.Outcome == engine.NeedsRelink {
 		// "Modtime not equal ... out of sync" (spike item 14): the failed
 		// attempt equalised the mtimes, so exactly one retry with a new trash dir.
-		res, err = r.resyncOnce(ctx, req, more...)
+		res, _, err = r.resyncGuarded(ctx, req, names)
 	}
-	if err != nil || res.Outcome != engine.OK {
+	if ran && (err != nil || res.Outcome != engine.OK) {
 		// A failed first link must not block the next attempt (D-034).
 		kept, kerr := keepFailedLinkState(req, res.Log)
 		res.LinkStateKept = kept
@@ -306,6 +306,27 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		res.Message += " (local files already renamed: " + strings.Join(done, ", ") + ")"
 	}
 	return res, nil
+}
+
+// resyncGuarded is resyncOnce behind the rules of gapArgs on Windows, whose
+// check found names. The rules are taken from the folder as it is now: the
+// comparison, the copies and a first attempt take long, and a file that the user
+// renamed in that time must not be left out and written over. ran is false if
+// the rules could not be made and no resync started.
+func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, names nameReport) (res engine.Result, ran bool, err error) {
+	var more []string
+	if engine.CaseBlind {
+		args, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+		if err != nil {
+			return engine.Result{}, false, err
+		} else if stop != nil {
+			return *stop, false, nil
+		}
+		defer remove()
+		more = args
+	}
+	res, err = r.resyncOnce(ctx, req, more...)
+	return res, true, err
 }
 
 // checkLink is the stop for the names of a first link or re-link, if any.

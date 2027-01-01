@@ -883,25 +883,22 @@ func TestWindowsRulesTakeEveryPairOfNTFS(t *testing.T) {
 	}
 }
 
-// What the check costs, and what it costs beside names that look alike, where
-// rules take the place of ignoreCapitals.
+// What the check costs on a folder of 1000 files, and what it costs beside
+// names that look alike, where rules take the place of ignoreCapitals.
 func TestWindowsCostOfTheNameCheck(t *testing.T) {
-	for _, files := range []int{1000, 20000} { // TEMPORARY: 20000 for one run
-		t.Run(fmt.Sprintf("%d files", files), func(t *testing.T) {
-			e := newWinNames(t)
-			gapClouds["drive"](e)
-			var names []string
-			for i := range files {
-				names = append(names, fmt.Sprintf("d%03d/file %05d.txt", i%(files/50), i))
-			}
-			e.both(names...)
-			e.linkNow()
-			costOfTheCheck(e, files, "no such names")
-			e.both(alikePairs["dotted I and i"]...)
-			e.ran(e.sync(), "with the pair")
-			costOfTheCheck(e, files, "with such names")
-		})
+	const files = 1000
+	e := newWinNames(t)
+	gapClouds["drive"](e)
+	var names []string
+	for i := range files {
+		names = append(names, fmt.Sprintf("d%02d/file %03d.txt", i%20, i))
 	}
+	e.both(names...)
+	e.linkNow()
+	costOfTheCheck(e, files, "no such names")
+	e.both(alikePairs["dotted I and i"]...)
+	e.ran(e.sync(), "with the pair")
+	costOfTheCheck(e, files, "with such names")
 }
 
 func costOfTheCheck(e *winNames, files int, what string) {
