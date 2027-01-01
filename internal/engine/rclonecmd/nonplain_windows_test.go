@@ -1,0 +1,254 @@
+package rclonecmd
+
+// Some folders hold two names that rclone takes for one and Windows keeps
+// apart. rclone may not ignore capitals there, so a second spelling that appears
+// after the check of a run or link must stay out by other means: nothing of this
+// computer is written over, and the next run stops on it.
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+)
+
+// The pairs that look alike to rclone and not to Windows.
+var alikePairs = map[string][]string{
+	"accents stored two ways": {"\u00e9.txt", "e\u0301.txt"},
+	"dotted I and i":          {"\u0130.txt", "i.txt"},
+}
+
+// both gives each side a file of this computer, with the same content and time:
+// a copy by rclone would take two of the names for one.
+func (e *winNames) both(paths ...string) {
+	e.t.Helper()
+	put(e.t, e.local, paths...)
+	for _, p := range paths {
+		from, to := filepath.Join(e.local, filepath.FromSlash(p)), filepath.Join(e.cloud, filepath.FromSlash(p))
+		b, err := os.ReadFile(from)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		fi, err := os.Stat(from)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+			e.t.Fatal(err)
+		}
+		if err := os.WriteFile(to, b, 0o600); err != nil {
+			e.t.Fatal(err)
+		}
+		if err := os.Chtimes(to, fi.ModTime(), fi.ModTime()); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+func bothOthers(e *winNames, n int) {
+	e.t.Helper()
+	for i := range n {
+		e.both(fmt.Sprintf("other%03d", i))
+	}
+}
+
+// read is the content of rel under root, "" if it is not there.
+func read(root, rel string) string {
+	b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	return string(b)
+}
+
+// twins gives the cloud a second spelling of a file and of a folder that both
+// sides have, and a new file in that folder under its own spelling.
+func twins(e *winNames) {
+	e.t.Helper()
+	if err := os.MkdirAll(filepath.Join(e.cloud, "DOCS"), 0o700); err != nil {
+		e.t.Fatal(err)
+	}
+	changed(e.t, e.cloud, "Report.txt", "REP")
+	changed(e.t, e.cloud, "DOCS/new.txt", "twin")
+	changed(e.t, e.cloud, "DOCS/x.txt", "TWIN")
+	changed(e.t, e.cloud, "docs/new.txt", "fine")
+}
+
+// twinsStayOut wants nothing of the second spellings on this computer, and the
+// new file of the folder there.
+func (e *winNames) twinsStayOut(step string) {
+	e.t.Helper()
+	for _, root := range []string{e.local, e.trash} {
+		for _, p := range listTree(e.t, root) {
+			if _, c, ok := strings.Cut(p, "="); ok && slices.Contains([]string{"REP", "twin", "TWIN"}, c) {
+				e.t.Errorf("%s: a second spelling reached this computer: %s", step, p)
+			}
+		}
+	}
+	if got := read(e.local, "docs/new.txt"); got != "fine" {
+		e.t.Errorf("%s: docs/new.txt is %q", step, got)
+	}
+}
+
+// ran wants a run or link that did its work: rclone reports the pair that looks
+// alike as two items with one name.
+func (e *winNames) ran(res engine.Result, step string) {
+	e.t.Helper()
+	if res.Outcome != engine.OK && res.Outcome != engine.DuplicateNames {
+		e.t.Fatalf("%s: %v %q\n%s", step, res.Outcome, res.Message, strings.Join(res.Log, "\n"))
+	}
+}
+
+// stopsOnTwins wants the next run to name the pairs until the user has removed
+// the second spellings.
+func (e *winNames) stopsOnTwins() {
+	e.t.Helper()
+	seen := e.snapshot()
+	for _, c := range []struct{ both, second string }{{`"DOCS" and "docs"`, "DOCS"}, {`"Report.txt" and "report.txt"`, "Report.txt"}} {
+		res := e.sync()
+		e.want(res, engine.DuplicateNames, "the next run")
+		if !strings.Contains(res.Message, "in the cloud: "+c.both) {
+			e.t.Errorf("the next run: %q, want %s", res.Message, c.both)
+		}
+		e.unchanged(seen, "the stopped run")
+		if err := os.RemoveAll(filepath.Join(e.cloud, c.second)); err != nil {
+			e.t.Fatal(err)
+		}
+		seen = e.snapshot()
+	}
+	e.ran(e.sync(), "put right")
+}
+
+func TestWindowsSecondSpellingBesideNamesThatLookAlike(t *testing.T) {
+	for name, pair := range alikePairs {
+		for _, n := range []int{8, 100} {
+			t.Run(fmt.Sprintf("%s/%d files", name, n), func(t *testing.T) {
+				e := newWinNames(t)
+				gapClouds["drive"](e)
+				put(t, e.local, "report.txt", "docs/x.txt")
+				others(e, n)
+				e.linkNow()
+				e.both(pair...)
+				e.ran(e.sync(), "with the pair")
+				changed(t, e.local, "report.txt", "mine")
+				gapped := false
+				e.r.afterCheck = func() { twins(e); gapped = true }
+				res := e.sync()
+				e.r.afterCheck = nil
+				if !gapped {
+					t.Fatalf("the run stopped before the gap: %q", res.Message)
+				}
+				e.ran(res, "the run")
+				e.twinsStayOut("the run")
+				if here, there := read(e.local, "report.txt"), read(e.cloud, "report.txt"); here != "mine" || there != "mine" {
+					t.Errorf("the edit: %q here, %q in the cloud", here, there)
+				}
+				e.stopsOnTwins()
+			})
+		}
+	}
+}
+
+// A first link and a re-link can only reach a folder with the dotted I: the
+// preview refuses the two ways of storing accents.
+func TestWindowsSecondSpellingBesideNamesThatLookAlikeInALink(t *testing.T) {
+	for _, flow := range []string{"first link", "re-link"} {
+		for _, newer := range []string{"here", "in the cloud"} {
+			for _, n := range []int{8, 100} {
+				t.Run(fmt.Sprintf("%s/newer %s/%d files", flow, newer, n), func(t *testing.T) {
+					e := newWinNames(t)
+					gapClouds["drive"](e)
+					e.both(slices.Concat([]string{"report.txt", "docs/x.txt"}, alikePairs["dotted I and i"])...)
+					bothOthers(e, n)
+					if flow == "re-link" {
+						e.ran(e.apply(e.preview()), "the first link")
+						e.unlink()
+					}
+					if newer == "here" {
+						changed(t, e.cloud, "report.txt", "theirs")
+						changed(t, e.local, "report.txt", "mine")
+					} else {
+						changed(t, e.local, "report.txt", "mine")
+						changed(t, e.cloud, "report.txt", "theirs")
+					}
+					p := e.preview()
+					gapped := false
+					e.r.afterCheck = func() { twins(e); gapped = true }
+					res := e.apply(p)
+					e.r.afterCheck = nil
+					if !gapped {
+						t.Fatalf("the link stopped before the gap: %q", res.Message)
+					}
+					e.ran(res, "the link")
+					e.twinsStayOut("the link")
+					// The cloud wins a link, so an older version of the cloud goes
+					// to the trash, or the newer one of this computer stays.
+					all := slices.Concat(listTree(t, e.local), listTree(t, e.trash))
+					if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, "=mine") }) {
+						t.Errorf("the edit of this computer is gone: %v", all)
+					}
+					e.stopsOnTwins()
+				})
+			}
+		}
+	}
+	t.Run("two ways of storing accents", func(t *testing.T) {
+		e := newWinNames(t)
+		gapClouds["drive"](e)
+		e.both(alikePairs["accents stored two ways"]...)
+		before := e.snapshot()
+		if _, err := e.r.PreviewLink(context.Background(), e.linkReq()); err == nil || !strings.Contains(err.Error(), "two items") {
+			t.Errorf("PreviewLink: %v", err)
+		}
+		if after := e.snapshot(); !slices.Equal(slices.DeleteFunc(after, isMarker), slices.DeleteFunc(before, isMarker)) {
+			t.Errorf("the refused link changed files: %v, was %v", after, before)
+		}
+	})
+}
+
+func isMarker(p string) bool { return strings.Contains(p, MarkerName) }
+
+// A change of capitals on this computer after the check loses nothing: the file
+// stays here with its content, and the cloud has it again at the latest after
+// the next run.
+func TestWindowsCapitalsChangedInTheGapBesideNamesThatLookAlike(t *testing.T) {
+	for _, n := range []int{8, 100} {
+		t.Run(fmt.Sprintf("a run/%d files", n), func(t *testing.T) {
+			e := newWinNames(t)
+			gapClouds["drive"](e)
+			put(t, e.local, "report.txt")
+			others(e, n)
+			e.linkNow()
+			e.both(alikePairs["dotted I and i"]...)
+			e.ran(e.sync(), "with the pair")
+			e.r.afterCheck = func() { move(t, e.local, "report.txt", "Report.txt") }
+			e.ran(e.sync(), "the run")
+			e.r.afterCheck = nil
+			if got := read(e.local, "Report.txt"); got != "report.txt" {
+				t.Errorf("here: %q", got)
+			}
+			e.ran(e.sync(), "the next run")
+			if here, there := read(e.local, "Report.txt"), read(e.cloud, "Report.txt"); here != "report.txt" || there != "report.txt" {
+				t.Errorf("%q here, %q in the cloud", here, there)
+			}
+		})
+		t.Run(fmt.Sprintf("a link/%d files", n), func(t *testing.T) {
+			e := newWinNames(t)
+			gapClouds["drive"](e)
+			e.both(slices.Concat([]string{"report.txt"}, alikePairs["dotted I and i"])...)
+			bothOthers(e, n)
+			changed(t, e.local, "report.txt", "mine")
+			changed(t, e.cloud, "report.txt", "theirs")
+			p := e.preview()
+			e.r.afterCheck = func() { move(t, e.local, "report.txt", "Report.txt") }
+			e.ran(e.apply(p), "the link")
+			e.r.afterCheck = nil
+			all := slices.Concat(listTree(t, e.local), listTree(t, e.trash))
+			if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, "=mine") }) {
+				t.Errorf("the version of this computer is gone: %v", all)
+			}
+		})
+	}
+}
