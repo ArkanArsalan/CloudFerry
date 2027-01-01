@@ -24,7 +24,12 @@ want="$(awk -v f="$zip" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || { echo "no checksum for $zip in SHA256SUMS" >&2; exit 1; }
 echo "$want  $tmp/$zip" | sha256sum -c --quiet -
 
-unzip -q "$tmp/$zip" -d "$tmp"
+# Git for Windows has no unzip; 7-Zip is there on GitHub's machines.
+if [ "$os" = windows ]; then
+  (cd "$tmp" && 7z x -bd "$zip" >/dev/null)
+else
+  unzip -q "$tmp/$zip" -d "$tmp"
+fi
 rm -rf "$out" && mkdir -p "$out"
 install -m 0755 "$tmp/rclone-v$ver-$os-amd64/$exe" "$out/$exe"
 curl -fsSL -o "$out/COPYING" "https://raw.githubusercontent.com/rclone/rclone/v$ver/COPYING"
