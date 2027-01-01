@@ -200,7 +200,12 @@ jobs:
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # A new branch has no "before": compare with where it left dev.
+          # A branch is compared with where it left dev, so that it stays tried
+          # until it is merged; dev and main push by push.
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF_NAME" in
+            push:dev | push:main | pull_request:*) ;;
+            *) BEFORE="$(git merge-base origin/dev HEAD)" ;;
+          esac
           git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$(git merge-base origin/dev HEAD)"
           files='^(packaging/|app/internal/update/|app/build/windows/|app/(main|update|update_installtest|os_windows|install_windows_test)\.go$|cmd/cloudferry/(rclone|stop)_windows\.go$|\.github/workflows/(windows-installer|release)\.yml$)'
           git diff --name-only "$BEFORE" HEAD | tee changed.txt
