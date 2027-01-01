@@ -350,6 +350,15 @@ func TestWindowsJunctionThatAppearsDuringTheCheck(t *testing.T) {
 				e.runner.afterCheck = appear
 				_, err = e.runner.Sync(context.Background(), e.req(false))
 			} else {
+				lst, gerr := filepath.Glob(filepath.Join(e.work, "*.lst*"))
+				if gerr != nil || len(lst) == 0 {
+					t.Fatalf("no listings to remove: %v %v", lst, gerr)
+				}
+				for _, f := range lst {
+					if err := os.Remove(f); err != nil {
+						t.Fatal(err)
+					}
+				}
 				req := engine.LinkRequest{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters}
 				pv, perr := e.runner.PreviewLink(context.Background(), req)
 				if perr != nil {

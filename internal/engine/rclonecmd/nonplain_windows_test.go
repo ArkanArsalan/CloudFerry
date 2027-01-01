@@ -76,8 +76,7 @@ func twins(e *winNames) {
 	changed(e.t, e.cloud, "docs/new.txt", "fine")
 }
 
-// twinsStayOut wants nothing of the second spellings on this computer, and the
-// new file of the folder there.
+// twinsStayOut wants nothing of the second spellings on this computer.
 func (e *winNames) twinsStayOut(step string) {
 	e.t.Helper()
 	for _, root := range []string{e.local, e.trash} {
@@ -87,6 +86,12 @@ func (e *winNames) twinsStayOut(step string) {
 			}
 		}
 	}
+}
+
+// newArrived wants the new file that came into the folder under its own
+// spelling.
+func (e *winNames) newArrived(step string) {
+	e.t.Helper()
 	if got := read(e.local, "docs/new.txt"); got != "fine" {
 		e.t.Errorf("%s: docs/new.txt is %q", step, got)
 	}
@@ -101,7 +106,7 @@ func (e *winNames) ran(res engine.Result, step string) {
 	}
 }
 
-// stopsOnTwins wants the next run to name the pairs until the user has removed
+// stopsOnTwins wants the next runs to name the pairs until the user has removed
 // the second spellings.
 func (e *winNames) stopsOnTwins() {
 	e.t.Helper()
@@ -118,7 +123,6 @@ func (e *winNames) stopsOnTwins() {
 		}
 		seen = e.snapshot()
 	}
-	e.ran(e.sync(), "put right")
 }
 
 func TestWindowsSecondSpellingBesideNamesThatLookAlike(t *testing.T) {
@@ -142,17 +146,21 @@ func TestWindowsSecondSpellingBesideNamesThatLookAlike(t *testing.T) {
 				}
 				e.ran(res, "the run")
 				e.twinsStayOut("the run")
+				e.newArrived("the run")
 				if here, there := read(e.local, "report.txt"), read(e.cloud, "report.txt"); here != "mine" || there != "mine" {
 					t.Errorf("the edit: %q here, %q in the cloud", here, there)
 				}
 				e.stopsOnTwins()
+				e.ran(e.sync(), "put right")
 			})
 		}
 	}
 }
 
 // A first link and a re-link can only reach a folder with the dotted I: the
-// preview refuses the two ways of storing accents.
+// preview refuses the two ways of storing accents. rclone takes İ and i for one
+// name in the first sync of a link, so the link is reported as failed: the user
+// renames and links again.
 func TestWindowsSecondSpellingBesideNamesThatLookAlikeInALink(t *testing.T) {
 	for _, flow := range []string{"first link", "re-link"} {
 		for _, newer := range []string{"here", "in the cloud"} {
@@ -182,6 +190,7 @@ func TestWindowsSecondSpellingBesideNamesThatLookAlikeInALink(t *testing.T) {
 						t.Fatalf("the link stopped before the gap: %q", res.Message)
 					}
 					e.ran(res, "the link")
+					t.Logf("the link: %v %q", res.Outcome, res.Message)
 					e.twinsStayOut("the link")
 					// The cloud wins a link, so an older version of the cloud goes
 					// to the trash, or the newer one of this computer stays.
@@ -190,6 +199,16 @@ func TestWindowsSecondSpellingBesideNamesThatLookAlikeInALink(t *testing.T) {
 						t.Errorf("the edit of this computer is gone: %v", all)
 					}
 					e.stopsOnTwins()
+					// A twin folder hides its namesake from the first sync of
+					// a link: what is new there arrives with the next link.
+					for _, root := range []string{e.local, e.cloud} {
+						if err := os.Remove(filepath.Join(root, "i.txt")); err != nil {
+							t.Fatal(err)
+						}
+					}
+					e.want(e.apply(e.preview()), engine.OK, "linked again")
+					e.twinsStayOut("linked again")
+					e.newArrived("linked again")
 				})
 			}
 		}

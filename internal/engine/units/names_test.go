@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // caseBlind makes this system one where capitals do not tell names apart, as
@@ -91,22 +92,20 @@ func TestNoListerNoRunWhereCapitalsDoNotTell(t *testing.T) {
 // spelling in it would pass unseen.
 func TestUnreadableFolderStopsTheRun(t *testing.T) {
 	caseBlind(t)
-	file := filepath.Join(t.TempDir(), "a file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ name, local, home string }{
-		{"the folder of the pair", file, ""},
-		{"the folder around a home folder", "", filepath.Join(file, "Pictures")},
-	} {
+	for _, c := range []struct {
+		name string
+		home bool // the folder around a home folder, else the folder of the pair
+	}{{"the folder of the pair", false}, {"the folder around a home folder", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
+			locked := e.local
 			unit := on("Pictures", "")
-			unit.Home = c.home
-			e.units(t, "", unit)
-			if c.local != "" {
-				e.req.Local = c.local
+			if c.home {
+				locked = t.TempDir()
+				unit.Home = filepath.Join(locked, "Pictures")
 			}
+			e.units(t, "", unit)
+			testutil.Unreadable(t, locked)
 			f := &fake{}
 			u := New(f)
 			u.Lister = fakeLister{}
@@ -117,10 +116,10 @@ func TestUnreadableFolderStopsTheRun(t *testing.T) {
 			if _, _, err := (&Manager{Inner: f, Lister: u.Lister}).List(context.Background(), pr); err == nil {
 				t.Error("List went on")
 			}
+			if err := (&Manager{Lister: fakeLister{}}).refuseOtherSpelling(context.Background(), "remote:Pair", locked, "Docs"); err == nil {
+				t.Error("the folder was switched on")
+			}
 		})
-	}
-	if err := (&Manager{Lister: fakeLister{}}).refuseOtherSpelling(context.Background(), "remote:Pair", file, "Docs"); err == nil {
-		t.Error("the folder was switched on")
 	}
 }
 
