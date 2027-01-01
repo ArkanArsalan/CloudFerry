@@ -1,6 +1,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, CloudEdit, CloudJob } from "./api";
-import { baseName, parentPath, pendingEdits, uploadedText } from "./explorer";
+import { baseName, parentPath, pendingEdits, uploadedText } from "./explorerModel";
 import { Confirm } from "./ExplorerDialogs";
 import { errText, Notice } from "./ui";
 import { Icon } from "./icons";

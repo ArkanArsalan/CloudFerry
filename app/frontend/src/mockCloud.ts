@@ -1,6 +1,6 @@
 // The cloud drive of the mock: a small tree in memory, so every file action of the Cloud tab works.
 import type { Api, CloudEdit, CloudEntry, CloudJob, Conflicting } from "./api";
-import { baseName, clashes, joinPath, parentPath } from "./explorer";
+import { baseName, clashes, joinPath, parentPath } from "./explorerModel";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;

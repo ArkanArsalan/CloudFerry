@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { loadPlatform, namesFile, setOS, words } from "./platform.ts";
 import { bannerFor } from "./view.ts";
-import { announceText, installedBannerText, installedHelp, updateSteps } from "./update.ts";
-import { localText } from "./explorer.ts";
+import { announceText, installedBannerText, installedHelp, updateSteps } from "./updateModel.ts";
+import { localText } from "./explorerModel.ts";
 
 afterEach(() => setOS("linux"));
 

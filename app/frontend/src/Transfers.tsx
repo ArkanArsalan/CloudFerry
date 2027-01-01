@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, CloudJob } from "./api";
-import { jobPercent, jobRunning, jobTitle, plural } from "./explorer";
+import { jobPercent, jobRunning, jobTitle, plural } from "./explorerModel";
 import { formatBytes } from "./model";
 import { Bar, errText } from "./ui";
 import { Icon } from "./icons";

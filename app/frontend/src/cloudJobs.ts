@@ -1,7 +1,7 @@
 // Follows one transfer until it ends. Lives outside the components so that "open" still opens the
 // file when the user has moved to another tab meanwhile.
 import { api, CloudJob } from "./api";
-import { jobRunning } from "./explorer";
+import { jobRunning } from "./explorerModel";
 import { errText } from "./ui";
 
 const EVERY = 600;

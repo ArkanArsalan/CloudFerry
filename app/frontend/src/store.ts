@@ -7,7 +7,7 @@ import { errText } from "./ui";
 import { cloudLabel, shortCloud } from "./cloud";
 import { moving } from "./Stages";
 import { capToasts, toastTtl } from "./toast";
-import { eventOrder, running, takeView, trackWaited, updatedToast, versionText, windowMove } from "./update";
+import { eventOrder, running, takeView, trackWaited, updatedToast, versionText, windowMove } from "./updateModel";
 
 export const RECENT = 10;
 

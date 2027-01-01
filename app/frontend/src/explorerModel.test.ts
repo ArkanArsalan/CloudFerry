@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   actionsFor, baseName, canDropInto, clashes, crumbs, hasTime, jobPercent, jobTitle, joinPath, leavesComputer, nameError, NO_SELECTION,
   isGoogleDoc, localText, lockReason, parentPath, pasteBlocker, pendingEdits, select, sizeText, splitPath, syncBadge, syncText, takeBlocker, uploadedText,
-} from "./explorer.ts";
+} from "./explorerModel.ts";
 
 test("splitPath ignores empty parts", () => {
   assert.deepEqual(splitPath(""), []);

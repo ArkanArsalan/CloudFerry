@@ -7,7 +7,7 @@ import { formatBytes, relativeTime } from "./model";
 import {
   ActionId, actionsFor, baseName, BIG_FILE, canDropInto, clashes, Clipboard, crumbs, hasTime, isExistsError, isGoogleDoc, joinPath, leavesComputer,
   lockReason, nameError, NO_SELECTION, parentPath, pasteBlocker, plural, select, Selection, sizeText, syncBadge, takeBlocker,
-} from "./explorer";
+} from "./explorerModel";
 import { words } from "./platform";
 import { watchJob } from "./cloudJobs";
 import ExplorerMenu, { MenuItem } from "./ExplorerMenu";
