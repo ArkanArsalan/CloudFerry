@@ -8,7 +8,8 @@ import (
 )
 
 // Kind is how CloudFerry was installed: "deb", "dnf", "zypper", "pacman",
-// "tarball", or "" when only the download page can help.
+// "tarball", "inno" (the Windows installer), or "" when only the download page
+// can help.
 type Kind string
 
 // Runner runs a command without a shell. code is the exit code; err means the
@@ -23,6 +24,9 @@ var goarch = runtime.GOARCH
 func Detect(ctx context.Context, appPath, home string, look func(string) (string, error), run Runner) Kind {
 	if goarch != "amd64" || appPath == "" { // releases are built for amd64 only
 		return ""
+	}
+	if kind, only := detectSetup(appPath); only {
+		return kind
 	}
 	if home != "" && appPath == filepath.Join(home, ".local", "bin", "cloudferry-app") {
 		return "tarball"

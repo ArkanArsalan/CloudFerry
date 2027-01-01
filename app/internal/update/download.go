@@ -38,20 +38,30 @@ func (u *Updater) downloadDir() (string, error) {
 // removeOldDownloads removes what an app left that was closed during an
 // update. Only one app runs at a time, so none of it is in use by another.
 func (u *Updater) removeOldDownloads() {
-	entries, err := os.ReadDir(u.o.CacheDir)
-	if err != nil {
-		log.Printf("remove old downloads: %v", err)
-		return
-	}
-	for _, e := range entries {
-		// IsDir is false for a link: nothing outside CacheDir is touched.
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), dirPrefix) {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(u.o.CacheDir, e.Name())); err != nil {
+	for _, dir := range u.oldDownloads() {
+		if err := os.RemoveAll(dir); err != nil {
 			log.Printf("remove old downloads: %v", err)
 		}
 	}
+}
+
+// oldDownloads lists the download folders in CacheDir.
+func (u *Updater) oldDownloads() []string {
+	entries, err := os.ReadDir(u.o.CacheDir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("remove old downloads: %v", err)
+		}
+		return nil
+	}
+	var dirs []string
+	for _, e := range entries {
+		// IsDir is false for a link: nothing outside CacheDir is touched.
+		if e.IsDir() && strings.HasPrefix(e.Name(), dirPrefix) {
+			dirs = append(dirs, filepath.Join(u.o.CacheDir, e.Name()))
+		}
+	}
+	return dirs
 }
 
 // download saves the release file in dir and checks it against SHA256SUMS. It

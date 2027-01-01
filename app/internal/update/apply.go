@@ -23,13 +23,19 @@ const (
 	maxOutput       = 64 << 10
 )
 
-// install runs the installer for this kind. For a package the version of the
+// install runs the installer for this kind. The Windows setup is only started
+// here: the version is compared at the next start of the app. For a package the version of the
 // installed program decides about success: zypper, for one, can fail after
 // installing. The script of the .tar.gz must also succeed, because it installs
 // more than that program.
 func (u *Updater) install(dir, file, sum string, rel Release) error {
 	// The file may have been on the disk for a long time, waiting.
 	if err := verify(file, sum); err != nil {
+		return err
+	}
+	if u.o.Kind == kindInno {
+		var err error
+		u.setupEnded, err = u.startSetup(file, rel.Version)
 		return err
 	}
 	name, args, err := u.installCommand(dir, file, rel)
