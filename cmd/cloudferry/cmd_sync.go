@@ -61,6 +61,10 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cloudferry sync: --confirm-deletes needs exactly one pair name\nUsage: %s\n", syncSynopsis)
 		return 2
 	}
+	if err := mayRun(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry sync: %v\n", err)
+		return 1
+	}
 	s, code := loadSetup("sync", *cfgFlag, stderr)
 	if s == nil {
 		return code

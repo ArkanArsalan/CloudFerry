@@ -1,0 +1,124 @@
+name: Windows installer
+
+# Builds CloudFerry-Setup-<version>.exe and tries it on Windows: install, update,
+# a refused downgrade, uninstall. release.yml calls it for a tag; ci.yml calls it
+# when the installer or the updater changes, so that a branch proves exactly what
+# a release runs.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version without v, for example 1.2.0-rc1"
+        required: true
+        type: string
+      ref:
+        description: "What to check out; empty means the caller's commit"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CF_RCLONE_PIN: 1.75.2 # keep it equal to ci.yml and release.yml
+
+jobs:
+  # The pages that the app embeds, built once for every build below.
+  pages:
+    name: App pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: app/frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-pages
+          path: app/frontend/dist
+          if-no-files-found: error
+
+  # The two installers are built at the same time. Only "windows-installer" is
+  # published; the other one takes its updates from the test.
+  build:
+    name: Build (${{ matrix.artifact }})
+    needs: pages
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        artifact: [windows-installer, windows-installer-old-test]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-pages
+          path: app/frontend/dist
+      - name: The workflows pin one rclone
+        shell: bash
+        run: test "$(grep -h '^  CF_RCLONE_PIN:' .github/workflows/*.yml | awk '{print $2}' | sort -u | wc -l)" = 1
+      - name: Build the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          KIND: ${{ matrix.artifact }}
+        run: |
+          if ($env:KIND -eq 'windows-installer') { packaging/windows/build.ps1 -Version $env:VERSION }
+          else { packaging/windows/build.ps1 -Version 0.0.1-rc1 -InstallTest }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/windows/CloudFerry-Setup-*.exe
+          if-no-files-found: error
+
+  test:
+    name: Install test (Windows)
+    needs: build
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: installers/new
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-old-test
+          path: installers/old
+      - name: Install, update, downgrade and uninstall
+        shell: bash
+        working-directory: app
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p frontend/dist && touch frontend/dist/.keep
+          export CF_NEW_VERSION="$VERSION"
+          export CF_SETUP_NEW="$(cygpath -w "$GITHUB_WORKSPACE/installers/new/CloudFerry-Setup-$VERSION.exe")"
+          export CF_SETUP_OLD="$(cygpath -w "$GITHUB_WORKSPACE/installers/old/CloudFerry-Setup-0.0.1-rc1.exe")"
+          export CF_APP_SHOT="$(cygpath -w "$PWD/build/update-failed.png")"
+          go vet -tags smoke,installtest .
+          go test -count=1 -v -timeout 30m -tags smoke,installtest -run TestInstall .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-installer-test-screen
+          path: app/build/update-failed.png
+          if-no-files-found: ignore

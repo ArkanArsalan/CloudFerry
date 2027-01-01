@@ -27,6 +27,7 @@ var filePattern = map[Kind]string{
 	"zypper":  "cloudferry-*.x86_64.rpm",
 	"pacman":  "cloudferry-*-x86_64.pkg.tar.zst",
 	"tarball": "cloudferry-*-linux-x86_64.tar.gz",
+	kindInno:  "CloudFerry-Setup-*.exe",
 }
 
 // Release is a newer release. FileURL, FileName and Size are empty when the

@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,8 +15,13 @@ import (
 
 const daemonName = "cloudferry.exe"
 
+// quitAsked: CloudFerry's setup and uninstaller close the app with "--quit".
+func quitAsked(args []string) bool { return len(args) == 2 && args[1] == "--quit" }
+
 // beforeApp runs before a second launch hands over to the first one and ends.
 func beforeApp() {
+	// First: nothing may be started while the app sits in a folder of the user.
+	away := toOwnFolder()
 	// The user started this process, so Windows lets it come to the front. It
 	// passes that on, or the window of the app that runs would only blink in the
 	// taskbar.
@@ -28,7 +31,38 @@ func beforeApp() {
 	if f, err := bridge.OpenLog(bridge.StateDir(os.Getenv), "app.log"); err == nil {
 		log.SetOutput(f)
 	}
+	logAway(away)
+	// Started by a click while the setup replaces the programs: it starts the
+	// app itself when it is done.
+	if update.Installing() && !quitAsked(os.Args) {
+		log.Print("CloudFerry Setup is replacing the programs: not starting")
+		os.Exit(0)
+	}
 }
+
+// toOwnFolder makes the program's folder the current one. File Explorer starts
+// the app in the folder that was clicked, and a file dialog may move it: while
+// the app, or a program it started, is in a folder, nobody can rename or delete
+// that folder, and a rename that comes from the cloud fails.
+func toOwnFolder() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return os.Chdir(filepath.Dir(exe))
+}
+
+// leaveFolder is toOwnFolder after a file dialog.
+func leaveFolder() { logAway(toOwnFolder()) }
+
+func logAway(err error) {
+	if err != nil {
+		log.Printf("cannot leave the folder the app is in: %v", err)
+	}
+}
+
+// menuAction is what File Explorer's right-click menu asks for.
+func menuAction(args []string) (action, bool) { return parseAction(args) }
 
 func windowsOptions() application.WindowsOptions {
 	return application.WindowsOptions{
@@ -73,11 +107,6 @@ func startDaemon(ctx context.Context, app *application.App, appPath string, svc 
 	})
 }
 
-// relaunchApp starts the new version; this process then ends, which frees the
-// single instance name.
-func relaunchApp(appPath string) error {
-	if err := exec.Command(appPath, "--view=updated").Start(); err != nil {
-		return fmt.Errorf("start the new version: %w", err)
-	}
-	return nil
-}
+// relaunchApp does nothing: the setup that runs replaces the programs and
+// starts the new app (update.Options.Relaunch only ends this one).
+func relaunchApp(string) error { return nil }

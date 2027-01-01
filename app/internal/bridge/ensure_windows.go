@@ -46,16 +46,21 @@ func EnsureDaemon(ctx context.Context, s *Service, o DaemonOptions) {
 		log.Print(m)
 		o.Report(m)
 	}
-	f := newFinder(s.client, runtimeDir, report)
+	f := newFinder(s.client, runtimeDir, oneAtATime(report))
 	(&Supervisor{
 		Find:       func() (Daemon, bool) { return f.find(ctx) },
-		Start:      func() (Daemon, error) { return startDaemon(o.Dir, o.LogDir) },
+		Start:      o.start(),
 		Installing: o.Installing,
 		Report:     report,
 		now:        time.Now,
 		poll:       time.Second,
 		retry:      retryAfter,
 	}).Run(ctx)
+}
+
+// start is Supervisor.Start.
+func (o DaemonOptions) start() func() (Daemon, error) {
+	return unlessInterrupted(o.Dir, func() (Daemon, error) { return startDaemon(o.Dir, o.LogDir) })
 }
 
 // child is a daemon this app started.

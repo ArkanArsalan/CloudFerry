@@ -316,6 +316,10 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if _, code, done := parseArgs(fs, "run", runSynopsis, args, 0, 0, stdout, stderr); done {
 		return code
 	}
+	if err := mayRun(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)
+		return 1
+	}
 	// Before the config is read: "service stop" finds the daemon from here on.
 	// Without the folders loadSetupWith says why.
 	if env, _, err := platformEnv(); err == nil {
@@ -465,6 +469,18 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}()
 	for _, d := range ds {
 		launch(d)
+	}
+	if menu := folderMenu(); menu != nil {
+		keeper := &menuKeeper{menu: menu, log: log,
+			read: func(p config.Pair) ([]platform.SyncedFolder, error) { return pairFolders(s, p) },
+			pairs: func() (pairs []config.Pair) {
+				for _, d := range be.list() {
+					pairs = append(pairs, d.pairSnap())
+				}
+				return pairs
+			}}
+		wg.Add(1)
+		go func() { defer wg.Done(); keeper.run(ctx) }()
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); purgeTrashes(ctx, a, be.list, log) }()

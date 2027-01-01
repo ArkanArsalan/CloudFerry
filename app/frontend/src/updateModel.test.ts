@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   announceText, availableText, bannerKind, canCancel, checkProblem, checkResult, eventOrder, mainAction, percent, resultKey,
   running, stillRunningText, takeView, trackWaited, updatedToast, updateSteps, versionText, viewUpdate, windowMove, windowTitle,
-} from "./update.ts";
+} from "./updateModel.ts";
 
 const state = (phase: string, over: object = {}): any => ({
   phase, current: "v1.1.0", version: "1.2.0", page_url: "", manual: false, done: 0, total: 0, error: "", partial: false,
@@ -155,6 +155,8 @@ test("the updated toast needs the view, a version and a finished run, and comes 
   assert.equal(updatedToast(true, state("idle", { current: "v1.2.0" }), null), "CloudFerry was updated to 1.2.0.");
   assert.equal(updatedToast(false, after, null), null);
   assert.equal(updatedToast(true, null, null), null);
+  // Windows: the setup failed, the app came back and still is the old version.
+  assert.equal(updatedToast(true, state("failed", { current: "1.1.0" }), null), null);
   assert.equal(updatedToast(true, state("idle", { current: "" }), null), null);
   // The view can come before the state: the version of a running update is still the old one.
   assert.equal(updatedToast(true, state("restarting", { current: "1.0.0" }), null), null);

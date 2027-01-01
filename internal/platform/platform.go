@@ -67,6 +67,24 @@ type ServiceManager interface {
 type FileManagerExt struct {
 	Script []byte
 	Icons  map[string][]byte
+	// Folders is what a menu that lists the synced folders (Windows) shows its
+	// entries in; an extension that asks the daemon itself ignores it.
+	Folders []SyncedFolder
+}
+
+// SyncedFolder is a local folder that is synced right now.
+type SyncedFolder struct {
+	Path      string
+	Except    []string // folders inside Path that are switched off
+	FilesOnly bool     // only the files directly in Path (the home folder)
+}
+
+// FolderMenu is a FileManager whose menu lists the synced folders: the daemon
+// writes it again when they change.
+type FolderMenu interface {
+	// Sync makes the menu show in exactly these folders and says whether
+	// anything had to change. A copy that is not the installed one changes nothing.
+	Sync(folders []SyncedFolder) (changed bool, err error)
 }
 
 // FileManagerStatus is what is installed now.

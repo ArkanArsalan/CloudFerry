@@ -4,7 +4,7 @@ import * as S from "../bindings/github.com/ArkanArsalan/CloudFerry/app/internal/
 import type { Api, CloudEdit, CloudJob, Handlers } from "./api";
 import { ROOT_KEY } from "./model";
 import type { DaemonEvent } from "./model";
-import type { UpdateState } from "./update";
+import type { UpdateState } from "./updateModel";
 
 const isRoot = (k: string) => k === ROOT_KEY;
 

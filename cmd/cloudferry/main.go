@@ -39,7 +39,7 @@ Commands:
   trash list|restore|empty         look into the local trash, restore or empty it
 ` + usageService + `
   integration install|uninstall|status
-                                   Nautilus emblems, column and right-click actions
+                                   ` + usageIntegration + `
   version                          print the version
   help                             show this help
 

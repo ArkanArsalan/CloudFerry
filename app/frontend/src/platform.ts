@@ -45,7 +45,7 @@ export function words(system: System = current) {
         rest: ". Your files are safe; this window updates by itself as soon as it starts.",
       },
       {
-        text: "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again.",
+        text: "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. If CloudFerry said that its last update was interrupted, run the CloudFerry setup again.",
         command: "",
         rest: " Your files are safe; this window updates by itself as soon as it starts.",
       }),
@@ -82,4 +82,14 @@ export function words(system: System = current) {
     /** Whether that list shows a folder's note; the daemon's Windows notes are also about folders that are on. */
     showsHomeNote: (state: string) => state === "off" || pick(false, state === "on"),
   };
+}
+
+/**
+ * Whether `handed`, the path the file manager passed on, is the file `relative` (with `/`) of the
+ * folder `local`. `local` is the text of the config: on Windows it may use either slash and other
+ * capitals. On Linux `\` is a normal character of a name, and capitals tell names apart.
+ */
+export function namesFile(handed: string, local: string, relative: string, system: System = current): boolean {
+  const plain = (p: string) => (system === "windows" ? p.replace(/\\/g, "/").toLowerCase() : p);
+  return plain(handed) === plain(`${plain(local).replace(/\/+$/, "")}/${relative}`);
 }

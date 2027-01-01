@@ -17,6 +17,15 @@ Fix it on `main` without bringing along unreleased work from `dev`: `git switch 
 - [ ] Bundled rclone (D-063): the release workflow downloads `CF_RCLONE_PIN` from `release.yml` with `packaging/fetch-rclone.sh` (checksum-checked). Keep it equal to `CF_RCLONE_PIN` in `ci.yml`, which the tests run against.
 - [ ] rclone: if the engine's tested rclone version moved (`repairVersions` in `internal/engine/rclonecmd/recover.go`), update the note and the `Requires: rclone >= ...` line in the spec.
 
+## Windows (only what differs)
+
+The Release workflow builds `CloudFerry-Setup-<version>.exe` (64-bit), tries it on a Windows machine (install, update, downgrade, uninstall) and adds it to the same `SHA256SUMS`. It uses `.github/workflows/windows-installer.yml`, which CI also runs when packaging or the updater changes.
+
+- [ ] Tag only `vX.Y.Z` or `vX.Y.Z-rcN`: the Windows build refuses anything else.
+- [ ] Pins: `CF_RCLONE_PIN` is also in `windows-installer.yml` (a step fails if the three differ). Inno Setup (version and SHA256) and Wails are pinned in `packaging/windows/build.ps1`. Microsoft's WebView2 bootstrapper is downloaded at each build and checked by its signature.
+- [ ] The installer is not signed. The release notes (`docs/release-notes/RELEASE-NOTES-X.Y.Z.md`) must say that Windows warns about an unknown publisher and that Smart App Control may block it.
+- [ ] Before a final release with Windows: try `vX.Y.Z-rc1` on a PC or virtual machine, then publish `rc2` and update to it with the Update button.
+
 ## Build and check
 
 ```

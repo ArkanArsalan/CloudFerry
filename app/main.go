@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/app/internal/bridge"
 )
 
@@ -99,13 +100,21 @@ func main() {
 	// Set by the updater when a new version is installed: start it after the app quit.
 	var relaunch atomic.Bool
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Built below; a second launch is handed over only once the app runs.
+	var acts *actions
+	// What File Explorer's menu asks of this first start.
+	first, asked := menuAction(os.Args)
+
 	var window *application.WebviewWindow
 	show := func() {
 		window.Show()
 		window.Restore()
 		window.Focus()
 	}
-	app := application.New(application.Options{
+	var app *application.App
+	app = application.New(application.Options{
 		Name:        "CloudFerry",
 		Description: "Carries your files between your cloud and your desktop, both ways.",
 		Services:    []application.Service{application.NewService(svc)},
@@ -115,6 +124,15 @@ func main() {
 			UniqueID: instanceID(),
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 				// d.Args is the second process's os.Args (program name first).
+				if quitAsked(d.Args) {
+					updates.Cancel() // a download or a wait; the setup takes over
+					app.Quit()
+					return
+				}
+				if a, asked := menuAction(d.Args); asked {
+					go acts.do(ctx, a)
+					return
+				}
 				if showSecond(d.Args) {
 					show()
 				}
@@ -126,6 +144,10 @@ func main() {
 		Linux:   linuxOptions(),
 		Windows: windowsOptions(),
 	})
+	// Asked to end the app that runs, and none does.
+	if quitAsked(os.Args) {
+		return
+	}
 	em.app = app
 	bridge.UsePickers(svc, pickers{app})
 
@@ -135,7 +157,7 @@ func main() {
 		Height: 720,
 		URL:    startURL(parseLaunch(os.Args)),
 		// A login start stays in the tray unless it asks for a view.
-		Hidden: background(os.Args) && parseLaunch(os.Args).View == "",
+		Hidden: (background(os.Args) || asked) && parseLaunch(os.Args).View == "",
 		// Files dragged in from the computer, uploaded by the Cloud tab.
 		EnableFileDrop: true,
 	})
@@ -163,15 +185,33 @@ func main() {
 	quit := func() { quitUnlessInstalling(updates, showUpdate, app.Quit) }
 	em.tray = newTray(app, svc, icon, show, view("signin"), showUpdate, quit)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	acts = &actions{
+		daemon:    &api.Client{SocketPath: bridge.SocketPath(runtimeDir())},
+		openCloud: svc.OpenInCloud,
+		conflicts: func(path string) {
+			show()
+			em.Emit(EventNavigate, Launch{View: "conflicts", Path: path})
+		},
+		report:    func(m string) { app.Dialog.Error().SetTitle(appName()).SetMessage(m).Show() },
+		wait:      actionWait,
+		pauseWait: actionPauseWait,
+		poll:      actionPoll,
+	}
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go func() {
 			startDaemon(ctx, app, appPath, svc, updates)
 			bridge.Follow(ctx, svc)
 		}()
+		// The page of this first start may not listen yet, so conflicts are
+		// asked for in its address, as with --view.
+		own := *acts
+		own.conflicts = func(path string) {
+			window.SetURL(startURL(Launch{View: "conflicts", Path: path}))
+			show()
+		}
+		go own.do(ctx, first)
 		go followUpdates(ctx, updates, svc, em, appPath, func(version string) {
-			log.Printf("updated to %s: starting again", version)
+			log.Printf("update to %s: ending, so that the new version can start", version)
 			relaunch.Store(true)
 			app.Quit()
 		})

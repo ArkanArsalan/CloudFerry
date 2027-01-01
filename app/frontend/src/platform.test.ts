@@ -1,10 +1,10 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { loadPlatform, setOS, words } from "./platform.ts";
+import { loadPlatform, namesFile, setOS, words } from "./platform.ts";
 import { bannerFor } from "./view.ts";
-import { announceText, installedBannerText, installedHelp, updateSteps } from "./update.ts";
-import { localText } from "./explorer.ts";
+import { announceText, installedBannerText, installedHelp, updateSteps } from "./updateModel.ts";
+import { localText } from "./explorerModel.ts";
 
 afterEach(() => setOS("linux"));
 
@@ -22,7 +22,7 @@ test("the background service is not running", () => {
   assert.equal(words("linux").serviceDown.command, "systemctl --user start cloudferry");
   assert.equal(words("windows").serviceDown.command, "");
   assert.equal(whole(words("windows").serviceDown),
-    "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. Your files are safe; this window updates by itself as soon as it starts.");
+    "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. If CloudFerry said that its last update was interrupted, run the CloudFerry setup again. Your files are safe; this window updates by itself as soon as it starts.");
 });
 
 test("the keyring row in Settings", () => {
@@ -127,6 +127,40 @@ test("an answer in time clears the timer", async (t) => {
   await loadPlatform(async () => "windows");
   await loadPlatform(async () => { throw new Error("no bridge"); });
   assert.equal(cleared.mock.callCount(), 2);
+});
+
+// The file manager hands over a path; the conflict has the config's folder and a path relative to it.
+test("the handed-over path names a conflict file on Windows", () => {
+  const names = (handed: string, local: string, rel: string) => namesFile(handed, local, rel, "windows");
+  const file = "C:\\Users\\anna\\Cloud\\sub\\file.txt";
+  assert.ok(names(file, "C:\\Users\\anna\\Cloud", "sub/file.txt"));
+  assert.ok(names(file, "c:\\users\\ANNA\\cloud", "Sub/File.TXT"), "other capitals");
+  assert.ok(names(file, "C:/Users/anna/Cloud", "sub/file.txt"), "/ in local");
+  assert.ok(names(file, "C:\\Users\\anna\\Cloud\\", "sub/file.txt"), "\\ at the end");
+  assert.ok(names(file, "C:/Users/anna/Cloud/", "sub/file.txt"), "/ at the end");
+  assert.ok(names("C:\\Users\\anna\\Cloud\\sub\\file (conflict).txt", "C:\\Users\\anna\\Cloud", "sub/file (conflict).txt"), "conflict copy");
+  assert.ok(names("C:\\Users\\anna\\Documents\\a.txt", "C:\\Users\\anna", "Documents/a.txt"), "home mode");
+  assert.ok(names("D:\\sub\\file.txt", "D:\\", "sub/file.txt"), "drive root");
+  assert.ok(names("D:\\file.txt", "d:/", "file.txt"), "drive root, file on top");
+  assert.ok(!names("C:\\Users\\anna\\Cloud\\other\\file.txt", "C:\\Users\\anna\\Cloud", "sub/file.txt"), "same name, other folder");
+  assert.ok(!names("C:\\Users\\anna\\Cloud2\\sub\\file.txt", "C:\\Users\\anna\\Cloud", "sub/file.txt"), "folder name starts the same");
+  assert.ok(!names("E:\\sub\\file.txt", "D:\\", "sub/file.txt"), "other drive");
+});
+
+test("the handed-over path names a conflict file on Linux only exactly", () => {
+  const names = (handed: string, local: string, rel: string) => namesFile(handed, local, rel, "linux");
+  assert.ok(names("/home/anna/Cloud/sub/file.txt", "/home/anna/Cloud", "sub/file.txt"));
+  assert.ok(names("/home/anna/Cloud/sub/file.txt", "/home/anna/Cloud/", "sub/file.txt"), "/ at the end");
+  assert.ok(names("/home/anna/Cloud/a\\b.txt", "/home/anna/Cloud", "a\\b.txt"), "\\ in a name");
+  assert.ok(!names("/home/anna/Cloud/a\\b.txt", "/home/anna/Cloud", "a/b.txt"), "\\ is not a separator");
+  assert.ok(!names("/home/anna/Cloud/File.txt", "/home/anna/Cloud", "file.txt"), "capitals of a name");
+  assert.ok(!names("/home/anna/cloud/file.txt", "/home/anna/Cloud", "file.txt"), "capitals of a folder");
+});
+
+test("without a system given, the running one decides", () => {
+  assert.ok(!namesFile("C:\\Cloud\\a.txt", "C:\\Cloud", "a.txt"));
+  setOS("windows");
+  assert.ok(namesFile("C:\\Cloud\\a.txt", "C:\\Cloud", "a.txt"));
 });
 
 // The screens take the texts from platform.ts: a Linux text built into a screen would show on Windows.

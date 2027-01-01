@@ -1,6 +1,14 @@
 package main
 
-import "github.com/ArkanArsalan/CloudFerry/api"
+import (
+	"errors"
+	"io/fs"
+	"path/filepath"
+
+	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/platform"
+)
 
 // Texts that name parts of the system; words_other.go has the others.
 const (
@@ -58,3 +66,40 @@ func textInstalled(string) string {
 }
 
 func textRefreshed(string) string { return "Updated CloudFerry's start-at-sign-in entry." }
+
+// "cloudferry integration": the entries of File Explorer's right-click menu.
+const (
+	integrationUsageText = `Usage: cloudferry integration <install|uninstall|status>
+
+  install     add the CloudFerry right-click entries to File Explorer, in the synced folders
+  uninstall   remove them (only entries CloudFerry wrote)
+  status      show whether the entries are there and up to date
+`
+
+	usageIntegration         = "right-click entries in File Explorer"
+	textIntegrationName      = "File Explorer menu"
+	textIntegrationInstalled = "CloudFerry's right-click entries in File Explorer are set up. Next:"
+	textIntegrationNote      = ""
+	textIntegrationRemoved   = "File Explorer no longer shows them. CloudFerry adds them again when it starts or when the synced folders change."
+)
+
+// textExtensionHost: the menu needs nothing but File Explorer.
+func textExtensionHost(bool) string { return "" }
+
+// integrationExt is the synced folders of the config; none while there is no
+// config yet.
+func integrationExt() (platform.FileManagerExt, error) {
+	env, _, err := platformEnv()
+	if err != nil {
+		return platform.FileManagerExt{}, err
+	}
+	cfg, err := config.LoadDaemon(filepath.Join(env.Dirs.Config, "config.toml"), env)
+	if errors.Is(err, fs.ErrNotExist) {
+		return platform.FileManagerExt{}, nil
+	}
+	if err != nil {
+		return platform.FileManagerExt{}, err
+	}
+	folders, err := syncedFolders(&setup{env: env}, cfg.Pairs)
+	return platform.FileManagerExt{Folders: folders}, err
+}

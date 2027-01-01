@@ -5,7 +5,10 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"sync/atomic"
 	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/app/internal/update"
 )
 
 // Where the app itself starts the background program (Windows), it starts it
@@ -28,6 +31,22 @@ const (
 	noAnswer      = "CloudFerry's background program is running but does not answer, so syncing may have stopped. CloudFerry keeps waiting for it. If this goes on, sign out of Windows and in again."
 	cannotCheck   = "CloudFerry cannot check whether its background program is running, so it does not start it. It keeps trying. The problem: "
 )
+
+// interruptedText: the setup was cut off while it replaced the programs.
+const interruptedText = "The last update of CloudFerry was interrupted, so its parts may be of two versions. " +
+	"Syncing is stopped until the setup has run again: download CloudFerry from " +
+	"https://github.com/ArkanArsalan/CloudFerry/releases and run it."
+
+// unlessInterrupted is start, which is refused while the programs in dir may be
+// of two versions (update.Interrupted).
+func unlessInterrupted(dir string, start func() (Daemon, error)) func() (Daemon, error) {
+	return func() (Daemon, error) {
+		if update.Interrupted(dir) {
+			return nil, errors.New(interruptedText)
+		}
+		return start()
+	}
+}
 
 // errGone: the daemon ended before it could be watched.
 var errGone = errors.New("no such process")
@@ -123,6 +142,22 @@ func exitCode(ctx context.Context, d Daemon) (code int, ended bool) {
 		return code, true
 	case <-ctx.Done():
 		return 0, false
+	}
+}
+
+// oneAtATime shows a message without waiting for the user to close it, so that
+// the caller goes on trying. While one is open, further ones only go to the log.
+func oneAtATime(show func(message string)) func(string) {
+	var open atomic.Bool
+	return func(message string) {
+		if !open.CompareAndSwap(false, true) {
+			log.Print(message)
+			return
+		}
+		go func() {
+			defer open.Store(false)
+			show(message)
+		}()
 	}
 }
 

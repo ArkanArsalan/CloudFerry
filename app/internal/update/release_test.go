@@ -28,6 +28,7 @@ func rel(version string) ghRelease {
 			asset(tag, "cloudferry-"+version+"-1-x86_64.pkg.tar.zst"),
 			asset(tag, "cloudferry-"+version+"-linux-x86_64.tar.gz"),
 			asset(tag, "SHA256SUMS"),
+			asset(tag, "CloudFerry-Setup-"+version+".exe"),
 		},
 	}
 }
@@ -110,6 +111,7 @@ func TestNewerFilePerKind(t *testing.T) {
 			"zypper":  "cloudferry-" + version + "-1.x86_64.rpm",
 			"pacman":  "cloudferry-" + version + "-1-x86_64.pkg.tar.zst",
 			"tarball": "cloudferry-" + version + "-linux-x86_64.tar.gz",
+			"inno":    "CloudFerry-Setup-" + version + ".exe",
 			"":        "",
 		} {
 			got := newer(t, f, "0.9.0-rc1", kind)

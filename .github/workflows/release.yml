@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v1.0.0 or v1.0.0-rc2: this builds the .rpm, .deb, Arch package and
 # .tar.gz (each with its own tested rclone, D-063), test-installs the packages on clean
-# Fedora, openSUSE, Ubuntu and Arch, and attaches them to the
+# Fedora, openSUSE, Ubuntu and Arch, builds and tries the Windows installer
+# (windows-installer.yml), and attaches them to the
 # GitHub release for that tag (created if missing; a tag with "-" is a pre-release).
 # It can also be run by hand for an existing tag (Actions → Release → Run workflow).
 
@@ -175,9 +176,17 @@ jobs:
           su tester -c '~/cloudferry-*/uninstall.sh'
           test ! -e /home/tester/.local/lib/cloudferry/rclone
 
+  windows:
+    name: Windows installer
+    needs: build
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+      ref: ${{ inputs.tag || github.ref }}
+
   publish:
     name: Attach to the GitHub release
-    needs: [build, test-rpm, test-deb, test-suse, test-arch, test-tarball]
+    needs: [build, test-rpm, test-deb, test-suse, test-arch, test-tarball, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -200,6 +209,11 @@ jobs:
           esac
       - uses: actions/download-artifact@v4
         with: { name: packages, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer, path: dist }
+      # One SHA256SUMS for every download; the Update button checks it.
+      - name: Add the Windows installer to SHA256SUMS
+        run: cd dist && sha256sum CloudFerry-Setup-*.exe >>SHA256SUMS && cat SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

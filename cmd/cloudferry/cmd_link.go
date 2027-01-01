@@ -37,6 +37,10 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 	if done {
 		return code
 	}
+	if err := mayRun(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry link: %v\n", err)
+		return 1
+	}
 	s, code := loadSetup("link", *cfgFlag, stderr)
 	if s == nil {
 		return code
