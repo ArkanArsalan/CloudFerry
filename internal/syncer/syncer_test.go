@@ -411,7 +411,7 @@ func TestPermanentEngineErrorBlocks(t *testing.T) {
 // rclone text; it never blocks the pair (D-034).
 func TestFatalGoesToBackoff(t *testing.T) {
 	cfg := baseCfg()
-	cfg.BackoffMin = 20 * time.Millisecond
+	cfg.BackoffMin = 500 * time.Millisecond // long enough for a slow CI machine to see it
 	eng := &fakeEngine{script: []engine.Result{{Outcome: engine.Fatal, Message: "rclone failed: odd"}}}
 	r := newRig(t, cfg, eng)
 	waitFor(t, "backoff", 2*time.Second, func() bool { return r.s.Status().State == StateBackoff })
