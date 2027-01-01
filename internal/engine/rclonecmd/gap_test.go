@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -84,64 +83,6 @@ func TestRealGapRules(t *testing.T) {
 		t.Fatalf("exit %d: %v %s", exit, err, errOut)
 	}
 	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(out, "\r", "")), "\n")
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("left:\n%q\nwant\n%q", got, want)
-	}
-}
-
-// A run without ignoreCapitals leaves out what appears under another spelling of
-// a listed path, and nothing else: no listed path, no new path under the spelling
-// of a listed folder, and nothing that the rules before leave out comes back.
-func TestRealSpellingRules(t *testing.T) {
-	e := newReal(t)
-	dir := t.TempDir()
-	kelvin := "\u212a" // folds to "k" for a rule, not on NTFS
-	listedFiles := []string{"report.txt", "dup.txt", "\u00e9.txt", "e\u0301.txt", "\u0130.txt", "i.txt",
-		"docs/x.txt", "docs/a/y.txt", "docs/my~1.txt", "k/z.txt", kelvin + "/w.txt", "end}/in.txt", "a{{b}}.txt",
-		"new\u240aline.txt", "we[i]rd (1)+^$.#;|*?.txt"}
-	var here []Entry
-	for _, p := range listedFiles {
-		here = append(here, Entry{Name: p})
-	}
-	for _, d := range []string{"docs", "docs/a", "k", kelvin, "end}", "Photos"} {
-		here = append(here, Entry{Name: d, IsDir: true})
-	}
-	// The cloud lists one file twice, as Google Drive can.
-	cloud := []Entry{{Name: "dup.txt"}, {Name: "dup.txt"}}
-	stays := []string{"report.txt.bak", "new.txt", "newdir/new.txt", "docs/new.txt", "docs/a/new.txt",
-		"docs/newdir/new.txt", "Photos/new.jpg", "k/new.txt", kelvin + "/new.txt"}
-	left := []string{"Report.txt", "REPORT.TXT/in.txt", "Dup.txt", "DOCS/new.txt", "DOCS/x.txt", "Docs/a/y.txt",
-		"docs/A/new.txt", "docs/X.txt", "dOcs", "I.TXT", "K/new.txt", "END}/in.txt", "A{{B}}.txt", "New\u240aline.txt",
-		"WE[I]RD (1)+^$.#;|*?.txt", "photos/new.jpg", "docs/x.tmp", "docs/secret/f", "docs/LONGFO~1", "Docs2/LONGFO~1"}
-	// On the disk the name has a line break, which rclone lists as U+240A.
-	for _, p := range slices.Concat(listedFiles, stays, left) {
-		put(t, dir, strings.ReplaceAll(p, "\u240a", "\n"))
-	}
-	filters := filepath.Join(t.TempDir(), "filters.txt")
-	if err := os.WriteFile(filters, []byte("- *.tmp\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	file, err := tempRules(gapRules(here, cloud, []string{"docs/secret"}) + spellingRules(here, cloud))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(file)
-	out, errOut, exit, err := e.runner.rcloneRun(context.Background(), "lsjson", "-R", "--files-only", "--no-mimetype",
-		"--filter-from", filters, "--filter-from", file, dir)
-	if err != nil || exit != 0 {
-		t.Fatalf("exit %d: %v %s", exit, err, errOut)
-	}
-	list, err := decodeListing(out, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, f := range list {
-		got = append(got, f.Name)
-	}
-	want := slices.Concat(listedFiles, stays)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

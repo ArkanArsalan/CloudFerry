@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -153,7 +154,9 @@ func TestGoneFolderEndsTheRunAsElsewhere(t *testing.T) {
 				}
 				engine.CaseBlind = old
 				end := fmt.Sprintf("%v %q %v", res.Outcome, res.Message, err)
-				ends = append(ends, strings.ReplaceAll(end, filepath.Dir(p.local), ""))
+				dir := filepath.Dir(p.local) // each round has its own; %q doubles its backslashes
+				quoted := strings.Trim(strconv.Quote(dir), `"`)
+				ends = append(ends, strings.NewReplacer(quoted, "", dir, "", filepath.ToSlash(dir), "").Replace(end))
 			}
 			if ends[0] != ends[1] {
 				t.Errorf("where capitals tell names apart: %s\nwhere they do not: %s", ends[0], ends[1])
