@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 
@@ -848,6 +849,27 @@ func TestWindowsNewSpellingInTheGap(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// The rules for the gap keep a file out in every spelling that NTFS takes for
+// its name: none of the pairs of the disk is missing from theirs.
+func TestWindowsRulesTakeEveryPairOfNTFS(t *testing.T) {
+	pairs := 0
+	for r := rune(0x20); r <= 0xffff; r++ {
+		if utf16.IsSurrogate(r) {
+			continue
+		}
+		name := string(r)
+		if up := engine.FoldName(name); up != name {
+			pairs++
+			if ruleFold(up) != ruleFold(name) {
+				t.Errorf("NTFS takes %+q and %+q for one name, the rules do not", name, up)
+			}
+		}
+	}
+	if pairs < 200 {
+		t.Errorf("only %d pairs: the table of NTFS was not read", pairs)
 	}
 }
 
