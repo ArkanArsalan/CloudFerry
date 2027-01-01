@@ -342,7 +342,7 @@ func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names n
 		return nameReport{}, stop, err
 	}
 	names, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
-	names.folds = r.foldsCapitals(req.Dest)
+	names.foldingLink = r.FoldsCapitals != nil && r.FoldsCapitals(req.Dest)
 	return names, stop, err
 }
 

@@ -106,13 +106,13 @@ func TestRunGetsTheRules(t *testing.T) {
 }
 
 // Where rclone may not ignore capitals, the other spellings of the listed paths
-// are left out, except on a cloud that can hold only one of them.
+// are left out, except in a link to a cloud that can hold only one of them.
 func TestRealGapArgsWhereTheCloudFoldsCapitals(t *testing.T) {
 	e := newReal(t)
 	e.write(e.local, "İ.txt", "a")
 	e.write(e.local, "i.txt", "b")
 	for _, folds := range []bool{false, true} {
-		args, done, stop, err := e.runner.gapArgs(context.Background(), e.local, e.filters, nameReport{plain: true, folds: folds})
+		args, done, stop, err := e.runner.gapArgs(context.Background(), e.local, e.filters, nameReport{plain: true, foldingLink: folds})
 		if err != nil || stop != nil || slices.Contains(args, ignoreCapitals) {
 			t.Fatalf("folds %v: %v %v %v", folds, args, stop, err)
 		}

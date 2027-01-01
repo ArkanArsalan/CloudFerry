@@ -77,8 +77,10 @@ func listStop(exit int, stderr string) *engine.Result {
 type nameReport struct {
 	both  map[string]string // folded path -> path, of the items both sides have
 	plain bool              // rclone may get ignoreCapitals
-	folds bool              // the cloud takes two spellings for one
-	cloud []Entry           // the listing of the cloud
+	// foldingLink: a first link or re-link to a cloud that takes two spellings
+	// for one.
+	foldingLink bool
+	cloud       []Entry // the listing of the cloud
 }
 
 // checkNames is the stop for the names of the cloud listing list, if any; then

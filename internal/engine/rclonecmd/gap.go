@@ -6,7 +6,7 @@ package rclonecmd
 // takes such a path for a new file and writes it over that item, with no copy in
 // the trash. Every run on Windows therefore leaves these paths out. A run that
 // cannot get ignoreCapitals leaves out every other spelling of a listed path too,
-// where the cloud can hold two spellings.
+// except in a link to a cloud that cannot hold two spellings.
 
 import (
 	"context"
@@ -40,11 +40,13 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names n
 	switch {
 	case names.plain && !listedAlike(here):
 		args = []string{ignoreCapitals}
-	// Where the cloud takes two spellings for one, none can appear beside a
-	// listed path: a new spelling is that path. A rule would hide it, and bisync,
-	// which finds a file in the cloud by any spelling, would write this
-	// computer's version over it.
-	case !names.folds:
+	// Where the cloud takes two spellings for one, a new spelling in it is the
+	// listed path itself. A link copies down first, and takes that spelling for
+	// the file here: a rule would hide it, and this computer's version would go
+	// over the one in the cloud. A run needs the rules all the same: without
+	// them bisync copies such a file down beside the old name, which Windows
+	// takes for the same file, and writes it over that with no copy in the trash.
+	case !names.foldingLink:
 		rules += spellingRules(here, names.cloud) // nothing else stops a second spelling that appears from now on
 	}
 	file, err := tempRules(rules)

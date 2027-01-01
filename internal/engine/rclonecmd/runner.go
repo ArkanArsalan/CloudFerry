@@ -84,10 +84,6 @@ func (r *Runner) check() error {
 	return nil
 }
 
-func (r *Runner) foldsCapitals(dest string) bool {
-	return r.FoldsCapitals != nil && r.FoldsCapitals(dest)
-}
-
 func (r *Runner) duplicatePlace(dest string) string {
 	if r.DuplicatePlace == nil {
 		return anyCloudFolder
@@ -268,7 +264,6 @@ func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args [
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
 		return nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
-	names.folds = r.foldsCapitals(req.Dest)
 	return r.gapArgs(ctx, req.Local, req.FiltersFile, names)
 }
 
