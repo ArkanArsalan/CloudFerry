@@ -192,6 +192,24 @@ func TestWindowsStartsOnlyTheDaemonOfItsOwnFolder(t *testing.T) {
 	}
 }
 
+// A setup that was cut off leaves its marker: no daemon of a mixed set starts.
+func TestWindowsStartsNoDaemonWhileTheSetupIsCutOff(t *testing.T) {
+	dir := shortDir(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyProgram(t, self, filepath.Join(dir, daemonExe))
+	t.Setenv(helperFake, "1")
+	if err := os.WriteFile(filepath.Join(dir, "update.pending"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := DaemonOptions{Dir: dir, LogDir: filepath.Join(dir, "log")}
+	if d, err := o.start()(); err == nil || err.Error() != interruptedText {
+		t.Fatalf("started %v, error %v", d, err)
+	}
+}
+
 // The daemon runs on a console of its own that nobody sees, writes its log
 // into a file, and stays when the app ends.
 func TestWindowsAppLeavesTheDaemonRunning(t *testing.T) {

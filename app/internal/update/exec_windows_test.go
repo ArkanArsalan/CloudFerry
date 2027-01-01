@@ -13,8 +13,12 @@ import (
 
 const helperConsole = "CF_APP_TEST_CONSOLE"
 
-// TestMain makes the test program say how many programs share its console.
+// TestMain makes the test program say how many programs share its console, or
+// act as the setup.
 func TestMain(m *testing.M) {
+	if how := os.Getenv(helperSetup); how != "" {
+		fakeSetup(how)
+	}
 	if os.Getenv(helperConsole) != "" {
 		var pids [8]uint32
 		n, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList").

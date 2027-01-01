@@ -185,3 +185,38 @@ jobs:
         with:
           name: windows-app-screen
           path: app/build/screen.png
+
+  # The Windows installer is built and tried only when something it is made of changes.
+  installer-changes:
+    name: Installer changed?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A branch is compared with where it left dev, so that it stays tried
+          # until it is merged; dev and main push by push.
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF_NAME" in
+            push:dev | push:main | pull_request:*) ;;
+            *) BEFORE="$(git merge-base origin/dev HEAD)" ;;
+          esac
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$(git merge-base origin/dev HEAD)"
+          # The installer, its build (module files too), and what the setup and
+          # its test call: starting, stopping and "service"/"integration".
+          files='^(packaging/|(app/)?go\.(mod|sum)$|app/internal/update/|app/build/windows/|app/(main|update|update_installtest|os_windows|install_windows_test)\.go$|app/internal/bridge/(ensure_windows|supervise)\.go$|cmd/cloudferry/(main|cmd_service|cmd_integration|interrupted|platform_windows|rclone[a-z_]*|stop_windows)\.go$|internal/platform/windows/(dirs|explorer|platform|service)_windows\.go$|\.github/workflows/(windows-installer|release)\.yml$)'
+          git diff --name-only "$BEFORE" HEAD | tee changed.txt
+          if grep -qE "$files" changed.txt; then echo run=true; else echo run=false; fi >>"$GITHUB_OUTPUT"
+
+  windows-installer:
+    name: Windows installer
+    needs: installer-changes
+    if: needs.installer-changes.outputs.run == 'true'
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      version: 0.0.2-rc1

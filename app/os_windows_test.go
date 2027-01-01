@@ -54,6 +54,30 @@ func TestWindowsNoDaemonStartWhileAnUpdateInstalls(t *testing.T) {
 	}
 }
 
+func TestWindowsQuitArgument(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"app", "--quit"}, true},
+		{[]string{"app"}, false},
+		{[]string{"--quit"}, false}, // the program's own name
+		{[]string{"app", "--background"}, false},
+		{[]string{"app", "--action", "sync", "--path", "--quit"}, false},
+	} {
+		if got := quitAsked(tt.args); got != tt.want {
+			t.Errorf("%q: %v", tt.args, got)
+		}
+	}
+}
+
+// The setup replaces the programs: the app must not start a new one in its place.
+func TestWindowsRelaunchStartsNothing(t *testing.T) {
+	if err := relaunchApp(filepath.Join(t.TempDir(), "none.exe")); err != nil {
+		t.Error(err)
+	}
+}
+
 // Explorer puts a drive as "C:\" into the command line; Windows reads \" as a
 // quote there.
 func TestMenuActionOnADrive(t *testing.T) {

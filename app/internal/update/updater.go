@@ -52,7 +52,12 @@ type Options struct {
 	Run      Runner
 	Busy     func() bool // whether work is running that a restart would stop
 	Changed  func(State)
-	Relaunch func(version string) // the new version is installed: start the app again
+	// Relaunch: the new version is installed, start the app again. On Windows the
+	// setup runs and starts the app itself: only end it.
+	Relaunch func(version string)
+	// Launch starts the Windows setup and returns when it really runs. nil: the
+	// real one.
+	Launch func(name string, args ...string) (ended <-chan error, err error)
 }
 
 // Updater finds, downloads and installs a newer release. It is safe for use
@@ -73,11 +78,16 @@ type Updater struct {
 	skip       chan struct{}      // closed by "Update now"; one per run
 	queue      []State            // states that Changed has not seen yet
 	delivering bool
+
+	setupEnded <-chan error // of the run that started the Windows setup
 }
 
 // New returns an Updater in phase "idle".
 func New(o Options) *Updater {
-	return &Updater{
+	if o.Launch == nil {
+		o.Launch = launchSetup
+	}
+	u := &Updater{
 		o:     o,
 		first: 30 * time.Second, every: 24 * time.Hour,
 		poll: 2 * time.Second, stall: time.Minute, busyLimit: 10 * time.Second,
@@ -85,6 +95,10 @@ func New(o Options) *Updater {
 		maxFile:     200 << 20, maxUnpacked: 500 << 20,
 		state: State{Phase: PhaseIdle, Current: o.Current},
 	}
+	if o.Kind == kindInno && o.CacheDir != "" {
+		u.afterSetup()
+	}
+	return u
 }
 
 // State returns the current state.
@@ -239,6 +253,8 @@ func (u *Updater) run(ctx context.Context, cancel context.CancelFunc, rel Releas
 	case err != nil:
 		log.Printf("update to %s: %v", rel.Version, err)
 		u.finish(PhaseFailed, reason(err))
+	case u.o.Kind == kindInno:
+		u.handOver(rel.Version.String(), u.setupEnded)
 	default:
 		u.restart(rel.Version.String(), skip)
 	}
@@ -255,13 +271,19 @@ func (u *Updater) finish(p Phase, message string) {
 	u.publish()
 }
 
-// fetchAndInstall removes the download folder before it returns.
+// fetchAndInstall removes the download folder before it returns, unless the
+// Windows setup now runs from it: the next start removes it.
 func (u *Updater) fetchAndInstall(ctx context.Context, rel Release, skip <-chan struct{}) error {
 	dir, err := u.downloadDir()
 	if err != nil {
 		return failure{cannotSave, err}
 	}
-	defer os.RemoveAll(dir)
+	running := false
+	defer func() {
+		if !running {
+			os.RemoveAll(dir)
+		}
+	}()
 	file, sum, err := u.download(ctx, rel, dir)
 	if err != nil {
 		return err
@@ -279,7 +301,9 @@ func (u *Updater) fetchAndInstall(ctx context.Context, rel Release, skip <-chan 
 	u.cancel = nil
 	u.state.Phase = PhaseInstalling
 	u.publish()
-	return u.install(dir, file, sum, rel)
+	err = u.install(dir, file, sum, rel)
+	running = err == nil && u.o.Kind == kindInno
+	return err
 }
 
 // waitUntilFree returns when no work is running, or the user does not want to

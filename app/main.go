@@ -113,7 +113,8 @@ func main() {
 		window.Restore()
 		window.Focus()
 	}
-	app := application.New(application.Options{
+	var app *application.App
+	app = application.New(application.Options{
 		Name:        "CloudFerry",
 		Description: "Carries your files between your cloud and your desktop, both ways.",
 		Services:    []application.Service{application.NewService(svc)},
@@ -123,6 +124,11 @@ func main() {
 			UniqueID: instanceID(),
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 				// d.Args is the second process's os.Args (program name first).
+				if quitAsked(d.Args) {
+					updates.Cancel() // a download or a wait; the setup takes over
+					app.Quit()
+					return
+				}
 				if a, asked := menuAction(d.Args); asked {
 					go acts.do(ctx, a)
 					return
@@ -138,6 +144,10 @@ func main() {
 		Linux:   linuxOptions(),
 		Windows: windowsOptions(),
 	})
+	// Asked to end the app that runs, and none does.
+	if quitAsked(os.Args) {
+		return
+	}
 	em.app = app
 	bridge.UsePickers(svc, pickers{app})
 
@@ -201,7 +211,7 @@ func main() {
 		}
 		go own.do(ctx, first)
 		go followUpdates(ctx, updates, svc, em, appPath, func(version string) {
-			log.Printf("updated to %s: starting again", version)
+			log.Printf("update to %s: ending, so that the new version can start", version)
 			relaunch.Store(true)
 			app.Quit()
 		})

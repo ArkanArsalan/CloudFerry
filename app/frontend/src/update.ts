@@ -159,7 +159,7 @@ export function checkProblem(message: string): { kind: "info" | "error"; text: s
  * version. Not while an update runs: the version is then still the old one.
  */
 export function updatedToast(wanted: boolean, s: UpdateState | null, shownFor: string | null): string | null {
-  if (!wanted || !s?.current || running(s.phase) || shownFor === versionText(s.current)) return null;
+  if (!wanted || !s?.current || running(s.phase) || s.phase === "failed" || shownFor === versionText(s.current)) return null;
   return `CloudFerry was updated to ${versionText(s.current)}.`;
 }
 

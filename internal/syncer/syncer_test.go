@@ -259,12 +259,12 @@ func TestBlockedOutcomes(t *testing.T) {
 			waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
 			base := eng.count()
 			r.send("b")
+			// Both stay: nothing is acknowledged. The journal writes to disk,
+			// which can take long on a CI machine.
+			waitFor(t, "both changes in the journal", 10*time.Second, func() bool { return r.j.PendingCount() == 2 })
 			time.Sleep(250 * time.Millisecond)
 			if n := eng.count(); n != base {
 				t.Fatalf("engine called again: %d -> %d", base, n)
-			}
-			if r.j.PendingCount() == 0 {
-				t.Fatal("entries were acknowledged")
 			}
 			r.s.SyncNow()
 			waitFor(t, "SyncNow call", 2*time.Second, func() bool { return eng.count() == base+1 })
@@ -411,7 +411,7 @@ func TestPermanentEngineErrorBlocks(t *testing.T) {
 // rclone text; it never blocks the pair (D-034).
 func TestFatalGoesToBackoff(t *testing.T) {
 	cfg := baseCfg()
-	cfg.BackoffMin = 20 * time.Millisecond
+	cfg.BackoffMin = 500 * time.Millisecond // long enough for a slow CI machine to see it
 	eng := &fakeEngine{script: []engine.Result{{Outcome: engine.Fatal, Message: "rclone failed: odd"}}}
 	r := newRig(t, cfg, eng)
 	waitFor(t, "backoff", 2*time.Second, func() bool { return r.s.Status().State == StateBackoff })

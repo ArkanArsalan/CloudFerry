@@ -3,6 +3,8 @@ package bridge
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -394,5 +396,40 @@ func TestOneAtATimeShowsAgainAfterTheDialogIsClosed(t *testing.T) {
 			t.Fatal("nothing is shown after the first dialog")
 		case <-time.After(time.Millisecond):
 		}
+	}
+}
+
+// While the marker of a cut-off setup is there, nothing starts the daemon,
+// neither the start of the app nor the restart after a crash.
+func TestSupervisorStartsNoDaemonWhileTheSetupIsCutOff(t *testing.T) {
+	mark := func(dir string) {
+		if err := os.WriteFile(filepath.Join(dir, "update.pending"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, before := range map[string]bool{"at the start": true, "after a crash": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			w := &world{t: t, starts: crashes(2)}
+			wantStarts := 0
+			if before {
+				mark(dir)
+			} else {
+				wantStarts = 1
+			}
+			s := w.supervisor()
+			start := s.Start
+			s.Start = unlessInterrupted(dir, func() (Daemon, error) {
+				defer mark(dir) // the marker comes while the first one runs
+				return start()
+			})
+			s.Run(context.Background())
+			if w.started != wantStarts {
+				t.Errorf("started %d times, want %d", w.started, wantStarts)
+			}
+			if len(w.reports) != 1 || w.reports[0] != cannotStart+interruptedText {
+				t.Errorf("reports %q", w.reports)
+			}
+		})
 	}
 }
