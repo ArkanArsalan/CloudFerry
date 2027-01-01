@@ -278,3 +278,93 @@ func TestWindowsCapitalsChangedInTheGapBesideNamesThatLookAlike(t *testing.T) {
 		})
 	}
 }
+
+// On iCloud Drive and OneDrive no second spelling can appear beside a file, and
+// a lookup in the cloud takes any capitals. A file that the cloud renames by
+// capitals while a run or a re-link works must then be taken for that file: a
+// rule that leaves the new spelling out lets this computer's version be written
+// over it. rclone does not know that iCloud Drive takes any capitals.
+func TestWindowsCapitalsChangedInTheCloudInTheGap(t *testing.T) {
+	folds := map[string]func(dir string) string{
+		"onedrive": func(dir string) string { return dir },
+		"icloud":   func(dir string) string { return ":local,case_sensitive=true:" + dir },
+	}
+	for name, dest := range folds {
+		for _, n := range []int{8, 100} {
+			t.Run(fmt.Sprintf("re-link/%s/%d files", name, n), func(t *testing.T) {
+				e := foldingCloud(t, dest)
+				e.both(slices.Concat([]string{"report.txt"}, alikePairs["dotted I and i"])...)
+				bothOthers(e, n)
+				e.ran(e.apply(e.preview()), "the first link")
+				e.unlink()
+				changed(t, e.local, "report.txt", "mine")
+				changed(t, e.cloud, "report.txt", "theirs")
+				p := e.preview()
+				gapped := false
+				e.r.afterCheck = func() { move(t, e.cloud, "report.txt", "Report.txt"); gapped = true }
+				res := e.apply(p)
+				e.r.afterCheck = nil
+				if !gapped {
+					t.Fatalf("the link stopped before the gap: %q", res.Message)
+				}
+				t.Logf("the link: %v %q", res.Outcome, res.Message)
+				e.bothVersionsKept("the link")
+			})
+		}
+	}
+	// A change on both sides of a file that OneDrive renames meanwhile is not
+	// covered: bisync writes this computer's version over it on every system.
+	for _, n := range []int{8, 100} {
+		t.Run(fmt.Sprintf("a run/icloud/%d files", n), func(t *testing.T) {
+			e := foldingCloud(t, folds["icloud"])
+			put(t, e.local, "report.txt")
+			others(e, n)
+			e.linkNow()
+			e.both(alikePairs["dotted I and i"]...)
+			e.ran(e.sync(), "with the pair")
+			changed(t, e.local, "report.txt", "mine")
+			gapped := false
+			e.r.afterCheck = func() {
+				changed(t, e.cloud, "report.txt", "theirs")
+				move(t, e.cloud, "report.txt", "Report.txt")
+				gapped = true
+			}
+			res := e.sync()
+			e.r.afterCheck = nil
+			if !gapped {
+				t.Fatalf("the run stopped before the gap: %q", res.Message)
+			}
+			t.Logf("the run: %v %q", res.Outcome, res.Message)
+			e.bothVersionsKept("the run")
+			res = e.sync()
+			t.Logf("the next run: %v %q", res.Outcome, res.Message)
+			e.bothVersionsKept("the next run")
+		})
+	}
+}
+
+// foldingCloud is a pair whose cloud takes two spellings for one.
+func foldingCloud(t *testing.T, dest func(dir string) string) *winNames {
+	t.Helper()
+	e := newWinNames(t)
+	dir, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	e.cloud, e.dest = dir, dest(dir)
+	e.r.FoldsCapitals = func(string) bool { return true }
+	return e
+}
+
+// bothVersionsKept wants the version of this computer and that of the cloud
+// still somewhere.
+func (e *winNames) bothVersionsKept(step string) {
+	e.t.Helper()
+	all := slices.Concat(listTree(e.t, e.local), listTree(e.t, e.cloud), listTree(e.t, e.trash))
+	for _, want := range []string{"=mine", "=theirs"} {
+		if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, want) }) {
+			e.t.Errorf("%s: a version is gone, %q: %v", step, want, all)
+		}
+	}
+}

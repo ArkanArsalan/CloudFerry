@@ -62,7 +62,10 @@ type Runner struct {
 	// items with one name. "" means that cloud cannot hold them, so rclone's
 	// duplicate lines change nothing there. nil: every duplicate stops.
 	DuplicatePlace func(dest string) string
-	StopTimeout    time.Duration // default 35 s
+	// FoldsCapitals reports whether the cloud of dest takes two names that
+	// differ only in capitals for one. nil: none does.
+	FoldsCapitals func(dest string) bool
+	StopTimeout   time.Duration // default 35 s
 	// afterCheck is what tests do between the checks of a run or link and bisync.
 	afterCheck func()
 
