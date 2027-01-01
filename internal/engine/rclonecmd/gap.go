@@ -55,7 +55,8 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names n
 // keptOut are the paths, written as rclone lists them, of the items of local
 // that the run does not see, which are those that the filters keep out. here
 // and cloud are the listings of both sides: no path that either has is
-// returned, in any spelling that a rule takes for one.
+// returned, in any spelling that a rule takes for one, except a folder in which
+// neither side lists a file.
 func keptOut(local string, here, cloud []Entry) ([]string, error) {
 	dirs := []string{""}
 	for _, e := range here {
@@ -63,20 +64,36 @@ func keptOut(local string, here, cloud []Entry) ([]string, error) {
 			dirs = append(dirs, e.Name)
 		}
 	}
+	slices.Sort(dirs) // a folder comes before the folders in it
 	listed := map[string]bool{}
+	files := map[string]bool{} // the listed files and the folders they lie in
 	for _, e := range slices.Concat(here, cloud) {
 		for p := diskPath(e.Name); p != "."; p = path.Dir(p) {
 			listed[ruleFold(p)] = true
+			if !e.IsDir {
+				files[ruleFold(p)] = true
+			}
 		}
 	}
 	var out []string
+	whole := map[string]bool{} // folders that are out with all they hold
 	for _, dir := range dirs {
+		if whole[path.Dir(dir)] {
+			whole[dir] = true
+			continue
+		}
 		entries, err := os.ReadDir(literalPath(localPath(local, dir)))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed since it was listed
 		}
 		if err != nil {
 			return nil, fmt.Errorf("rclonecmd: reading a folder for the names it keeps out: %w", err)
+		}
+		// rclone lists the folders inside an ignored folder too, without their
+		// files: one rule for the folder instead of one for every file.
+		if dir != "" && len(entries) > 0 && !files[ruleFold(diskPath(dir))] {
+			out, whole[dir] = append(out, dir), true
+			continue
 		}
 		for _, e := range entries {
 			if !listed[ruleFold(path.Join(diskPath(dir), e.Name()))] {

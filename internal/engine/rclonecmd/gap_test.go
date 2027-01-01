@@ -13,20 +13,27 @@ import (
 
 func TestKeptOut(t *testing.T) {
 	local := t.TempDir()
-	put(t, local, "a.txt", "Docs/b.txt", "Docs/secret.txt", "private/x.txt", "desktop.ini")
+	put(t, local, "a.txt", "Docs/b.txt", "Docs/secret.txt", "private/x.txt", "private/sub/y.txt", "desktop.ini", "empty/")
 	here := []string{"a.txt", "Docs/", "Docs/b.txt"}
+	// rclone also lists the folders inside an ignored folder, without their files.
+	folders := append(slices.Clone(here), "private/", "private/sub/", "empty/")
 	for _, c := range []struct {
 		name  string
+		here  []string
 		cloud []string
 		want  []string
 	}{
-		{"what the filters keep out", []string{"new.txt"}, []string{"desktop.ini", "private", "Docs/secret.txt"}},
+		{"what the filters keep out", here, []string{"new.txt"}, []string{"desktop.ini", "empty", "private", "Docs/secret.txt"}},
 		// No path that a listing has is ruled out, in any spelling that a rule takes
 		// for one, and no folder of such a path: the check stops on those that matter.
-		{"listed paths stay", []string{"Docs/Secret.txt", "private/y.txt"}, []string{"desktop.ini"}},
-		{"a letter that only Go takes for s", []string{"Docs/ſecret.txt"}, []string{"desktop.ini", "private"}},
+		{"listed paths stay", here, []string{"Docs/Secret.txt", "private/y.txt"}, []string{"desktop.ini", "empty"}},
+		{"a letter that only Go takes for s", here, []string{"Docs/ſecret.txt"}, []string{"desktop.ini", "empty", "private"}},
+		// An ignored folder can hold very many files: it is ruled out as one.
+		{"a folder with no file of either side", folders, []string{"new.txt", "private/"}, []string{"desktop.ini", "Docs/secret.txt", "private"}},
+		{"a folder with a file of the cloud", folders, []string{"private/", "private/c.txt"}, []string{"desktop.ini", "Docs/secret.txt", "private/x.txt", "private/sub"}},
+		{"a file of the cloud under the name of a folder", folders, []string{"private"}, []string{"desktop.ini", "Docs/secret.txt", "private/x.txt", "private/sub"}},
 	} {
-		got, err := keptOut(local, listed(here...), listed(c.cloud...))
+		got, err := keptOut(local, listed(c.here...), listed(c.cloud...))
 		if err != nil || !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, %v, want %q", c.name, got, err, c.want)
 		}
