@@ -925,7 +925,8 @@ func costOfTheCheck(e *winNames, files int, what string) {
 		}
 		check += time.Since(start)
 		start = time.Now()
-		more, _, remove, stop, err := e.r.gapArgs(context.Background(), e.local, e.filters, names)
+		names.dest = e.dest
+		more, _, remove, stop, err := e.r.gapArgs(context.Background(), e.local, e.filters, &names)
 		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}

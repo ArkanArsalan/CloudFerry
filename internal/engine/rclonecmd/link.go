@@ -217,7 +217,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		} else if stop != nil {
 			return *stop, nil
 		}
-		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, found)
+		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &found)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
@@ -317,7 +317,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, names nameReport, keepLocal bool) (res engine.Result, ran bool, err error) {
 	var more []string
 	if engine.CaseBlind {
-		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &names)
 		if err != nil {
 			return engine.Result{}, false, err
 		} else if stop != nil {
@@ -346,7 +346,7 @@ func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names n
 		return nameReport{}, stop, err
 	}
 	names, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
-	names.folds = r.foldsCapitals(req.Dest)
+	names.dest = req.Dest
 	return names, stop, err
 }
 

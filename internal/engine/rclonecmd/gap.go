@@ -26,8 +26,9 @@ import (
 
 // gapArgs are the arguments that guard a bisync of local against what appears
 // after its check, which found names. here are the items of local that they were
-// made from. done removes what they refer to.
-func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names nameReport) (args []string, here []Entry, done func(), stop *engine.Result, err error) {
+// made from. done removes what they refer to. Where names look alike it sets
+// names.folds.
+func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names *nameReport) (args []string, here []Entry, done func(), stop *engine.Result, err error) {
 	here, stop, err = r.listNames(ctx, local, filtersFile)
 	if stop != nil || err != nil {
 		return nil, nil, nil, stop, err
@@ -39,15 +40,19 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names n
 	rules := gapRules(here, names.cloud, kept)
 	// The check compared the names in the folders of the cloud. Those in a folder
 	// that only this computer has show in its listing alone.
-	switch {
-	case names.plain && !listedAlike(here):
+	if names.plain && !listedAlike(here) {
 		args = []string{ignoreCapitals}
-	// Where the cloud takes two spellings for one, a new spelling in it is the
-	// listed path itself. A rule would hide it, and this computer's version would
-	// go over the one in the cloud: a link takes that spelling for the file here,
-	// and a run is stopped when bisync lists it.
-	case !names.folds:
-		rules += spellingRules(here, names.cloud) // nothing else stops a second spelling that appears from now on
+	} else {
+		if names.folds, stop, err = r.foldsCapitals(ctx, names.dest); stop != nil || err != nil {
+			return nil, nil, nil, stop, err
+		}
+		// Where the cloud takes two spellings for one, a new spelling in it is the
+		// listed path itself. A rule would hide it, and this computer's version
+		// would go over the one in the cloud: a link takes that spelling for the
+		// file here, and a run is stopped when bisync lists it.
+		if !names.folds {
+			rules += spellingRules(here, names.cloud) // nothing else stops a second spelling that appears from now on
+		}
 	}
 	file, err := tempRules(rules)
 	if err != nil {

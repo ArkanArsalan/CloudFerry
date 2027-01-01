@@ -2,6 +2,7 @@ package rclonecmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,7 +64,8 @@ type Runner struct {
 	// duplicate lines change nothing there. nil: every duplicate stops.
 	DuplicatePlace func(dest string) string
 	// FoldsCapitals reports whether the cloud of dest takes two names that
-	// differ only in capitals for one. nil: none does.
+	// differ only in capitals for one where rclone does not say so. nil: rclone
+	// knows of every one.
 	FoldsCapitals func(dest string) bool
 	StopTimeout   time.Duration // default 35 s
 	// afterCheck is what tests do between the checks of a run or link and bisync.
@@ -259,7 +261,7 @@ func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args [
 	if stop != nil || err != nil {
 		return nil, nil, nil, stop, err
 	}
-	names.folds = r.foldsCapitals(req.Dest)
+	names.dest = req.Dest
 	if err := respell(req.WorkDir, names.both); err != nil {
 		slog.Warn("cannot rewrite the sync records after a change of capitals", "error", err)
 		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
@@ -267,7 +269,7 @@ func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args [
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
 		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
-	args, here, done, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+	args, here, done, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &names)
 	if stop != nil || err != nil {
 		return nil, nil, nil, stop, err
 	}
@@ -277,8 +279,27 @@ func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args [
 	return args, checked, done, nil, nil
 }
 
-func (r *Runner) foldsCapitals(dest string) bool {
-	return r.FoldsCapitals != nil && r.FoldsCapitals(dest)
+// foldsCapitals reports whether the cloud of dest takes two names that differ
+// only in capitals for one: one that FoldsCapitals knows, or one that rclone
+// says so of, as a remote of the user's own may be. stop is as that of listNames.
+func (r *Runner) foldsCapitals(ctx context.Context, dest string) (folds bool, stop *engine.Result, err error) {
+	if r.FoldsCapitals != nil && r.FoldsCapitals(dest) {
+		return true, nil, nil
+	}
+	out, errOut, exit, err := r.rcloneRun(ctx, "backend", "features", "--use-json-log", dest)
+	if err != nil {
+		return false, nil, startError(err)
+	}
+	if exit != 0 {
+		return false, listStop(exit, errOut), nil
+	}
+	var about struct {
+		Features struct{ CaseInsensitive bool }
+	}
+	if err := json.Unmarshal([]byte(out), &about); err != nil {
+		return false, nil, fmt.Errorf("rclonecmd: reading what the cloud does with capitals: %w", err)
+	}
+	return about.Features.CaseInsensitive, nil, nil
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.
