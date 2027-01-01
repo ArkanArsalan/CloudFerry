@@ -167,7 +167,7 @@ func (st *logState) add(raw string) {
 		}
 		st.first[p.sig] = st.seq
 	}
-	if (level == "error" || level == "critical") && !ofHeldFile(errText) {
+	if (level == "error" || level == "critical") && otherCause(errText) {
 		st.otherError = true
 	}
 	if st.first[sigDuplicate] == 0 && duplicateRe.MatchString(ll.Msg) {

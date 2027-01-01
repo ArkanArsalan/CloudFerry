@@ -575,15 +575,20 @@ func TestOnlyAHeldFileIsReportedAsOne(t *testing.T) {
 	line := func(msg string) string { return `{"level":"error","object":"a.txt","msg":"` + msg + `"}` }
 	held := []string{line("Failed to copy: failed to open source object: it is used by another program."),
 		line("not deleting files as there were IO errors"), line("Failed to copy: context canceled")}
+	const open = `"a.txt" is open in another program`
 	for _, c := range []struct {
 		name, also string
+		held       bool // the held file is still the only cause
 		want       engine.Outcome
 		message    string
 	}{
-		{"nothing else", "", engine.Retryable, `"a.txt" is open in another program`},
-		{"no room in the cloud", "Failed to copy: the storage quota has been exceeded", engine.Fatal, "quota"},
-		{"too many requests", "Error 403: userRateLimitExceeded", engine.Retryable, "Google is slowing things down"},
-		{"signed out", "couldn't fetch token: invalid_grant", engine.AuthRequired, AuthRequiredMessage},
+		{"nothing else", "", true, engine.Retryable, open},
+		// rclone reports what its check of a conflict finds as an error.
+		{"a checked conflict", "md5 differ", true, engine.Retryable, open},
+		{"a checked conflict of other sizes", "sizes differ", true, engine.Retryable, open},
+		{"no room in the cloud", "Failed to copy: the storage quota has been exceeded", false, engine.Fatal, "quota"},
+		{"too many requests", "Error 403: userRateLimitExceeded", false, engine.Retryable, "Google is slowing things down"},
+		{"signed out", "couldn't fetch token: invalid_grant", false, engine.AuthRequired, AuthRequiredMessage},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			lines := held
@@ -591,7 +596,7 @@ func TestOnlyAHeldFileIsReportedAsOne(t *testing.T) {
 				lines = append(slices.Clone(held), line(c.also))
 			}
 			res := newFake(t, scenario{Lines: lines, Exit: 7}).sync(context.Background())
-			if res.Outcome != c.want || !strings.Contains(res.Message, c.message) || res.InUse != (c.also == "") {
+			if res.Outcome != c.want || !strings.Contains(res.Message, c.message) || res.InUse != c.held {
 				t.Errorf("%v %v %q", res.Outcome, res.InUse, res.Message)
 			}
 		})

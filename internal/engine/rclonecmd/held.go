@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,11 +33,17 @@ const heldName = "held.json"
 // it could not read or write.
 var heldFollows = []string{"there were io errors", "bisync aborted", "context canceled"}
 
-// ofHeldFile reports whether an error line (text: lower-cased, without the names
-// of files) is of a file that another program holds open, or follows from one.
-func ofHeldFile(text string) bool {
-	return slices.ContainsFunc(heldFollows, func(s string) bool { return strings.Contains(text, s) }) ||
-		slices.ContainsFunc(patterns, func(p pattern) bool { return p.sig == sigInUse && strings.Contains(text, p.text) })
+// differRe matches what rclone's check of a conflict logs as an error, such as
+// "md5 differ": it says what the two files are, not that something failed.
+var differRe = regexp.MustCompile(`^(\S+ differ|file not in .+)$`)
+
+// otherCause reports whether an error line (text: lower-cased, without the names
+// of files) tells of a failure that a file held open by another program does not
+// explain.
+func otherCause(text string) bool {
+	return !differRe.MatchString(text) &&
+		!slices.ContainsFunc(heldFollows, func(s string) bool { return strings.Contains(text, s) }) &&
+		!slices.ContainsFunc(patterns, func(p pattern) bool { return p.sig == sigInUse && strings.Contains(text, p.text) })
 }
 
 // listedFile is a file of a prior listing of bisync.
