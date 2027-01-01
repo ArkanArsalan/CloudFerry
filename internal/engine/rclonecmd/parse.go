@@ -58,7 +58,9 @@ type logState struct {
 	duplicateLocal         bool
 	resync                 bool   // the log is a resync's: set before the first line
 	onDuplicate            func() // called at that line, if set
-	otherError             bool   // an error line that no held file explains
+	onOverwrite            func() // called before bisync writes over a renamed file, if set
+	renames                renames
+	otherError             bool // an error line that no held file explains
 
 	copied, deleted, renamed int
 	statsTransfers           int // highest transfer count seen in a stats line
@@ -178,6 +180,9 @@ func (st *logState) add(raw string) {
 		if st.onDuplicate != nil {
 			st.onDuplicate()
 		}
+	}
+	if st.onOverwrite != nil && st.renames.overwrites(ll.Msg) {
+		st.onOverwrite()
 	}
 	switch {
 	case ll.Stats != nil:

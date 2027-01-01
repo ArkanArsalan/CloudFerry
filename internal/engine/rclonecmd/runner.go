@@ -305,10 +305,16 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 	st := newLogState(onProgress)
 	st.resync = resync
 	var appeared atomic.Bool // a second spelling, seen by rclone itself
+	stopAppeared := func() { appeared.Store(true); _ = cmd.Process.Kill() }
 	if slices.Contains(args, ignoreCapitals) {
 		// The check saw no two items of one name, so one has just appeared. rclone
 		// is still listing: it is killed before it writes anything.
-		st.onDuplicate = func() { appeared.Store(true); _ = cmd.Process.Kill() }
+		st.onDuplicate = stopAppeared
+	}
+	if engine.CaseBlind && !resync {
+		// The check saw every name spelled alike, so a new spelling has just
+		// appeared too. A resync copies down first and has no such list.
+		st.onOverwrite = stopAppeared
 	}
 	var readers sync.WaitGroup
 	for _, rd := range []io.Reader{stdout, stderr} {
