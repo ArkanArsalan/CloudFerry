@@ -91,6 +91,18 @@ func TestRunWithRulesForOtherSpellingsIsNotStopped(t *testing.T) {
 	}
 }
 
+// A remote of the user's own, such as Dropbox, is known to take any capitals by
+// what rclone says about it.
+func TestRunStopsOnACloudThatRcloneSaysTakesAnyCapitals(t *testing.T) {
+	caseBlind(t)
+	f := newFake(t, scenario{Folds: true, Names: listedJSON(t, []string{"docs/", "\u0130.txt", "i.txt"}),
+		Lines: []string{`{"level":"info","msg":"- Path2    File is new    - DOCS"}`}})
+	f.runner.FoldsCapitals = func(string) bool { return false }
+	if res := f.sync(context.Background()); res.Outcome != engine.DuplicateNames || res.Message != appearedInSync {
+		t.Errorf("%v %q", res.Outcome, res.Message)
+	}
+}
+
 // listedJSON is what rclone lsjson writes for names, a folder as "dir/".
 func listedJSON(t *testing.T, names []string) string {
 	t.Helper()

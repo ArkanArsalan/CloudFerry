@@ -40,6 +40,7 @@ type scenario struct {
 	Failures   []string          // calls that fail with "permission denied"
 	Names      string            // the listing of the names before a run on Windows; "" lists nothing
 	NamesPlay  bool              // that listing plays the scenario like any other call
+	Folds      bool              // what rclone says about the cloud and capitals
 }
 
 // pdeathsigParent is the helper process body (set by a platform test file).
@@ -97,6 +98,10 @@ func runFake(file string) {
 	}
 	if !sc.NamesPlay && len(args) > 0 && args[0] == "lsjson" && slices.Contains(args, "--use-json-log") {
 		fmt.Println(cmp.Or(sc.Names, "[]"))
+		return
+	}
+	if len(args) > 1 && args[0] == "backend" && args[1] == "features" {
+		fmt.Printf(`{"Features":{"CaseInsensitive":%v}}`, sc.Folds)
 		return
 	}
 	if sc.DumpTo != "" {

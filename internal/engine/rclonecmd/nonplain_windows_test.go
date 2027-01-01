@@ -540,6 +540,18 @@ func TestWindowsCapitalsChangedInTheCloudInTheGap(t *testing.T) {
 	}
 }
 
+// A remote of the user's own, such as Dropbox, is known to take any capitals
+// only by what rclone says of it.
+func TestWindowsCapitalsChangedInACloudThatRcloneKnows(t *testing.T) {
+	for _, c := range apartCases[:2] {
+		t.Run(c.name, func(t *testing.T) {
+			e := apartPair(t, "onedrive", c, 8, true)
+			e.r.FoldsCapitals = nil
+			e.runApart(c, true)
+		})
+	}
+}
+
 // late makes the stops of e come too late: they kill a program that stands for
 // rclone, and the rclone behind it runs to its end.
 func late(e *winNames) {
