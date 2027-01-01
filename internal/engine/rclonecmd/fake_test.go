@@ -66,7 +66,11 @@ func runFake(file string) {
 		os.Exit(99)
 	}
 	// A run on Windows first lists the names in the cloud.
-	if !sc.NamesPlay && len(os.Args) > 1 && os.Args[1] == "lsjson" && slices.Contains(os.Args, "--use-json-log") {
+	args := os.Args[1:]
+	if len(args) > 1 && args[0] == "--config" {
+		args = args[2:]
+	}
+	if !sc.NamesPlay && len(args) > 0 && args[0] == "lsjson" && slices.Contains(args, "--use-json-log") {
 		fmt.Println(cmp.Or(sc.Names, "[]"))
 		return
 	}

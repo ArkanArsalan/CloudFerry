@@ -34,8 +34,8 @@ const ignoreCapitals = "--ignore-case-sync"
 // A second spelling that arrived between the check and bisync: rclone reports it
 // while it lists, and is stopped there.
 const (
-	appearedInSync = engine.SameName + ", appeared in the cloud while CloudFerry was syncing, so the sync was stopped. CloudFerry looks again by itself. While both are there it stays stopped."
-	appearedInLink = engine.SameName + ", appeared in the cloud while CloudFerry was linking, so the link was stopped. Try again."
+	appearedInSync = engine.SameName + ", appeared while CloudFerry was syncing, so the sync was stopped. CloudFerry looks again by itself. While both are there it stays stopped."
+	appearedInLink = engine.SameName + ", appeared while CloudFerry was linking, so the link was stopped. Try again."
 )
 
 // What the system says about names; Windows replaces these.
