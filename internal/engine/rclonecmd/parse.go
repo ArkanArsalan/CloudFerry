@@ -56,7 +56,11 @@ type logState struct {
 	// and what the cloud folder is called.
 	duplicate, cloudFolder string
 	duplicateLocal         bool
-	resync                 bool // the log is a resync's: set before the first line
+	resync                 bool   // the log is a resync's: set before the first line
+	onDuplicate            func() // called at that line, if set
+	onOverwrite            func() // called before bisync writes over a renamed file, if set
+	renames                renames
+	otherError             bool // an error line that no held file explains
 
 	copied, deleted, renamed int
 	statsTransfers           int // highest transfer count seen in a stats line
@@ -154,7 +158,7 @@ func (st *logState) add(raw string) {
 			}
 			hay = lowNoObj
 		}
-		if p.sig == sigOffline || p.sig == sigAuth || p.sig == sigRate {
+		if p.sig == sigOffline || p.sig == sigAuth || p.sig == sigRate || p.sig == sigInUse {
 			hay = errText
 		}
 		if st.first[p.sig] != 0 || !strings.Contains(hay, p.text) {
@@ -165,11 +169,20 @@ func (st *logState) add(raw string) {
 		}
 		st.first[p.sig] = st.seq
 	}
+	if (level == "error" || level == "critical") && otherCause(errText) {
+		st.otherError = true
+	}
 	if st.first[sigDuplicate] == 0 && duplicateRe.MatchString(ll.Msg) {
 		st.first[sigDuplicate], st.duplicate = st.seq, ll.Object
 		// A check and a bisync list this computer as "source". A resync lists
 		// each side as both, so there the object's type alone decides.
 		st.duplicateLocal = strings.HasPrefix(ll.ObjType, "*local.") && (st.resync || strings.Contains(ll.Msg, " in source "))
+		if st.onDuplicate != nil {
+			st.onDuplicate()
+		}
+	}
+	if st.onOverwrite != nil && st.renames.overwrites(ll.Msg) {
+		st.onOverwrite()
 	}
 	switch {
 	case ll.Stats != nil:

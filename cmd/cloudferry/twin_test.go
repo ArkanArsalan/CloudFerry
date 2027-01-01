@@ -109,6 +109,10 @@ func TestFailureText(t *testing.T) {
 	if what, said := failureText(res, "p", 25); what != describeOutcome(engine.Fatal, "p", 25) || said != res.Message {
 		t.Errorf("%q %q", what, said)
 	}
+	held := engine.Result{Outcome: engine.Retryable, InUse: true, Message: `"a.pst" is open in another program. Close it and try again.`}
+	if what, said := failureText(held, "p", 25); what != `"a.pst" is open in another program. Close it and try again` || said != "" {
+		t.Errorf("%q %q", what, said)
+	}
 }
 
 func TestLinkFailureLogForDuplicateNames(t *testing.T) {

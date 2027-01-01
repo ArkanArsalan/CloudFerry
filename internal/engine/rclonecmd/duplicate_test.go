@@ -79,6 +79,8 @@ func TestDuplicateMessageNamesTheSide(t *testing.T) {
 }
 
 // The runner names the cloud folder after the pair's provider, in every path.
+// The fake lists two items of one name, as such a cloud does: on Windows a
+// duplicate that the listing did not show has appeared during the run.
 func TestDuplicateMessageNamesTheCloud(t *testing.T) {
 	for name, c := range map[string]struct {
 		line  string
@@ -89,7 +91,7 @@ func TestDuplicateMessageNamesTheCloud(t *testing.T) {
 		"unknown cloud":        {dupInDest, nil, dupMessage},
 		"computer, drive pair": {dupTyped("notice", "Duplicate object found in source - ignoring", "a/b.txt", "*local.Object"), driveFolder, dupComputerMessage},
 	} {
-		e := newFake(t, scenario{Lines: []string{c.line}})
+		e := newFake(t, scenario{Lines: []string{c.line}, Names: twoAlike})
 		e.runner.DuplicatePlace = c.place
 		if res := e.sync(context.Background()); res.Message != c.want {
 			t.Errorf("%s, sync: %q", name, res.Message)
@@ -215,7 +217,7 @@ func TestDuplicateClassifyPriority(t *testing.T) {
 }
 
 func TestSyncWithDuplicateKeepsWhatItDid(t *testing.T) {
-	e := newFake(t, scenario{Lines: []string{
+	e := newFake(t, scenario{Names: twoAlike, Lines: []string{
 		dupInDest,
 		dupLine("info", "- Path2    Do queued copies to    - Path1", ""),
 		dupLine("info", "Copied (new)", "new.txt"),
@@ -233,7 +235,7 @@ func TestSyncWithDuplicateKeepsWhatItDid(t *testing.T) {
 
 // iCloud and OneDrive pairs are left as they were.
 func TestDuplicateIgnoredWhereTheCloudCannotHaveThem(t *testing.T) {
-	e := newFake(t, scenario{Lines: []string{dupInDest}, Stdout: twoAlike})
+	e := newFake(t, scenario{Lines: []string{dupInDest}, Stdout: twoAlike, Names: twoAlike})
 	e.runner.DuplicatePlace = func(string) string { return "" }
 	if res := e.sync(context.Background()); res.Outcome != engine.OK {
 		t.Fatalf("sync: %v %s", res.Outcome, res.Message)
@@ -290,7 +292,7 @@ func TestQuickPreviewFileAndFolderOfOneName(t *testing.T) {
 
 // The first link itself (resync) logs the line: the folder is not linked.
 func TestApplyLinkWithDuplicateIsNotLinked(t *testing.T) {
-	e := newFake(t, scenario{Stdout: `[]`, Lines: []string{dupInDest, dupLine("info", "Copied (new)", "new.txt")}})
+	e := newFake(t, scenario{Stdout: `[]`, Names: twoAlike, Lines: []string{dupInDest, dupLine("info", "Copied (new)", "new.txt")}})
 	req := linkReq(e)
 	req.Quick = true
 	p, err := e.runner.PreviewLink(context.Background(), req)

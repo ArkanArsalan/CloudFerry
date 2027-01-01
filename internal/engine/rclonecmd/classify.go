@@ -25,6 +25,7 @@ const (
 	sigCritical
 	sigKey
 	sigKeyMissing
+	sigInUse     // a file that another program holds open (held_windows.go)
 	sigDuplicate // not in patterns: matched as a whole message (duplicateRe)
 	numSignals
 )

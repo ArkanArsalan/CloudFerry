@@ -496,12 +496,25 @@ func TestFaultRcloneFailureMatrix(t *testing.T) {
 // them as two different names (no conflict); a later sync keeps both on both
 // sides and is stable (no growth of conflict/copy files).
 //
-// On Windows report.txt and REPORT.txt are one file (caselessNames), so the two
-// edits are a conflict of one file: the older one may then be in the trash.
+// On Windows report.txt and REPORT.txt are one file (caselessNames): the first
+// link stops until both sides spell the name alike. The two later edits are a
+// conflict of one file: the older one may then be in the trash.
 func TestFaultCaseCollision(t *testing.T) {
 	e := env(t)
 	put(t, e.local, "Report.txt", "local capital R")
 	put(t, e.cloud, "report.txt", "cloud lower r")
+	if caselessNames {
+		_, errs, code := e.cf("link", "--yes", "t")
+		if code == 0 || !strings.Contains(errs, "Give both the same spelling") || strings.Contains(errs, "marker file") {
+			t.Fatalf("link of one name in two spellings: exit %d\n%s", code, errs)
+		}
+		sameFiles(t, "this computer after the stop", files(t, e.local), map[string]string{"Report.txt": "local capital R"})
+		sameFiles(t, "the cloud after the stop", files(t, e.cloud), map[string]string{"report.txt": "cloud lower r"})
+		// The user gives the file of this computer a name of its own.
+		if err := os.Rename(filepath.Join(e.local, "Report.txt"), filepath.Join(e.local, "Report here.txt")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	e.link()
 	want := map[string]string{"Report.txt": "local capital R", "report.txt": "cloud lower r"}
 	t.Logf("after link, local: %v cloud: %v", keys(files(t, e.local)), keys(files(t, e.cloud)))

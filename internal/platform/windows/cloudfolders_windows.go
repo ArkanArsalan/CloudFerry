@@ -80,23 +80,37 @@ func checkManaged(path string, environ []string, keys cloudKeys, rootOf func(pat
 	return nil
 }
 
+// The variables that OneDrive sets to its folders. Another name that starts
+// with "OneDrive" may be anyone's: only a path in it counts.
+var oneDriveVars = map[string]bool{"ONEDRIVE": true, "ONEDRIVECONSUMER": true, "ONEDRIVECOMMERCIAL": true}
+
 // cloudFolders lists the folders of cloud programs that the registry, the
 // variables of environ and the programs' own files name, sorted by path. A list
-// that exists but cannot be read is an error.
+// that exists but cannot be read is an error, and so is an entry that is not
+// empty and not a path: its folder cannot be told.
 func cloudFolders(environ []string, keys cloudKeys) ([]cloudFolder, error) {
 	found := map[string]cloudFolder{}
-	add := func(program, path string) {
-		if !filepath.IsAbs(path) {
+	var odd error
+	add := func(program, value string) {
+		if strings.TrimSpace(value) == "" {
 			return
 		}
-		path = filepath.Clean(path)
+		path, ok := drivePath(value)
+		if !ok {
+			odd = fmt.Errorf("%s names the folder %q, which is not on a drive or a network", program, value)
+			return
+		}
 		if old, ok := found[config.PathKey(path)]; ok && old.program != unnamedProgram {
 			return
 		}
 		found[config.PathKey(path)] = cloudFolder{program, path}
 	}
 	for _, e := range environ {
-		if name, value, ok := strings.Cut(e, "="); ok && strings.HasPrefix(strings.ToUpper(name), "ONEDRIVE") {
+		name, value, ok := strings.Cut(e, "=")
+		if !ok || !strings.HasPrefix(strings.ToUpper(name), "ONEDRIVE") {
+			continue
+		}
+		if _, isPath := drivePath(value); isPath || oneDriveVars[strings.ToUpper(name)] {
 			add("OneDrive", value)
 		}
 	}
@@ -115,9 +129,31 @@ func cloudFolders(environ []string, keys cloudKeys) ([]cloudFolder, error) {
 	if err := addDropbox(environ, add); err != nil {
 		return nil, fmt.Errorf("read Dropbox's list of folders: %w", err)
 	}
+	if odd != nil {
+		return nil, odd
+	}
 	return slices.SortedFunc(maps.Values(found), func(a, b cloudFolder) int {
 		return strings.Compare(config.PathKey(a.path), config.PathKey(b.path))
 	}), nil
+}
+
+// drivePath is value as the path of a folder on a drive or on a network,
+// without the \\?\ that some programs write before it.
+func drivePath(value string) (string, bool) {
+	p := filepath.FromSlash(value)
+	if rest, ok := strings.CutPrefix(p, `\\?\`); ok {
+		p = rest
+		if len(p) > 4 && strings.EqualFold(p[:4], `UNC\`) {
+			p = `\\` + p[4:]
+		}
+	}
+	vol := filepath.VolumeName(p)
+	network := len(vol) > 2 && strings.HasPrefix(vol, `\\`) && vol[2] != '.' && vol[2] != '?'
+	drive := len(vol) == 2 && vol[1] == ':' && filepath.IsAbs(p)
+	if !network && !drive {
+		return "", false
+	}
+	return filepath.Clean(p), true
 }
 
 // addOneDriveAccounts adds the folder of every account below key. A missing key
@@ -297,11 +333,12 @@ func keyValue(root registry.Key, key, name string) (string, error) {
 }
 
 // stringValue reads a value that names a folder, with the variables in it
-// written out.
+// written out, whatever the type of the value: not every program sets
+// REG_EXPAND_SZ for them.
 func stringValue(k registry.Key, name string) (string, error) {
-	p, kind, err := k.GetStringValue(name)
-	if err != nil || kind != registry.EXPAND_SZ {
-		return p, err
+	p, _, err := k.GetStringValue(name)
+	if err != nil {
+		return "", err
 	}
 	return registry.ExpandString(p)
 }

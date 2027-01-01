@@ -299,7 +299,8 @@ func (a *app) prepareDaemon(p config.Pair, log *slog.Logger, repair bool, sink *
 // duplicateStop is the reason of a same-name stop in the saved status, "" if
 // the last finished run was not one.
 func duplicateStop(st *syncer.Status) string {
-	if st == nil || st.Outcome != engine.DuplicateNames.String() {
+	// A stop that is rechecked needs no user's sync: the first run looks again.
+	if st == nil || st.Outcome != engine.DuplicateNames.String() || st.Recheck {
 		return ""
 	}
 	if st.Reason == "" { // saved while a retry was running

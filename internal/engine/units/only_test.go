@@ -27,7 +27,7 @@ func TestOnlyTargetsUnits(t *testing.T) {
 		f := &fake{}
 		r := e.req
 		r.Only, r.ForceDeletes = only, force
-		if _, err := New(f).Sync(context.Background(), r); err != nil {
+		if _, err := daemonLike(f, e.local).Sync(context.Background(), r); err != nil {
 			t.Fatal(err)
 		}
 		for _, q := range f.reqs {
@@ -63,7 +63,7 @@ func TestOnlyFailureInMergedOutcome(t *testing.T) {
 		return engine.Result{}, nil
 	}}
 	e.req.Only = []string{"B"}
-	res, _ := New(f).Sync(context.Background(), e.req)
+	res, _ := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if res.Outcome != engine.Retryable || len(f.reqs) != 1 {
 		t.Fatalf("res %+v runs %d", res, len(f.reqs))
 	}
@@ -75,7 +75,7 @@ func TestWholeModeIgnoresOnly(t *testing.T) {
 	e := newEnv(t)
 	f := &fake{}
 	e.req.Only = []string{"A"}
-	if _, err := New(f).Sync(context.Background(), e.req); err != nil {
+	if _, err := daemonLike(f, e.local).Sync(context.Background(), e.req); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.reqs) != 1 || !reflect.DeepEqual(f.reqs[0], e.req) {

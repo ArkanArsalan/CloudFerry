@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -155,6 +156,13 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 	default:
 		return engine.Preview{}, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
+	if engine.CaseBlind {
+		if _, stop, err := r.checkLink(ctx, req); err != nil {
+			return engine.Preview{}, err
+		} else if stop != nil {
+			return engine.Preview{}, stopError(stop)
+		}
+	}
 	// Marker: local file if missing; copy to the cloud keeping its mtime,
 	// never overwriting an existing cloud marker.
 	lm := filepath.Join(req.Local, MarkerName)
@@ -197,6 +205,27 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	} else if why != "" {
 		return engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why}, nil
 	}
+	var names nameReport
+	keepLocal := false // see saveReplaced
+	if engine.CaseBlind {
+		if held := heldByLink(req.Local, p); len(held) > 0 {
+			return engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, linkAgain), InUse: true}, nil
+		}
+		found, stop, err := r.checkLink(ctx, req)
+		if err != nil {
+			return engine.Result{}, err
+		} else if stop != nil {
+			return *stop, nil
+		}
+		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &found)
+		if err != nil {
+			return engine.Result{}, err
+		} else if stop != nil {
+			return *stop, nil
+		}
+		remove() // the resync takes its rules from a later look at the folder
+		names, keepLocal = found, !slices.Contains(args, ignoreCapitals)
+	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
 		return engine.Result{}, err
@@ -222,7 +251,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	}
 	// D-051: the older version of each file changed on both sides goes to the
 	// trash first. Nothing is overwritten before its old content is saved.
-	if err := r.saveReplaced(ctx, req, now.Replaced); err != nil {
+	if err := r.saveReplaced(ctx, req, now.Replaced, keepLocal); err != nil {
 		return engine.Result{}, err
 	}
 	for _, from := range sortedKeys(now.LocalRenames) {
@@ -239,13 +268,16 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if err := os.MkdirAll(req.WorkDir, 0o700); err != nil {
 		return fail(engine.Result{}, err)
 	}
-	res, err := r.resyncOnce(ctx, req)
+	if r.afterCheck != nil {
+		r.afterCheck()
+	}
+	res, ran, err := r.resyncGuarded(ctx, req, names, keepLocal)
 	if err == nil && res.Outcome == engine.NeedsRelink {
 		// "Modtime not equal ... out of sync" (spike item 14): the failed
 		// attempt equalised the mtimes, so exactly one retry with a new trash dir.
-		res, err = r.resyncOnce(ctx, req)
+		res, _, err = r.resyncGuarded(ctx, req, names, keepLocal)
 	}
-	if err != nil || res.Outcome != engine.OK {
+	if ran && (err != nil || res.Outcome != engine.OK) {
 		// A failed first link must not block the next attempt (D-034).
 		kept, kerr := keepFailedLinkState(req, res.Log)
 		res.LinkStateKept = kept
@@ -260,9 +292,12 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if err != nil {
 		return fail(res, err)
 	}
+	if res.InUse && res.Outcome != engine.OK { // opened after the check: the user links again
+		res.Outcome, res.Message = engine.Retryable, heldMessage(res.ErrorPaths, stoppedMidway, linkAgain)
+	}
 	res.LocalRenamed = done
 	reportLeftOut(req.FiltersFile, &res)
-	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both: the resync ran to its end
+	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames && !res.Recheck { // the resync ran to its end
 		for _, rp := range now.Replaced {
 			res.Transfers = append(res.Transfers, engine.Transfer{Op: engine.OpReplaced, Path: rp.Path, Winner: rp.Newer})
 		}
@@ -271,6 +306,48 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		res.Message += " (local files already renamed: " + strings.Join(done, ", ") + ")"
 	}
 	return res, nil
+}
+
+// resyncGuarded is resyncOnce behind the rules of gapArgs on Windows, whose
+// check found names. The rules are taken from the folder as it is now: the
+// comparison, the copies and a first attempt take long, and a file that the user
+// renamed in that time must not be left out and written over. ran is false if
+// no resync started: the rules could not be made, or the folder now needs the
+// copies of saveReplaced that keepLocal asks for and it was made without.
+func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, names nameReport, keepLocal bool) (res engine.Result, ran bool, err error) {
+	var more []string
+	if engine.CaseBlind {
+		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &names)
+		if err != nil {
+			return engine.Result{}, false, err
+		} else if stop != nil {
+			return *stop, false, nil
+		}
+		defer remove()
+		if !keepLocal && !slices.Contains(args, ignoreCapitals) {
+			return engine.Result{}, false, errors.New("rclonecmd: the folders changed while CloudFerry was linking, so the link was stopped; try again")
+		}
+		more = args
+		// As in Sync: a junction may have been made since the first look.
+		if !req.TopLevelOnly {
+			if err := r.checkMounts(req.Local, req.FiltersFile); err != nil {
+				return engine.Result{}, false, err
+			}
+		}
+	}
+	res, err = r.resyncOnce(ctx, req, more...)
+	return res, true, err
+}
+
+// checkLink is the stop for the names of a first link or re-link, if any.
+func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names nameReport, stop *engine.Result, err error) {
+	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
+	if stop != nil || err != nil {
+		return nameReport{}, stop, err
+	}
+	names, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
+	names.dest = req.Dest
+	return names, stop, err
 }
 
 // keepFailedLinkState moves the bisync files of a failed first link (*.lst,
@@ -313,13 +390,13 @@ func keepFailedLinkState(req engine.LinkRequest, log []string) (string, error) {
 }
 
 // resyncOnce runs linkArgs with a fresh trash run dir, removed again if empty.
-func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest) (engine.Result, error) {
+func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest, more ...string) (engine.Result, error) {
 	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {
 		return engine.Result{}, err
 	}
 	defer os.Remove(trash)
-	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), true, req.Dest, trash, req.OnProgress)
+	return r.execute(ctx, append(linkArgs(req, trash, r.RcloneConfig), more...), true, nil, req.Dest, trash, req.OnProgress)
 }
 
 // compareResult is the parsed `rclone check --combined` output.
@@ -740,7 +817,7 @@ func (c compareResult) fill(p *engine.Preview, local string, keepBoth bool) {
 	taken := map[string]bool{}
 	for _, l := range [][]string{c.onlyLocal, c.onlyRemote, c.differ} {
 		for _, n := range l {
-			taken[n] = true
+			taken[nameKey(n)] = true
 		}
 	}
 	p.LocalRenames = planRenames(p.Differ, taken, local)
@@ -771,18 +848,26 @@ func planRenames(differ []string, taken map[string]bool, local string) map[strin
 				suffix += fmt.Sprintf("-%d", n)
 			}
 			cand := dir + stem + suffix + ext
-			if taken[cand] {
+			if taken[nameKey(cand)] {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(local, filepath.FromSlash(cand))); err == nil {
 				continue
 			}
-			taken[cand] = true
+			taken[nameKey(cand)] = true
 			renames[orig] = cand
 			break
 		}
 	}
 	return renames
+}
+
+// nameKey is name as this system tells names apart.
+func nameKey(name string) string {
+	if engine.CaseBlind {
+		return engine.FoldName(name)
+	}
+	return name
 }
 
 func sortedKeys(m map[string]string) []string {
@@ -818,14 +903,17 @@ func token(p *engine.Preview, times map[string]fileTimes) string {
 // the resync, which lets the cloud win every remaining difference:
 //   - cloud newer: nothing to do here. The resync downloads the cloud version and
 //     --backup-dir1 moves the overwritten local file into the trash (pinned by a
-//     real-rclone test); a failed resync leaves the local file in place.
+//     real-rclone test); a failed resync leaves the local file in place. With
+//     keepLocal a copy of the local file goes to the trash first: a resync that
+//     leaves other spellings out (spellingRules) would write over a file that got
+//     other capitals since the check without seeing it.
 //   - local newer: the cloud (older) version is downloaded into a new trash run
 //     and checked, and only then the local file is uploaded over it. The resync
 //     then finds the two sides equal.
 //
 // Nothing is deleted. On any error it stops: what was already done is safe
 // (every overwritten version is in the trash), and previewing again is fine.
-func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files []engine.Replace) error {
+func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files []engine.Replace, keepLocal bool) error {
 	if len(files) == 0 {
 		return nil
 	}
@@ -839,29 +927,37 @@ func (r *Runner) saveReplaced(ctx context.Context, req engine.LinkRequest, files
 			return fmt.Errorf("rclonecmd: refusing the path %q", f.Path)
 		}
 		local := filepath.Join(req.Local, filepath.FromSlash(f.Path))
+		cloud := strings.TrimRight(req.Dest, "/") + "/" + f.Path
+		older, what := cloud, "the cloud version of "+f.Path // the version that goes to the trash
 		switch f.Newer {
 		case engine.SideCloud: // the resync downloads it; the local file goes to the trash via --backup-dir1
+			if !keepLocal {
+				continue
+			}
+			older, what = local, "the version of "+f.Path+" on this computer"
 		case engine.SideLocal: // the cloud file is the older one
-			saved := filepath.Join(dir, filepath.FromSlash(f.Path))
-			cloud := strings.TrimRight(req.Dest, "/") + "/" + f.Path
-			if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
-				return err
-			}
-			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", cloud, saved); err != nil {
-				return err
-			} else if exit != 0 {
-				return signInOr(exit, errOut, fmt.Errorf("rclonecmd: saving the cloud version of %s in the trash failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
-			}
-			if fi, err := os.Lstat(saved); err != nil || !fi.Mode().IsRegular() {
-				return fmt.Errorf("rclonecmd: the cloud version of %s was not saved in the trash; nothing was overwritten", f.Path)
-			}
-			if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", local, cloud); err != nil {
-				return err
-			} else if exit != 0 {
-				return signInOr(exit, errOut, fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
-			}
 		default:
 			return fmt.Errorf("rclonecmd: no newer side for %s", f.Path)
+		}
+		saved := filepath.Join(dir, filepath.FromSlash(f.Path))
+		if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
+			return err
+		}
+		if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", older, saved); err != nil {
+			return err
+		} else if exit != 0 {
+			return signInOr(exit, errOut, fmt.Errorf("rclonecmd: saving %s in the trash failed (exit %d): %s", what, exit, strings.TrimSpace(plainLog(errOut))))
+		}
+		if fi, err := os.Lstat(saved); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("rclonecmd: %s was not saved in the trash; nothing was overwritten", what)
+		}
+		if f.Newer == engine.SideCloud {
+			continue
+		}
+		if _, errOut, exit, err := r.rcloneRun(ctx, "copyto", "--ignore-times", local, cloud); err != nil {
+			return err
+		} else if exit != 0 {
+			return signInOr(exit, errOut, fmt.Errorf("rclonecmd: uploading the newer %s failed (exit %d): %s", f.Path, exit, strings.TrimSpace(plainLog(errOut))))
 		}
 	}
 	return nil

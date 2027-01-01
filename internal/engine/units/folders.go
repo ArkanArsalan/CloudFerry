@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -165,6 +166,55 @@ func (m *Manager) refuseTwinPath(ctx context.Context, dest string) error {
 	return nil
 }
 
+// mergeOtherSpellings gives each folder that is on the other capitals its name
+// has on this computer or in the cloud: they are the same folder, not a new one.
+func mergeOtherSpellings(st State, names, local, cloud map[string]bool) {
+	if st.Mode != ModeUnits {
+		return
+	}
+	for _, u := range st.Units {
+		if !u.On {
+			continue
+		}
+		for n := range names {
+			if n != u.Folder && engine.FoldName(n) == engine.FoldName(u.Folder) {
+				local[u.Folder] = local[u.Folder] || local[n]
+				cloud[u.Folder] = cloud[u.Folder] || cloud[n]
+				delete(names, n)
+			}
+		}
+	}
+}
+
+// refuseOtherSpelling refuses to switch folder on when the cloud or dir spells
+// it in other capitals: it would be a second unit of one folder (D-080 b).
+func (m *Manager) refuseOtherSpelling(ctx context.Context, dest, dir, folder string) error {
+	if !engine.CaseBlind {
+		return nil
+	}
+	if m.Lister == nil {
+		return errors.New("units: no cloud lister")
+	}
+	cloud, err := m.Lister.ListDirs(ctx, dest)
+	if err != nil {
+		return fmt.Errorf("cannot list the folders in the cloud: %w", err)
+	}
+	cloud = slices.DeleteFunc(slices.Clone(cloud), func(n string) bool { return engine.FoldName(n) != engine.FoldName(folder) })
+	local, err := dirNames(dir, folder)
+	if err != nil {
+		return err
+	}
+	if why := caseClashes(cloud, local)[engine.FoldName(engine.DiskName(folder))]; why != "" {
+		return refuse("%s", why+engine.ThenTryAgain)
+	}
+	for _, n := range slices.Concat(local, cloud) {
+		if n != folder {
+			return refuse("the folder %q is spelled %q on this computer and in the cloud: switch %q on instead", folder, n, n)
+		}
+	}
+	return nil
+}
+
 // List returns the pair's mode and its top-level folders, from both sides.
 // It changes nothing. In whole mode every folder is "on".
 func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string, folders []Folder, err error) {
@@ -202,8 +252,23 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 			names[u.Folder] = true
 		}
 	}
+	var apart map[string]string
+	if engine.CaseBlind {
+		home, err := localTops(pr.Local, st)
+		if err != nil {
+			return "", nil, err
+		}
+		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Concat(slices.Collect(maps.Keys(local)), home), syncedFolders(st)...)
+		mergeOtherSpellings(st, names, local, cloud)
+	}
 	for n := range names {
 		f := Folder{Name: n, ID: FolderID(n), Twin: twins[n]}
+		if why := apart[engine.FoldName(engine.DiskName(n))]; why != "" {
+			f.Twin = why + engine.ThenTryAgain
+			if known[n].On { // its runs look again
+				f.Twin = why + engine.CarriesOn
+			}
+		}
 		l := local[n]
 		if hu, ok := known[n]; ok && hu.Home != "" {
 			f.Home = true
@@ -606,6 +671,14 @@ func (m *Manager) switchOnJob(ctx context.Context, pr engine.LinkRequest, folder
 		return engine.LinkRequest{}, refuse("folder %s is already switched on as a home folder", folder)
 	}
 	req := unitReq(pr, folder)
+	if engine.CaseBlind {
+		if i := slices.IndexFunc(st.Units, func(u Unit) bool { return u.On && engine.FoldName(u.Folder) == engine.FoldName(folder) }); i >= 0 {
+			return engine.LinkRequest{}, refuse("folder %s is already switched on as %s", folder, st.Units[i].Folder)
+		}
+	}
+	if err := m.refuseOtherSpelling(ctx, pr.Dest, pr.Local, folder); err != nil {
+		return engine.LinkRequest{}, err
+	}
 	fi, err := os.Lstat(req.Local)
 	switch {
 	case err == nil && !fi.IsDir():

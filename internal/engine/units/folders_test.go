@@ -111,7 +111,7 @@ func (p *realPair) syncWhole(ctx context.Context) error {
 
 func (p *realPair) sync(t *testing.T) engine.Result {
 	t.Helper()
-	res, err := New(p.r).Sync(p.ctx, engine.Request{Local: p.local, Dest: p.remote, WorkDir: p.workDir, TrashRoot: p.pairTrash,
+	res, err := daemonLike(p.r, p.local).Sync(p.ctx, engine.Request{Local: p.local, Dest: p.remote, WorkDir: p.workDir, TrashRoot: p.pairTrash,
 		FiltersFile: p.filters, MaxDeletePercent: 50})
 	if err != nil || res.Outcome != engine.OK {
 		t.Fatalf("units sync: %v %+v", err, res)

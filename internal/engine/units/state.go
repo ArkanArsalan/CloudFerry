@@ -35,6 +35,8 @@ type Unit struct {
 	Linked      bool   `json:"linked"`
 	LastOutcome string `json:"last_outcome,omitempty"` // engine.Outcome name of the last run
 	LastMessage string `json:"last_message,omitempty"` // why, kept for a blocked unit so a skipped run can show it
+	// Recheck: an automatic run looks at this stopped unit again.
+	Recheck bool `json:"recheck,omitempty"`
 }
 
 // State is the contents of <WorkDir>/units/state.json.

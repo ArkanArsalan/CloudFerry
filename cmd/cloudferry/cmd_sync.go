@@ -271,7 +271,7 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 		st = *prev
 		st.Conflicts = append([]string(nil), prev.Conflicts...)
 	}
-	st.LastAttempt, st.Pending = now, pending
+	st.LastAttempt, st.Pending, st.Recheck = now, pending, err == nil && res.Recheck
 	st.State, st.Reason, st.Outcome = syncer.StateBackoff, "", "error"
 	if err != nil {
 		st.Reason = err.Error()
@@ -289,8 +289,12 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 	if res.Outcome == engine.DeleteGuard || res.Outcome == engine.PartlyBlocked {
 		st.WouldDelete = append([]string(nil), res.WouldDelete...)
 	}
-	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both did their work
-		st.Skipped = append([]string(nil), res.Skipped...)
+	// Both did their work, except a stop that looks again by itself (Recheck):
+	// it did not run, so its lack of skipped files says nothing.
+	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames {
+		if !(res.Recheck && res.Outcome == engine.DuplicateNames) || len(res.Skipped) > 0 {
+			st.Skipped = append([]string(nil), res.Skipped...)
+		}
 		st.Conflicts = append(st.Conflicts, res.Conflicts...)
 		if n := len(st.Conflicts); n > 100 {
 			st.Conflicts = append([]string(nil), st.Conflicts[n-100:]...)

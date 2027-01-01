@@ -2,16 +2,19 @@ package rclonecmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
@@ -32,6 +35,15 @@ var _ engine.Engine = (*Runner)(nil)
 
 func permanent(err error) error { return &permanentError{err} }
 
+// startError is err of starting rclone: retrying cannot help when the program
+// is missing or may not be run.
+func startError(err error) error {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
+		return permanent(err)
+	}
+	return err
+}
+
 // Runner is the rclone implementation of engine.Engine. It runs one rclone bisync at a time per call. It does not schedule,
 // retry, link or repair.
 type Runner struct {
@@ -51,7 +63,13 @@ type Runner struct {
 	// items with one name. "" means that cloud cannot hold them, so rclone's
 	// duplicate lines change nothing there. nil: every duplicate stops.
 	DuplicatePlace func(dest string) string
-	StopTimeout    time.Duration // default 35 s
+	// FoldsCapitals reports whether the cloud of dest takes two names that
+	// differ only in capitals for one where rclone does not say so. nil: rclone
+	// knows of every one.
+	FoldsCapitals func(dest string) bool
+	StopTimeout   time.Duration // default 35 s
+	// afterCheck is what tests do between the checks of a run or link and bisync.
+	afterCheck func()
 
 	verMu   sync.Mutex
 	version string // cached by Version
@@ -184,6 +202,28 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	// The caller holds the pair lock (see ClearStaleLock). A removal error is
 	// not fatal: a lock that stays simply ends in LockHeld.
 	_, _ = r.ClearStaleLock(req.WorkDir)
+	var more []string
+	var checked map[string][]string // see listedAs
+	if engine.CaseBlind {
+		args, listed, done, stop, err := r.checkBeforeRun(ctx, req)
+		if err != nil {
+			return engine.Result{}, err
+		} else if stop != nil {
+			return *stop, nil
+		}
+		defer done()
+		more, checked = args, listed
+		if r.afterCheck != nil {
+			r.afterCheck()
+		}
+		// The listings of the check take long, and rclone writes through a
+		// junction that it does not list: look again for one made meanwhile.
+		if !req.TopLevelOnly {
+			if err := r.checkMounts(req.Local, req.FiltersFile); err != nil {
+				return engine.Result{}, err
+			}
+		}
+	}
 	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {
 		return engine.Result{}, err
@@ -193,12 +233,73 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 	// D-045 a: fewer than DeleteFloor deletes never trip the guard.
 	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
-	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), false, req.Dest, trash, req.OnProgress)
+	res, err := r.execute(ctx, append(Args(req, trash, r.RcloneConfig), more...), false, checked, req.Dest, trash, req.OnProgress)
 	if err == nil {
 		r.trashLosers(req, &res)
+		switch {
+		case res.Outcome == engine.OK:
+			_ = os.Remove(filepath.Join(req.WorkDir, heldName))
+		case res.InUse:
+			r.afterHeld(ctx, req.WorkDir, &res)
+		}
 	}
 	reportLeftOut(req.FiltersFile, &res)
 	return res, err
+}
+
+// checkBeforeRun looks at what Windows would make of a run before bisync
+// starts: names it cannot keep apart, and files that another program holds
+// open. stop is the result of a run that must not start, nil otherwise; args and
+// done are those of gapArgs. checked, the spellings of both sides (listedAs), is
+// given where no rule of gapArgs leaves another spelling out.
+func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, checked map[string][]string, done func(), stop *engine.Result, err error) {
+	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
+	if stop != nil || err != nil {
+		return nil, nil, nil, stop, err
+	}
+	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
+	if stop != nil || err != nil {
+		return nil, nil, nil, stop, err
+	}
+	names.dest = req.Dest
+	if err := respell(req.WorkDir, names.both); err != nil {
+		slog.Warn("cannot rewrite the sync records after a change of capitals", "error", err)
+		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
+	}
+	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
+		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
+	}
+	args, here, done, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &names)
+	if stop != nil || err != nil {
+		return nil, nil, nil, stop, err
+	}
+	if names.folds {
+		checked = listedAs(here, names.cloud)
+	}
+	return args, checked, done, nil, nil
+}
+
+// foldsCapitals reports whether the cloud of dest takes two names that differ
+// only in capitals for one: one that FoldsCapitals knows, or one that rclone
+// says so of, as a remote of the user's own may be. stop is as that of listNames.
+func (r *Runner) foldsCapitals(ctx context.Context, dest string) (folds bool, stop *engine.Result, err error) {
+	if r.FoldsCapitals != nil && r.FoldsCapitals(dest) {
+		return true, nil, nil
+	}
+	out, errOut, exit, err := r.rcloneRun(ctx, "backend", "features", "--use-json-log", dest)
+	if err != nil {
+		return false, nil, startError(err)
+	}
+	if exit != 0 {
+		return false, listStop(exit, errOut), nil
+	}
+	var about struct {
+		Features struct{ CaseInsensitive bool }
+	}
+	if err := json.Unmarshal([]byte(out), &about); err != nil {
+		return false, nil, fmt.Errorf("rclonecmd: reading what the cloud does with capitals: %w", err)
+	}
+	return about.Features.CaseInsensitive, nil, nil
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.
@@ -216,7 +317,7 @@ func (r *Runner) Crypt(store platform.Secrets) ConfigCrypt {
 
 // execute runs rclone with args, feeds its log to the classifier and returns
 // the typed engine.Result. It is the only place that starts a bisync process.
-func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
+func (r *Runner) execute(ctx context.Context, args []string, resync bool, checked map[string][]string, dest, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
 	stop := r.StopTimeout
 	if stop <= 0 {
 		stop = DefaultStopTimeout
@@ -233,15 +334,25 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 	}
 	start := time.Now()
 	if err := startChild(cmd); err != nil {
-		err = fmt.Errorf("rclonecmd: starting rclone: %w", err)
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, exec.ErrNotFound) {
-			err = permanent(err)
-		}
-		return engine.Result{}, err
+		return engine.Result{}, startError(fmt.Errorf("rclonecmd: starting rclone: %w", err))
 	}
 
 	st := newLogState(onProgress)
 	st.resync = resync
+	var appeared atomic.Bool // a second spelling, seen by rclone itself
+	stopAppeared := func() { appeared.Store(true); _ = cmd.Process.Kill() }
+	if slices.Contains(args, ignoreCapitals) {
+		// The check saw no two items of one name, so one has just appeared. rclone
+		// is still listing: it is killed before it writes anything.
+		st.onDuplicate = stopAppeared
+	} else {
+		st.renames.checked = checked // rclone pairs no spellings
+	}
+	if engine.CaseBlind && !resync {
+		// The check saw every name spelled alike, so a new spelling has just
+		// appeared too. A resync copies down first and has no such list.
+		st.onOverwrite = stopAppeared
+	}
 	var readers sync.WaitGroup
 	for _, rd := range []io.Reader{stdout, stderr} {
 		readers.Add(1)
@@ -291,10 +402,18 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 	res.Copied, res.Deleted, res.Renamed = st.copied, max(st.deleted, st.statsDeletes), st.renamed
 	res.Conflicts, res.Skipped, res.Errors = st.conflicts, st.skipped, st.errors
 	res.ErrorPaths = st.errPaths
+	// A run that failed for another reason as well keeps its outcome and message.
+	res.InUse = st.first[sigInUse] > 0 && !st.otherError
 	if res.Outcome == engine.DeleteGuard {
 		res.WouldDelete = st.wouldDelete
 	}
 	res.Transfers = st.result()
+	if appeared.Load() {
+		res.Outcome, res.Message, res.Recheck = engine.DuplicateNames, appearedInSync, true
+		if resync {
+			res.Message = appearedInLink
+		}
+	}
 	if res.Outcome != engine.OK {
 		res.Log = slices.Clone(st.log)
 	}

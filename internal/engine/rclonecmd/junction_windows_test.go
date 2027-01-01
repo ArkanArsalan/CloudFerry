@@ -328,3 +328,54 @@ func TestWindowsJunctionThatAppearsLaterStopsTheSync(t *testing.T) {
 		t.Error("the cloud file is gone after the new first link")
 	}
 }
+
+// A junction that appears while the names are checked, after the first look for
+// junctions, stops the run or the link before rclone starts: rclone does not
+// list a junction and would write through it.
+func TestWindowsJunctionThatAppearsDuringTheCheck(t *testing.T) {
+	for _, flow := range []string{"run", "re-link"} {
+		t.Run(flow, func(t *testing.T) {
+			e := newReal(t)
+			throughJunctions(e)
+			e.write(e.local, "a.txt", "a")
+			linkThrough(t, e)
+			var untouched func(string)
+			appear := func() {
+				_, untouched = musicJunction(t, e)
+				e.write(e.remote, "My Music/from-cloud.txt", "cloud")
+			}
+
+			var err error
+			if flow == "run" {
+				e.runner.afterCheck = appear
+				_, err = e.runner.Sync(context.Background(), e.req(false))
+			} else {
+				lst, gerr := filepath.Glob(filepath.Join(e.work, "*.lst*"))
+				if gerr != nil || len(lst) == 0 {
+					t.Fatalf("no listings to remove: %v %v", lst, gerr)
+				}
+				for _, f := range lst {
+					if err := os.Remove(f); err != nil {
+						t.Fatal(err)
+					}
+				}
+				req := engine.LinkRequest{Local: e.local, Dest: e.remote, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters}
+				pv, perr := e.runner.PreviewLink(context.Background(), req)
+				if perr != nil {
+					t.Fatal(perr)
+				}
+				e.runner.afterCheck = appear
+				_, err = e.runner.ApplyLink(context.Background(), req, pv)
+			}
+
+			var inner *engine.InnerMountError
+			if untouched == nil || !errors.As(err, &inner) {
+				t.Fatalf("%s: %v", flow, err)
+			}
+			untouched("refused " + flow)
+			if e.read(e.remote, "My Music/from-cloud.txt") != "cloud" {
+				t.Error("the cloud file is gone")
+			}
+		})
+	}
+}

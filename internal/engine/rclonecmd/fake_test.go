@@ -1,10 +1,13 @@
 package rclonecmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -35,12 +38,19 @@ type scenario struct {
 	CallsLog   string            // append the arguments of each call to this file
 	Listings   map[string]string // stdout for the call with these arguments
 	Failures   []string          // calls that fail with "permission denied"
+	Names      string            // the listing of the names before a run on Windows; "" lists nothing
+	NamesPlay  bool              // that listing plays the scenario like any other call
+	Folds      bool              // what rclone says about the cloud and capitals
 }
 
 // pdeathsigParent is the helper process body (set by a platform test file).
 var pdeathsigParent func()
 
 func TestMain(m *testing.M) {
+	if testutil.ProgramName() == "late" {
+		runLate(filepath.Join(filepath.Dir(os.Args[0]), "late.txt"))
+		return
+	}
 	if n := testutil.ProgramName(); n == "rclone" || n == "other" || n == "engine" {
 		runFake(filepath.Join(filepath.Dir(os.Args[0]), "scenario.json"))
 		return
@@ -52,6 +62,25 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// runLate runs the rclone that file names in its own place: a stop that kills
+// this program leaves that rclone running to its end, as when it comes too late.
+func runLate(file string) {
+	bin, err := os.ReadFile(file)
+	if err == nil {
+		cmd := exec.Command(string(bin), os.Args[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		err = cmd.Run()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		os.Exit(exit.ExitCode())
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "late:", err)
+		os.Exit(99)
+	}
+}
+
 func runFake(file string) {
 	var sc scenario
 	b, err := os.ReadFile(file)
@@ -61,6 +90,19 @@ func runFake(file string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fake:", err)
 		os.Exit(99)
+	}
+	// A run on Windows first lists the names in the cloud.
+	args := os.Args[1:]
+	if len(args) > 1 && args[0] == "--config" {
+		args = args[2:]
+	}
+	if !sc.NamesPlay && len(args) > 0 && args[0] == "lsjson" && slices.Contains(args, "--use-json-log") {
+		fmt.Println(cmp.Or(sc.Names, "[]"))
+		return
+	}
+	if len(args) > 1 && args[0] == "backend" && args[1] == "features" && slices.Contains(args, "--use-json-log") {
+		fmt.Printf(`{"Features":{"CaseInsensitive":%v}}`, sc.Folds)
+		return
 	}
 	if sc.DumpTo != "" {
 		d, _ := json.Marshal(map[string]any{"args": os.Args[1:], "env": os.Environ()})

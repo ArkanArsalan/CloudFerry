@@ -13,6 +13,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
@@ -28,6 +29,56 @@ func TestDuplicatePlaceFollowsThePairsProvider(t *testing.T) {
 		if got := a.duplicatePlace(dest); got != want {
 			t.Errorf("%s: %q", dest, got)
 		}
+	}
+	// Where capitals do not tell names apart, these clouds have duplicates too.
+	old := engine.CaseBlind
+	t.Cleanup(func() { engine.CaseBlind = old })
+	engine.CaseBlind = true
+	for dest, want := range map[string]string{"cf-i:Folder": "iCloud Drive folder", "cf-o.onedrive:Folder/Sub": "OneDrive folder"} {
+		if got := a.duplicatePlace(dest); got != want {
+			t.Errorf("%s: %q", dest, got)
+		}
+	}
+}
+
+func TestFoldsCapitalsFollowsThePairsProvider(t *testing.T) {
+	a := &app{resolvedCfg: &config.Config{Pairs: []config.Pair{
+		{Name: "i", Provider: "icloud", Remote: "cf-i"}, {Name: "o", Provider: "onedrive", Remote: "cf-o.onedrive"},
+		{Name: "g", Provider: "gdrive", Remote: "cf-g.drive"}, {Name: "r", Provider: "rclone", Remote: "mine"},
+	}}}
+	for dest, want := range map[string]bool{
+		"cf-i:Folder": true, "cf-o.onedrive:Folder/Sub": true, "cf-g.drive:Folder": false,
+		"mine:x": false, "unknown:x": false, "/local/dir": false,
+	} {
+		if got := a.foldsCapitals(dest); got != want {
+			t.Errorf("%s: %v", dest, got)
+		}
+	}
+}
+
+// On Windows a link can stop for a name before the marker is written: the note
+// claims a marker only where there is one.
+func TestNotLinkedNoteNamesTheMarkerOnlyIfWritten(t *testing.T) {
+	old := engine.CaseBlind
+	t.Cleanup(func() { engine.CaseBlind = old })
+	local := t.TempDir()
+	claims := func() bool {
+		var b strings.Builder
+		notLinkedNote(&b, config.Pair{Name: "t", Remote: "r", RemotePath: "C"}, local, false)
+		return strings.Contains(b.String(), "marker file")
+	}
+	for _, windows := range []bool{true, false} {
+		engine.CaseBlind = windows
+		if claims() == windows {
+			t.Errorf("no marker, windows %v: the note claims one: %v", windows, claims())
+		}
+	}
+	if err := os.WriteFile(filepath.Join(local, rclonecmd.MarkerName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	engine.CaseBlind = true
+	if !claims() {
+		t.Error("the marker is there and the note does not say so")
 	}
 }
 
@@ -63,6 +114,7 @@ func TestDuplicateStopFromSavedStatus(t *testing.T) {
 		{&syncer.Status{Outcome: "DeleteGuard", Reason: "x"}, ""},
 		{&syncer.Status{Outcome: "DuplicateNames", Reason: "two items"}, "two items"},
 		{&syncer.Status{Outcome: "DuplicateNames", State: syncer.StatePaused, Reason: "two items"}, "two items"},
+		{&syncer.Status{Outcome: "DuplicateNames", State: syncer.StateBlocked, Reason: "two items", Recheck: true}, ""},
 		{&syncer.Status{Outcome: "DuplicateNames", State: syncer.StateSyncing}, describeOutcome(engine.DuplicateNames, "", 0)},
 	} {
 		if got := duplicateStop(c.st); got != c.want {
@@ -127,6 +179,15 @@ func TestOneShotStatusKeepsWhatADuplicateRunReported(t *testing.T) {
 		Conflicts: []string{"c.txt"}, Skipped: []string{"s"}}, nil, 1, time.Now())
 	if st.State != syncer.StateBlocked || st.Reason != "two items" || !st.LastSync.Equal(last) ||
 		strings.Join(st.Conflicts, ",") != "old.txt,c.txt" || strings.Join(st.Skipped, ",") != "s" || len(prev.Conflicts) != 1 {
+		t.Fatalf("%+v", st)
+	}
+}
+
+// A stop that did not run keeps the skipped files of the last run.
+func TestOneShotStatusKeepsSkippedFilesOfAStopThatDidNotRun(t *testing.T) {
+	prev := &syncer.Status{State: syncer.StateIdle, Skipped: []string{"a link"}}
+	st := oneShotStatus(prev, "t", engine.Result{Outcome: engine.DuplicateNames, Message: "two items", Recheck: true}, nil, 1, time.Now())
+	if !st.Recheck || strings.Join(st.Skipped, ",") != "a link" {
 		t.Fatalf("%+v", st)
 	}
 }

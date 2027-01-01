@@ -312,7 +312,7 @@ func (s *setup) newApp(ctx context.Context) (*app, error) {
 		}
 	}
 	a := &app{setup: s, runner: r, rcloneConfig: rcCheck, resolvedCfg: &resolved}
-	r.DuplicatePlace = a.duplicatePlace
+	r.DuplicatePlace, r.FoldsCapitals = a.duplicatePlace, a.foldsCapitals
 	return a, nil
 }
 
@@ -591,37 +591,54 @@ func authHelp(p config.Pair) string {
 }
 
 // failureText is what to say about a run that did not end OK, and what rclone
-// said about it. The reason of a DuplicateNames stop is CloudFerry's own
-// message: it stands alone, without its last period so that more can follow.
+// said about it. The reason of a DuplicateNames stop or of a held file is
+// CloudFerry's own message: it stands alone, without its last period so that
+// more can follow.
 func failureText(res engine.Result, pair string, maxDelete int) (what, rcloneSaid string) {
-	if res.Outcome == engine.DuplicateNames && res.Message != "" {
+	if (res.Outcome == engine.DuplicateNames || res.InUse) && res.Message != "" {
 		return strings.TrimSuffix(res.Message, "."), ""
 	}
 	return describeOutcome(res.Outcome, pair, maxDelete), res.Message
 }
 
-// duplicatePlace names the cloud folder of dest for the message about two
-// items with one name (rclonecmd.Runner.DuplicatePlace): "" for a pair on a
-// cloud that does not allow them. Any other dest stops on a duplicate.
-func (a *app) duplicatePlace(dest string) string {
+// providerOf is the provider of the pair that dest is of, "" if none is known.
+func (a *app) providerOf(dest string) string {
 	cfg := a.resolved()
 	if cfg == nil {
 		cfg = a.cfg
 	}
 	remote, _, _ := strings.Cut(dest, ":")
 	for _, p := range cfg.Pairs {
-		if p.Remote != remote {
-			continue
+		if p.Remote == remote {
+			return p.Provider
 		}
-		switch p.Provider {
-		case "icloud", "onedrive":
-			return ""
-		case "gdrive":
-			return "Google Drive folder"
+	}
+	return ""
+}
+
+// duplicatePlace names the cloud folder of dest for the message about two
+// items with one name (rclonecmd.Runner.DuplicatePlace): "" for a pair on a
+// cloud that does not allow them. Any other dest stops on a duplicate.
+func (a *app) duplicatePlace(dest string) string {
+	switch name := a.providerOf(dest); name {
+	case "icloud", "onedrive":
+		// Where capitals do not tell names apart, rclone's duplicate lines
+		// count on these clouds too (D-080 b).
+		if pr, ok := provider.Get(name); ok && engine.CaseBlind {
+			return pr.Label() + " folder"
 		}
-		break
+		return ""
+	case "gdrive":
+		return "Google Drive folder"
 	}
 	return "cloud folder"
+}
+
+// foldsCapitals reports whether the cloud of dest takes two names that differ
+// only in capitals for one (rclonecmd.Runner.FoldsCapitals).
+func (a *app) foldsCapitals(dest string) bool {
+	name := a.providerOf(dest)
+	return name == "icloud" || name == "onedrive"
 }
 
 // eng is the engine every pair is synced through: the rclone runner wrapped
