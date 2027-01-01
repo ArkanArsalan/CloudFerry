@@ -75,3 +75,15 @@ func TestRecheckedStopKeepsAChangeMadeDuringIt(t *testing.T) {
 	close(eng.block)
 	waitFor(t, "idle", time.Second, func() bool { return eng.count() == 2 && r.s.Status().State == StateIdle })
 }
+
+// A stop that did not run keeps the list of the files that the last run skipped.
+func TestRecheckedStopKeepsTheSkippedFiles(t *testing.T) {
+	eng := &fakeEngine{script: []engine.Result{{Skipped: []string{"a link"}}, recheckStop}}
+	r := newRig(t, baseCfg(), eng)
+	waitFor(t, "the first run", time.Second, func() bool { return eng.count() == 1 && r.s.Status().State == StateIdle })
+	r.send("a.txt")
+	waitFor(t, "the stop", time.Second, func() bool { return r.s.Status().State == StateBlocked && eng.count() == 2 })
+	if got := r.s.Status().Skipped; !slices.Equal(got, []string{"a link"}) {
+		t.Errorf("skipped: %q", got)
+	}
+}

@@ -168,6 +168,15 @@ func TestOneShotStatusKeepsWhatADuplicateRunReported(t *testing.T) {
 	}
 }
 
+// A stop that did not run keeps the skipped files of the last run.
+func TestOneShotStatusKeepsSkippedFilesOfAStopThatDidNotRun(t *testing.T) {
+	prev := &syncer.Status{State: syncer.StateIdle, Skipped: []string{"a link"}}
+	st := oneShotStatus(prev, "t", engine.Result{Outcome: engine.DuplicateNames, Message: "two items", Recheck: true}, nil, 1, time.Now())
+	if !st.Recheck || strings.Join(st.Skipped, ",") != "a link" {
+		t.Fatalf("%+v", st)
+	}
+}
+
 // "cloudferry sync" without a daemon prints the conflicts and skipped names of
 // a run that stopped for two equal names.
 func TestOneShotSyncPrintsWhatADuplicateRunDid(t *testing.T) {

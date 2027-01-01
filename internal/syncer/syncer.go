@@ -905,7 +905,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 			}
 		case engine.DuplicateNames:
 			// Blocked like a delete-guard stop, but the run did its work:
-			// keep what it reported.
+			// keep what it reported (a Recheck stop did none: see addReport).
 			s.update(func(st *Status) {
 				st.State, st.Reason = StateBlocked, reason
 				st.addReport(r.res)
@@ -990,9 +990,13 @@ func (s *Syncer) succeeded(r syncResult, ack bool) {
 	}
 }
 
-// addReport keeps what a run that did its work reported about files.
+// addReport keeps what a run that did its work reported about files. A stop
+// that looks again by itself (Recheck) did not run: when it reports no skipped
+// file, those of the last run stay listed.
 func (st *Status) addReport(res engine.Result) {
-	st.Skipped = append([]string(nil), res.Skipped...)
+	if !res.Recheck || len(res.Skipped) > 0 {
+		st.Skipped = append([]string(nil), res.Skipped...)
+	}
 	st.addConflicts(res.Conflicts)
 }
 
