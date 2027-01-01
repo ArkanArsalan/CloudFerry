@@ -156,7 +156,7 @@ func (r *Runner) PreviewLink(ctx context.Context, req engine.LinkRequest) (engin
 		return engine.Preview{}, signInOr(exit, errOut, fmt.Errorf("rclonecmd: listing the cloud folder failed (exit %d): %s", exit, strings.TrimSpace(errOut)))
 	}
 	if engine.CaseBlind {
-		if stop, err := r.checkLink(ctx, req); err != nil {
+		if _, stop, err := r.checkLink(ctx, req); err != nil {
 			return engine.Preview{}, err
 		} else if stop != nil {
 			return engine.Preview{}, stopError(stop)
@@ -204,14 +204,19 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	} else if why != "" {
 		return engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why}, nil
 	}
+	var more []string
 	if engine.CaseBlind {
 		if held := heldByLink(req.Local, p); len(held) > 0 {
 			return engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, linkAgain), InUse: true}, nil
 		}
-		if stop, err := r.checkLink(ctx, req); err != nil {
+		plain, stop, err := r.checkLink(ctx, req)
+		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
+		}
+		if plain {
+			more = []string{ignoreCapitals}
 		}
 	}
 	cmp, err := r.compare(ctx, req)
@@ -256,11 +261,14 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if err := os.MkdirAll(req.WorkDir, 0o700); err != nil {
 		return fail(engine.Result{}, err)
 	}
-	res, err := r.resyncOnce(ctx, req)
+	if r.afterCheck != nil {
+		r.afterCheck()
+	}
+	res, err := r.resyncOnce(ctx, req, more...)
 	if err == nil && res.Outcome == engine.NeedsRelink {
 		// "Modtime not equal ... out of sync" (spike item 14): the failed
 		// attempt equalised the mtimes, so exactly one retry with a new trash dir.
-		res, err = r.resyncOnce(ctx, req)
+		res, err = r.resyncOnce(ctx, req, more...)
 	}
 	if err != nil || res.Outcome != engine.OK {
 		// A failed first link must not block the next attempt (D-034).
@@ -282,7 +290,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	}
 	res.LocalRenamed = done
 	reportLeftOut(req.FiltersFile, &res)
-	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames { // both: the resync ran to its end
+	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames && !res.Recheck { // the resync ran to its end
 		for _, rp := range now.Replaced {
 			res.Transfers = append(res.Transfers, engine.Transfer{Op: engine.OpReplaced, Path: rp.Path, Winner: rp.Newer})
 		}
@@ -293,14 +301,15 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	return res, nil
 }
 
-// checkLink is the stop for the names of a first link or re-link, if any.
-func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (*engine.Result, error) {
+// checkLink is the stop for the names of a first link or re-link, if any;
+// plain says that bisync may get ignoreCapitals.
+func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (plain bool, stop *engine.Result, err error) {
 	list, stop, err := r.cloudNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
-		return stop, err
+		return false, stop, err
 	}
-	_, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
-	return stop, err
+	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
+	return names.plain, stop, err
 }
 
 // keepFailedLinkState moves the bisync files of a failed first link (*.lst,
@@ -343,13 +352,13 @@ func keepFailedLinkState(req engine.LinkRequest, log []string) (string, error) {
 }
 
 // resyncOnce runs linkArgs with a fresh trash run dir, removed again if empty.
-func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest) (engine.Result, error) {
+func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest, more ...string) (engine.Result, error) {
 	trash, err := makeTrashDirIn(req.TrashRoot, req.Local, req.TopLevelOnly)
 	if err != nil {
 		return engine.Result{}, err
 	}
 	defer os.Remove(trash)
-	return r.execute(ctx, linkArgs(req, trash, r.RcloneConfig), true, req.Dest, trash, req.OnProgress)
+	return r.execute(ctx, append(linkArgs(req, trash, r.RcloneConfig), more...), true, req.Dest, trash, req.OnProgress)
 }
 
 // compareResult is the parsed `rclone check --combined` output.

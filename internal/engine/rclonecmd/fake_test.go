@@ -1,6 +1,7 @@
 package rclonecmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,8 @@ type scenario struct {
 	CallsLog   string            // append the arguments of each call to this file
 	Listings   map[string]string // stdout for the call with these arguments
 	Failures   []string          // calls that fail with "permission denied"
+	Names      string            // the listing of the names before a run on Windows; "" lists nothing
+	NamesPlay  bool              // that listing plays the scenario like any other call
 }
 
 // pdeathsigParent is the helper process body (set by a platform test file).
@@ -61,6 +64,11 @@ func runFake(file string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fake:", err)
 		os.Exit(99)
+	}
+	// A run on Windows first lists the names in the cloud.
+	if !sc.NamesPlay && len(os.Args) > 1 && os.Args[1] == "lsjson" && slices.Contains(os.Args, "--use-json-log") {
+		fmt.Println(cmp.Or(sc.Names, "[]"))
+		return
 	}
 	if sc.DumpTo != "" {
 		d, _ := json.Marshal(map[string]any{"args": os.Args[1:], "env": os.Environ()})

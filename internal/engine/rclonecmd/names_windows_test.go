@@ -661,66 +661,192 @@ func TestWindowsFileOpenedAfterTheCheck(t *testing.T) {
 	e.converged([]string{"theirs", "Docs/f001"}, []string{"Docs/f000"})
 }
 
-// A name that appears after the check and before bisync: what bisync does with
-// it is what the spike found. No version is lost and the cloud keeps the file.
-// rclone takes OneDrive not to tell capitals apart, and Google Drive and iCloud
-// Drive to do so.
-func TestWindowsNamesInTheGap(t *testing.T) {
-	second := func(e *winNames) { changed(e.t, e.cloud, "A.txt", "UPPER!") }
+// The two ways a cloud looks to rclone: OneDrive is known not to tell capitals
+// apart, Google Drive and iCloud Drive are taken to tell them apart. The folder
+// behind both keeps them apart.
+var gapClouds = map[string]func(e *winNames){
+	"drive":   func(e *winNames) { e.dest = ":local,case_sensitive=true:" + e.cloud },
+	"default": func(*winNames) {},
+}
+
+// others gives the folder n more files, and returns their contents.
+func others(e *winNames, n int) []string {
+	var names []string
+	for i := range n {
+		names = append(names, fmt.Sprintf("other%03d", i))
+	}
+	put(e.t, e.local, names...)
+	return names
+}
+
+// A second spelling that arrives in the cloud after the check and before bisync
+// stops the run or the link with nothing touched, on either side and with any
+// change of this computer still waiting. The folder then heals as at any other
+// time.
+func TestWindowsSecondSpellingInTheGap(t *testing.T) {
+	twin := func(e *winNames) { changed(e.t, e.cloud, "A.txt", "UPPER!") }
+	rename := func(from, to string) func(*winNames) { return func(e *winNames) { move(e.t, e.cloud, from, to) } }
+	edit := func(p string) func(*winNames) { return func(e *winNames) { changed(e.t, e.local, p, "mine") } }
+	remove := func(e *winNames) {
+		if err := os.Remove(filepath.Join(e.local, "a.txt")); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		file   string          // both sides have it, and the second spelling joins it
+		before func(*winNames) // a change of this computer that waits for the run
+		gap    func(*winNames)
+		fix    func(*winNames) // the user gives the new item another name
+		want   []string        // the contents after that, besides the other files
+	}{
+		{"a second file", "a.txt", nil, twin, rename("A.txt", "b.txt"), []string{"a.txt", "UPPER!"}},
+		{"a second file, edited here", "a.txt", edit("a.txt"), twin, rename("A.txt", "b.txt"), []string{"mine", "UPPER!"}},
+		{"a second file, deleted here", "a.txt", remove, twin, rename("A.txt", "b.txt"), []string{"UPPER!"}},
+		{"a second folder, edited here", "Docs/a.txt", edit("Docs/a.txt"),
+			func(e *winNames) { put(e.t, e.cloud, "docs/a.txt") }, rename("docs", "Old"), []string{"mine", "docs/a.txt"}},
+	} {
+		for cloud, set := range gapClouds {
+			for _, n := range []int{8, 100} {
+				t.Run(fmt.Sprintf("%s/%s/%d files", c.name, cloud, n), func(t *testing.T) {
+					e := newWinNames(t)
+					set(e)
+					put(t, e.local, c.file)
+					rest := others(e, n)
+					e.linkNow()
+					if c.before != nil {
+						c.before(e)
+					}
+					var seen []string
+					e.r.afterCheck = func() { c.gap(e); seen = e.snapshot() }
+					res := e.sync()
+					e.r.afterCheck = nil
+					e.want(res, engine.DuplicateNames, "the run")
+					if res.Message != appearedInSync || !res.Recheck {
+						t.Errorf("%v %q", res.Recheck, res.Message)
+					}
+					e.unchanged(seen, "the stopped run")
+					res = e.sync()
+					e.want(res, engine.DuplicateNames, "the next run")
+					if !strings.Contains(res.Message, "in the cloud: ") {
+						t.Errorf("the next run names no pair: %q", res.Message)
+					}
+					e.unchanged(seen, "the next run")
+					c.fix(e)
+					e.want(e.sync(), engine.OK, "put right")
+					e.converged(slices.Concat(c.want, rest), nil)
+				})
+			}
+		}
+	}
+	for cloud, set := range gapClouds {
+		t.Run("first link/"+cloud, func(t *testing.T) {
+			e := newWinNames(t)
+			set(e)
+			put(t, e.local, "a.txt")
+			rest := others(e, 8)
+			e.mirror()
+			p := e.preview()
+			var seen []string
+			e.r.afterCheck = func() { twin(e); seen = e.snapshot() }
+			res := e.apply(p)
+			e.r.afterCheck = nil
+			e.want(res, engine.DuplicateNames, "the link")
+			if res.Message != appearedInLink {
+				t.Errorf("%q", res.Message)
+			}
+			e.unchanged(seen, "the stopped link")
+			if _, err := e.r.PreviewLink(context.Background(), e.linkReq()); err == nil || !strings.Contains(err.Error(), "in the cloud: ") {
+				t.Errorf("the next link: %v", err)
+			}
+			move(t, e.cloud, "A.txt", "b.txt")
+			e.linkNow()
+			e.converged(slices.Concat([]string{"a.txt", "UPPER!"}, rest), nil)
+		})
+	}
+}
+
+// A spelling that changes after the check and before bisync loses no version: a
+// file that would be replaced is in the trash or still there.
+func TestWindowsNewSpellingInTheGap(t *testing.T) {
 	there := func(e *winNames) { move(e.t, e.cloud, "a.txt", "A.txt") }
 	here := func(e *winNames) { move(e.t, e.local, "a.txt", "A.txt") }
-	drive := func(e *winNames) { e.dest = ":local,case_sensitive=true:" + e.cloud }
+	edited := func(e *winNames) { changed(e.t, e.local, "a.txt", "mine") }
+	theirs := func(e *winNames) { changed(e.t, e.cloud, "a.txt", "theirs") }
 	oneDrive := func(e *winNames) {
 		e.cloud = e.t.TempDir() // a plain folder of Windows
 		e.dest = e.cloud
 	}
-	for name, c := range map[string]struct{ cloud, change func(e *winNames) }{
-		"second spelling,drive":   {drive, second},
-		"second spelling,default": {func(*winNames) {}, second},
-		"renamed there,drive":     {drive, there},
-		"renamed there,onedrive":  {oneDrive, there},
-		"renamed here,drive":      {drive, here},
-		"renamed here,onedrive":   {oneDrive, here},
+	for _, c := range []struct {
+		name   string
+		before func(*winNames) // a change that waits for the run
+		gap    func(*winNames)
+		keep   []string // contents that must stay somewhere
+	}{
+		{"in the cloud", nil, there, []string{"a.txt"}},
+		{"in the cloud, edited here", edited, there, []string{"mine"}},
+		{"here", nil, here, []string{"a.txt"}},
+		{"here, changed in the cloud", theirs, here, []string{"theirs", "a.txt"}},
 	} {
-		for _, n := range []int{8, 100} {
-			t.Run(fmt.Sprintf("%s/%d files", name, n), func(t *testing.T) {
-				e := newWinNames(t)
-				c.cloud(e)
-				put(t, e.local, "a.txt")
-				for i := range n {
-					put(t, e.local, fmt.Sprintf("other%03d", i))
-				}
-				e.linkNow()
-				others := func(p string) bool { return strings.HasPrefix(p, "other") }
-				mine := func(root string) []string { return slices.DeleteFunc(listTree(t, root), others) }
-				var want []string // versions that must stay somewhere
-				e.r.afterCheck = func() {
-					c.change(e)
-					for _, p := range mine(e.cloud) {
-						_, v, _ := strings.Cut(p, "=")
-						want = append(want, v)
+		for cloud, set := range map[string]func(*winNames){"drive": gapClouds["drive"], "onedrive": oneDrive} {
+			for _, n := range []int{8, 100} {
+				t.Run(fmt.Sprintf("%s/%s/%d files", c.name, cloud, n), func(t *testing.T) {
+					e := newWinNames(t)
+					set(e)
+					put(t, e.local, "a.txt")
+					others(e, n)
+					e.linkNow()
+					if c.before != nil {
+						c.before(e)
 					}
-					want = append(want, "a.txt")
-				}
-				for i := range 4 {
-					res := e.sync()
-					e.r.afterCheck = nil
-					t.Logf("run %d: %v %q\n cloud %v\n local %v\n trash %v", i+1, res.Outcome, res.Message,
-						mine(e.cloud), mine(e.local), listTree(t, e.trash))
-					if want == nil {
-						t.Fatal("the run stopped before the gap")
+					mine := func(root string) []string {
+						return slices.DeleteFunc(listTree(t, root), func(p string) bool { return strings.HasPrefix(p, "other") })
 					}
-					all := slices.Concat(listTree(t, e.local), listTree(t, e.cloud), listTree(t, e.trash))
-					for _, v := range want {
-						if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, "="+v) }) {
-							t.Errorf("run %d: the version %q is gone", i+1, v)
+					kept := func(step string, res engine.Result) {
+						t.Helper()
+						t.Logf("%s: %v %q\n cloud %v\n local %v\n trash %v", step, res.Outcome, res.Message,
+							mine(e.cloud), mine(e.local), listTree(t, e.trash))
+						all := slices.Concat(listTree(t, e.local), listTree(t, e.cloud), listTree(t, e.trash))
+						for _, v := range c.keep {
+							if !slices.ContainsFunc(all, func(p string) bool { return strings.HasSuffix(p, "="+v) }) {
+								t.Errorf("%s: the version %q is gone", step, v)
+							}
 						}
 					}
-					if len(mine(e.cloud)) == 0 {
-						t.Errorf("run %d: the cloud lost the file", i+1)
+					gapped := false
+					e.r.afterCheck = func() { c.gap(e); gapped = true }
+					res := e.sync()
+					e.r.afterCheck = nil
+					if !gapped {
+						t.Fatalf("the run stopped before the gap: %q", res.Message)
 					}
-				}
-			})
+					kept("run 1", res)
+					kept("run 2", e.sync())
+					// The user spells it alike on both sides; a second file of the name
+					// gets one of its own.
+					for _, root := range []string{e.local, e.cloud} {
+						has := func(name string) bool {
+							return slices.ContainsFunc(mine(root), func(p string) bool { return strings.HasPrefix(p, name+"=") })
+						}
+						switch {
+						case has("a.txt") && has("A.txt"):
+							move(t, root, "a.txt", "second.txt")
+						case has("a.txt"):
+							move(t, root, "a.txt", "A.txt")
+						}
+					}
+					res = e.sync()
+					kept("spelled alike", res)
+					if res.Outcome == engine.NeedsRelink { // the app offers it
+						e.unlink()
+						res = e.apply(e.preview())
+						kept("linked again", res)
+					}
+					res = e.sync()
+					kept("at last", res)
+					e.want(res, engine.OK, "the folder heals")
+				})
+			}
 		}
 	}
 }

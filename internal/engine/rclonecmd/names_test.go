@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
@@ -106,12 +107,12 @@ func TestNameProblem(t *testing.T) {
 func TestNameProblemKeepsTheItemsBothSidesHave(t *testing.T) {
 	local := t.TempDir()
 	put(t, local, "Docs/a.txt", "Docs/only-here", "Empty/")
-	_, both, err := nameProblem(local, listed("Docs/", "Docs/a.txt", "Docs/cloud", "Empty/", "Gone/", "Gone/b"), nil)
+	_, found, err := nameProblem(local, listed("Docs/", "Docs/a.txt", "Docs/cloud", "Empty/", "Gone/", "Gone/b"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, p := range both {
+	for _, p := range found.both {
 		got = append(got, p)
 	}
 	slices.Sort(got)
@@ -221,7 +222,7 @@ func TestRespell(t *testing.T) {
 func TestListingFailureStopsTheRun(t *testing.T) {
 	caseBlind(t)
 	calls := filepath.Join(t.TempDir(), "calls")
-	e := newFake(t, scenario{CallsLog: calls, Exit: 1, Lines: []string{
+	e := newFake(t, scenario{CallsLog: calls, NamesPlay: true, Exit: 1, Lines: []string{
 		`{"level":"error","msg":"error listing: Get \"https://example.invalid\": dial tcp: lookup example.invalid: no such host"}`,
 	}})
 	res := e.sync(context.Background())
@@ -232,6 +233,68 @@ func TestListingFailureStopsTheRun(t *testing.T) {
 	if err != nil || !strings.Contains(string(got), "lsjson") || strings.Contains(string(got), "bisync") {
 		t.Errorf("calls:\n%s%v", got, err)
 	}
+}
+
+// bisync is told to take capitals for nothing only where that makes no two
+// items one: D-024 (2) keeps the flag off everywhere else.
+func TestIgnoreCapitalsOnlyWhereNothingBecomesOne(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		local []string
+		cloud string
+		want  bool
+	}{
+		{name: "plain names", local: []string{"a.txt", "Docs/b.txt"}, cloud: `[{"Path":"a.txt"},{"Path":"Docs","IsDir":true},{"Path":"Docs/b.txt"}]`, want: true},
+		{name: "a file and a folder of one name", local: nil, cloud: `[{"Path":"x"},{"Path":"x","IsDir":true}]`, want: true},
+		// rclone folds İ to i, Windows keeps them apart.
+		{name: "letters that only rclone takes for one", local: []string{"i.txt"}, cloud: `[{"Path":"İ.txt"}]`},
+		{name: "two such letters here", local: []string{"Docs/k", "Docs/\u212a"}, cloud: `[{"Path":"Docs","IsDir":true}]`},
+		{name: "one name twice in the cloud", cloud: `[{"Path":"a.txt"},{"Path":"a.txt"}]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, windows := range []bool{true, false} {
+				if windows {
+					caseBlind(t)
+				} else {
+					engine.CaseBlind = false
+				}
+				e := newFake(t, scenario{Names: c.cloud})
+				put(t, e.req.Local, c.local...)
+				e.sync(context.Background())
+				args, _ := e.dumped()
+				if got := slices.Contains(args, ignoreCapitals); got != (c.want && windows) || args[0] != "bisync" {
+					t.Errorf("windows %v: flag %v in %q", windows, got, args)
+				}
+			}
+		})
+	}
+}
+
+// A duplicate that rclone meets although the check saw none has just appeared:
+// rclone is killed there, before it writes.
+func TestSecondSpellingDuringTheRunStopsIt(t *testing.T) {
+	line := `{"level":"notice","msg":"Duplicate object found in destination - ignoring","object":"A.txt","objectType":"*drive.Object"}`
+	t.Run("killed", func(t *testing.T) {
+		caseBlind(t)
+		e := newFake(t, scenario{Names: `[{"Path":"a.txt"}]`, Lines: []string{line}, SleepMs: 60000})
+		start := time.Now()
+		res := e.sync(context.Background())
+		if res.Outcome != engine.DuplicateNames || res.Message != appearedInSync || !res.Recheck {
+			t.Errorf("%v %v %q", res.Outcome, res.Recheck, res.Message)
+		}
+		if took := time.Since(start); took > 30*time.Second {
+			t.Errorf("rclone ran on for %v", took)
+		}
+	})
+	// Where the check saw two items of one name, rclone runs to its end as before.
+	t.Run("not killed", func(t *testing.T) {
+		caseBlind(t)
+		e := newFake(t, scenario{Names: `[{"Path":"a.txt"},{"Path":"a.txt"}]`, Lines: []string{line}})
+		res := e.sync(context.Background())
+		if res.Outcome != engine.DuplicateNames || res.Message == appearedInSync || res.Recheck || res.ExitCode != 0 {
+			t.Errorf("%v %v %d %q", res.Outcome, res.Recheck, res.ExitCode, res.Message)
+		}
+	})
 }
 
 // The listing is the first call of a run on Windows: a missing rclone blocks

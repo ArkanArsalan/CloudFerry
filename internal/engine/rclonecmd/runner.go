@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
@@ -61,7 +62,7 @@ type Runner struct {
 	// duplicate lines change nothing there. nil: every duplicate stops.
 	DuplicatePlace func(dest string) string
 	StopTimeout    time.Duration // default 35 s
-	// afterCheck is what tests do between the check of a run and bisync.
+	// afterCheck is what tests do between the checks of a run or link and bisync.
 	afterCheck func()
 
 	verMu   sync.Mutex
@@ -195,11 +196,16 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	// The caller holds the pair lock (see ClearStaleLock). A removal error is
 	// not fatal: a lock that stays simply ends in LockHeld.
 	_, _ = r.ClearStaleLock(req.WorkDir)
+	var more []string
 	if engine.CaseBlind {
-		if stop, err := r.checkBeforeRun(ctx, req); err != nil {
+		plain, stop, err := r.checkBeforeRun(ctx, req)
+		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
+		}
+		if plain {
+			more = []string{ignoreCapitals}
 		}
 		if r.afterCheck != nil {
 			r.afterCheck()
@@ -214,7 +220,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 	// D-045 a: fewer than DeleteFloor deletes never trip the guard.
 	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
-	res, err := r.execute(ctx, Args(req, trash, r.RcloneConfig), false, req.Dest, trash, req.OnProgress)
+	res, err := r.execute(ctx, append(Args(req, trash, r.RcloneConfig), more...), false, req.Dest, trash, req.OnProgress)
 	if err == nil {
 		r.trashLosers(req, &res)
 		switch {
@@ -230,21 +236,22 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 // checkBeforeRun looks at what Windows would make of a run before bisync
 // starts: names it cannot keep apart, and files that another program holds
-// open. It returns the result of a run that must not start, nil otherwise.
-func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (*engine.Result, error) {
+// open. stop is the result of a run that must not start, nil otherwise; plain
+// says that bisync may get ignoreCapitals.
+func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (plain bool, stop *engine.Result, err error) {
 	list, stop, err := r.cloudNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
-		return stop, err
+		return false, stop, err
 	}
-	both, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
+	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
 	if stop != nil || err != nil {
-		return stop, err
+		return false, stop, err
 	}
-	respell(req.WorkDir, both)
+	respell(req.WorkDir, names.both)
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
-		return &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
+		return false, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
-	return nil, nil
+	return names.plain, nil, nil
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.
@@ -284,6 +291,12 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 
 	st := newLogState(onProgress)
 	st.resync = resync
+	var appeared atomic.Bool // a second spelling, seen by rclone itself
+	if slices.Contains(args, ignoreCapitals) {
+		// The check saw no two items of one name, so one has just appeared. rclone
+		// is still listing: it is killed before it writes anything.
+		st.onDuplicate = func() { appeared.Store(true); _ = cmd.Process.Kill() }
+	}
 	var readers sync.WaitGroup
 	for _, rd := range []io.Reader{stdout, stderr} {
 		readers.Add(1)
@@ -338,6 +351,12 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 		res.WouldDelete = st.wouldDelete
 	}
 	res.Transfers = st.result()
+	if appeared.Load() {
+		res.Outcome, res.Message, res.Recheck = engine.DuplicateNames, appearedInSync, true
+		if resync {
+			res.Message = appearedInLink
+		}
+	}
 	if res.Outcome != engine.OK {
 		res.Log = slices.Clone(st.log)
 	}

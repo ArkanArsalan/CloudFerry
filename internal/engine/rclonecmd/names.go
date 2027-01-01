@@ -20,6 +20,22 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/fsutil"
+	"golang.org/x/text/unicode/norm"
+)
+
+// ignoreCapitals makes rclone take two names that differ only in capital
+// letters for one, as the disk of Windows does. D-024 (2) bans it for a disk
+// that keeps them apart, where it drops one of two files, so a run gets it only
+// where the check saw that no two items become one by it. It is for a name that
+// appears between the check and bisync: without it bisync writes such a cloud
+// file over the local one without having looked at that one.
+const ignoreCapitals = "--ignore-case-sync"
+
+// A second spelling that arrived between the check and bisync: rclone reports it
+// while it lists, and is stopped there.
+const (
+	appearedInSync = engine.SameName + ", appeared in the cloud while CloudFerry was syncing, so the sync was stopped. CloudFerry looks again by itself. While both are there it stays stopped."
+	appearedInLink = engine.SameName + ", appeared in the cloud while CloudFerry was linking, so the link was stopped. Try again."
 )
 
 // What the system says about names; Windows replaces these.
@@ -59,22 +75,27 @@ func listStop(exit int, stderr string) *engine.Result {
 	return res
 }
 
+// nameReport is what the check found in a folder that can be synced.
+type nameReport struct {
+	both  map[string]string // folded path -> path, of the items both sides have
+	plain bool              // rclone may get ignoreCapitals
+}
+
 // checkNames is the stop for the names of the cloud listing list, if any; then
-// is engine.CarriesOn or engine.ThenTryAgain. both holds the items that the
-// folder local has too.
-func checkNames(local, filtersFile string, list []Entry, then string) (both map[string]string, stop *engine.Result, err error) {
+// is engine.CarriesOn or engine.ThenTryAgain.
+func checkNames(local, filtersFile string, list []Entry, then string) (nameReport, *engine.Result, error) {
 	filters, err := os.ReadFile(filtersFile)
 	if err != nil {
-		return nil, nil, err
+		return nameReport{}, nil, err
 	}
-	why, both, err := nameProblem(local, list, engine.ShortcutRuleNames(filters))
+	why, report, err := nameProblem(local, list, engine.ShortcutRuleNames(filters))
 	switch {
 	case err != nil:
-		return nil, nil, err
+		return nameReport{}, nil, err
 	case why != "":
-		return nil, &engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why + then, Recheck: true}, nil
+		return nameReport{}, &engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why + then, Recheck: true}, nil
 	}
-	return both, nil, nil
+	return report, nil, nil
 }
 
 // stopError is a stop as the error of a preview.
@@ -129,18 +150,55 @@ func localPath(local, rel string) string {
 }
 
 type nameCheck struct {
-	local     string            // the synced folder
-	shortcuts []string          // the names the filters leave out
-	both      map[string]string // folded path -> path, of the items both sides have
+	local     string   // the synced folder
+	shortcuts []string // the names the filters leave out
+	found     nameReport
 }
 
 // nameProblem says why the items of list cannot live together in the folder
-// local and what to do about it, "" if they can. both holds the items that
-// local has too.
-func nameProblem(local string, list []Entry, shortcuts []string) (why string, both map[string]string, err error) {
-	c := nameCheck{local: local, shortcuts: shortcuts, both: map[string]string{}}
+// local and what to do about it, "" if they can.
+func nameProblem(local string, list []Entry, shortcuts []string) (why string, found nameReport, err error) {
+	c := nameCheck{local: local, shortcuts: shortcuts,
+		found: nameReport{both: map[string]string{}, plain: !listedTwice(list)}}
 	why, err = c.folder("", cloudTree(list).kids, true)
-	return why, c.both, err
+	return why, c.found, err
+}
+
+// listedTwice reports whether the cloud has two items under one name, as Google
+// Drive can. rclone reports those on every run.
+func listedTwice(list []Entry) bool {
+	seen := map[string]bool{}
+	for _, e := range list {
+		key := e.Name
+		if e.IsDir {
+			key += "/"
+		}
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+	}
+	return false
+}
+
+// alike clears plain when rclone, ignoring capitals, would take two different
+// names of one folder for one: rclone also folds letters that Windows keeps
+// apart, such as İ and i.
+func (c *nameCheck) alike(items []*cloudItem, here []fs.DirEntry) {
+	seen := map[string]string{}
+	add := func(name string) {
+		key := strings.ToLower(norm.NFC.String(name))
+		if other, ok := seen[key]; ok && other != name {
+			c.found.plain = false
+		}
+		seen[key] = name
+	}
+	for _, it := range items {
+		add(engine.DiskName(it.name))
+	}
+	for _, e := range here {
+		add(e.Name())
+	}
 }
 
 // folder checks the items of the cloud folder rel, then those of its folders.
@@ -158,16 +216,18 @@ func (c *nameCheck) folder(rel string, items []*cloudItem, onDisk bool) (string,
 	if rel != "" {
 		dir = localPath(c.local, rel)
 	}
-	disk := map[string][]fs.DirEntry{}
+	var here []fs.DirEntry
 	if onDisk {
-		ents, err := os.ReadDir(literalPath(dir))
-		if err != nil {
+		var err error
+		if here, err = os.ReadDir(literalPath(dir)); err != nil {
 			return "", fmt.Errorf("rclonecmd: reading the folder to compare its names: %w", err)
 		}
-		for _, e := range ents {
-			key := engine.FoldName(e.Name())
-			disk[key] = append(disk[key], e)
-		}
+	}
+	c.alike(items, here)
+	disk := map[string][]fs.DirEntry{}
+	for _, e := range here {
+		key := engine.FoldName(e.Name())
+		disk[key] = append(disk[key], e)
 	}
 	var missing []string // cloud items this computer does not have
 	into := map[string]bool{}
@@ -180,7 +240,7 @@ func (c *nameCheck) folder(rel string, items []*cloudItem, onDisk bool) (string,
 			return c.otherSpelling(rel, found[0], it), nil
 		case len(found) == 1:
 			p := path.Join(rel, it.name)
-			c.both[engine.FoldName(p)] = p
+			c.found.both[engine.FoldName(p)] = p
 			into[it.name] = found[0].IsDir() // a junction is not a folder here
 		case onDisk:
 			p := literalPath(filepath.Join(dir, name))

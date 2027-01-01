@@ -56,7 +56,8 @@ type logState struct {
 	// and what the cloud folder is called.
 	duplicate, cloudFolder string
 	duplicateLocal         bool
-	resync                 bool // the log is a resync's: set before the first line
+	resync                 bool   // the log is a resync's: set before the first line
+	onDuplicate            func() // called at that line, if set
 
 	copied, deleted, renamed int
 	statsTransfers           int // highest transfer count seen in a stats line
@@ -170,6 +171,9 @@ func (st *logState) add(raw string) {
 		// A check and a bisync list this computer as "source". A resync lists
 		// each side as both, so there the object's type alone decides.
 		st.duplicateLocal = strings.HasPrefix(ll.ObjType, "*local.") && (st.resync || strings.Contains(ll.Msg, " in source "))
+		if st.onDuplicate != nil {
+			st.onDuplicate()
+		}
 	}
 	switch {
 	case ll.Stats != nil:
