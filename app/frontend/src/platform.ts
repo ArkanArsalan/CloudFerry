@@ -45,7 +45,7 @@ export function words(system: System = current) {
         rest: ". Your files are safe; this window updates by itself as soon as it starts.",
       },
       {
-        text: "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again.",
+        text: "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. If CloudFerry said that its last update was interrupted, run the CloudFerry setup again.",
         command: "",
         rest: " Your files are safe; this window updates by itself as soon as it starts.",
       }),

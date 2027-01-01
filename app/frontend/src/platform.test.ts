@@ -22,7 +22,7 @@ test("the background service is not running", () => {
   assert.equal(words("linux").serviceDown.command, "systemctl --user start cloudferry");
   assert.equal(words("windows").serviceDown.command, "");
   assert.equal(whole(words("windows").serviceDown),
-    "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. Your files are safe; this window updates by itself as soon as it starts.");
+    "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. If CloudFerry said that its last update was interrupted, run the CloudFerry setup again. Your files are safe; this window updates by itself as soon as it starts.");
 });
 
 test("the keyring row in Settings", () => {
