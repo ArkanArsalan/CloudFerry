@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
@@ -208,9 +211,13 @@ func sideName(side string) string {
 }
 
 // notLinkedNote says honestly what a link that did not happen left behind.
-// The preview always writes the marker file on both sides.
+// The preview writes the marker file on both sides; on Windows it can stop for
+// a name before that (FR-46).
 func notLinkedNote(w io.Writer, p config.Pair, local string, createdRemote bool) {
 	fmt.Fprintln(w, "Not linked. No files were uploaded, downloaded, renamed or deleted.")
+	if _, err := os.Lstat(filepath.Join(local, rclonecmd.MarkerName)); engine.CaseBlind && errors.Is(err, fs.ErrNotExist) {
+		return
+	}
 	fmt.Fprintf(w, "Note: CloudFerry added the small marker file .cloudferry-marker to %s and to %s; it lets CloudFerry notice when a folder goes missing.\n", local, dest(p))
 	if createdRemote {
 		fmt.Fprintf(w, "The empty cloud folder %s was created.\n", dest(p))

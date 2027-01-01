@@ -93,7 +93,7 @@ func (f *dupLink) ApplyLink(_ context.Context, r engine.LinkRequest, _ engine.Pr
 func TestSwitchOnWithDuplicateStaysOffAndKeepsTheTrash(t *testing.T) {
 	e := newEnv(t, "Dup")
 	e.units(t, "", Unit{Folder: "Dup"})
-	m := &Manager{Inner: &dupLink{}}
+	m := &Manager{Inner: &dupLink{}, Lister: noTwins{fakeLister{"Dup"}}}
 	pr := engine.LinkRequest{Local: e.local, Dest: "remote:Pair", WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters}
 	res, err := m.SwitchOnApply(context.Background(), pr, "Dup", "tok")
 	var le *LinkError

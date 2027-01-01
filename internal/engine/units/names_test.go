@@ -25,16 +25,18 @@ func TestCaseClashes(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		cloud, local []string
+		synced       []string // switched-on folders
 		want         []string // parts of the one message; none: no clash
 	}{
 		{name: "same", cloud: []string{"Docs", "New"}, local: []string{"Docs", "Old"}},
 		{name: "as Windows writes it", cloud: []string{"a?b", "A"}, local: []string{"a？b", "A"}},
 		{name: "two in the cloud", cloud: []string{"docs", "Docs"}, local: []string{"Docs"}, want: []string{`in the cloud: "Docs" and "docs"`}},
-		{name: "spelled apart", cloud: []string{"docs"}, local: []string{"Docs"}, want: []string{`"Docs" on this computer is "docs" in the cloud`}},
+		{name: "spelled apart", cloud: []string{"docs"}, local: []string{"Docs"}, want: []string{`"Docs" on this computer is "docs" in the cloud. Give both the same spelling`}},
+		{name: "a synced folder spelled apart", cloud: []string{"docs"}, local: []string{"Docs"}, synced: []string{"Docs"}, want: []string{`"Docs" on this computer is "docs" in the cloud. Spell it "Docs" in both places`}},
 		{name: "two here", local: []string{"docs", "Docs"}, want: []string{`same folder on this computer: "Docs" and "docs"`}},
 		{name: "twice the same name", cloud: []string{"Docs", "Docs"}, local: []string{"Docs", "Docs"}},
 	} {
-		got := caseClashes(c.cloud, c.local)
+		got := caseClashes(c.cloud, c.local, c.synced...)
 		if len(c.want) == 0 {
 			if len(got) != 0 {
 				t.Errorf("%s: %v", c.name, got)
@@ -113,6 +115,13 @@ func TestFolderSpelledApartStopsAndHeals(t *testing.T) {
 	}
 	res, got := unitOutcomes(t, u, e)
 	if res.Outcome != engine.OK || res.Recheck || got["Docs"] != "OK" {
+		t.Fatalf("%v %v %q", res.Outcome, got, res.Message)
+	}
+
+	// The cloud renames its folder: the spelling to keep is the synced one.
+	u.Lister = fakeLister{"docs", "Music"}
+	res, got = unitOutcomes(t, u, e)
+	if res.Outcome != engine.PartlyBlocked || got["Docs"] != "DuplicateNames recheck" || !strings.Contains(res.Message, `"Docs" on this computer is "docs" in the cloud. Spell it "Docs" in both places;`) {
 		t.Fatalf("%v %v %q", res.Outcome, got, res.Message)
 	}
 }

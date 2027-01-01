@@ -252,7 +252,7 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 	var apart map[string]string
 	if engine.CaseBlind {
 		home := localTops(pr.Local, st)
-		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Concat(slices.Collect(maps.Keys(local)), home))
+		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Concat(slices.Collect(maps.Keys(local)), home), syncedFolders(st)...)
 		mergeOtherSpellings(st, names, local, cloud)
 	}
 	for n := range names {

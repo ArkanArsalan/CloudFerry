@@ -32,12 +32,9 @@ func TestRealRepairAfterPartlyDoneRun(t *testing.T) {
 	e.write(e.local, "new.txt", "n")
 	bad := filepath.Join(e.local, "bad.txt")
 	restore := testutil.Unreadable(t, bad)
-	res := e.sync(true) // force: the delete guard is not what is tested here
-	e.want(res, engine.NeedsRepair)
+	failsAndRepairs(e, e.sync(true)) // force: the delete guard is not what is tested here
 	restore()
-	if err := e.runner.RepairListings(e.work); err != nil {
-		t.Fatal(err)
-	}
+	repair(e)
 	e.want(e.sync(true), engine.OK)
 
 	// Every content that ever existed must still be on at least one side

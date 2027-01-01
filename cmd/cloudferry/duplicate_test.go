@@ -13,6 +13,7 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
@@ -37,6 +38,32 @@ func TestDuplicatePlaceFollowsThePairsProvider(t *testing.T) {
 		if got := a.duplicatePlace(dest); got != want {
 			t.Errorf("%s: %q", dest, got)
 		}
+	}
+}
+
+// On Windows a link can stop for a name before the marker is written: the note
+// claims a marker only where there is one.
+func TestNotLinkedNoteNamesTheMarkerOnlyIfWritten(t *testing.T) {
+	old := engine.CaseBlind
+	t.Cleanup(func() { engine.CaseBlind = old })
+	local := t.TempDir()
+	claims := func() bool {
+		var b strings.Builder
+		notLinkedNote(&b, config.Pair{Name: "t", Remote: "r", RemotePath: "C"}, local, false)
+		return strings.Contains(b.String(), "marker file")
+	}
+	for _, windows := range []bool{true, false} {
+		engine.CaseBlind = windows
+		if claims() == windows {
+			t.Errorf("no marker, windows %v: the note claims one: %v", windows, claims())
+		}
+	}
+	if err := os.WriteFile(filepath.Join(local, rclonecmd.MarkerName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	engine.CaseBlind = true
+	if !claims() {
+		t.Error("the marker is there and the note does not say so")
 	}
 }
 

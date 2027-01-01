@@ -194,7 +194,7 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 		if err != nil {
 			return listFailed(err), ctx.Err()
 		}
-		apart = caseClashes(names, localTops(req.Local, st))
+		apart = caseClashes(names, localTops(req.Local, st), syncedFolders(st)...)
 		lister = listedOnce{lister, req.Dest, names}
 	}
 	var twins map[string]string // folders the cloud has twice, when this run lists it

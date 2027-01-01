@@ -315,7 +315,7 @@ func (m *Manager) ListHomeMode(ctx context.Context, pr engine.LinkRequest) (Home
 	}
 	var apart map[string]string
 	if engine.CaseBlind {
-		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Collect(maps.Keys(local)))
+		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Collect(maps.Keys(local)), syncedFolders(st)...)
 	}
 	for n := range names {
 		hf := HomeFolder{Name: n, State: "off"}

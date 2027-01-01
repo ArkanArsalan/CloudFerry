@@ -118,6 +118,36 @@ func keys(m map[string]string) []string {
 	return k
 }
 
+// failsAndRepairs checks the result of a run that failed on an unreadable file.
+// Elsewhere the listings are then set aside and the pair needs repair; on
+// Windows the file is held open, and the runner repairs them at once (held.go).
+func failsAndRepairs(e *realEnv, res engine.Result) {
+	e.t.Helper()
+	m, _ := filepath.Glob(filepath.Join(e.work, "*.lst-err"))
+	if runtime.GOOS == "windows" {
+		e.want(res, engine.Retryable)
+		if len(m) != 0 {
+			e.t.Fatalf("listings not repaired: %v", m)
+		}
+		return
+	}
+	e.want(res, engine.NeedsRepair)
+	if len(m) != 2 {
+		e.t.Fatalf("expected two .lst-err files, got %v", m)
+	}
+}
+
+// repair does what is left to do before the next run: nothing on Windows.
+func repair(e *realEnv) {
+	e.t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := e.runner.RepairListings(e.work); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // A run that fails on an unreadable file leaves the listings as *.lst-err;
 // RepairListings restores them and the next run is OK, nothing lost.
 func TestRealRepairListings(t *testing.T) {
@@ -130,14 +160,9 @@ func TestRealRepairListings(t *testing.T) {
 	e.write(e.local, "bad.txt", "b")
 	bad := filepath.Join(e.local, "bad.txt")
 	restore := testutil.Unreadable(t, bad)
-	e.want(e.sync(false), engine.NeedsRepair)
-	if m, _ := filepath.Glob(filepath.Join(e.work, "*.lst-err")); len(m) != 2 {
-		t.Fatalf("expected two .lst-err files, got %v", m)
-	}
+	failsAndRepairs(e, e.sync(false))
 	restore()
-	if err := e.runner.RepairListings(e.work); err != nil {
-		t.Fatal(err)
-	}
+	repair(e)
 	if m, _ := filepath.Glob(filepath.Join(e.work, "*.lst-*")); len(m) != 0 {
 		t.Fatalf("leftover listing files: %v", m)
 	}

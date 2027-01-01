@@ -17,8 +17,8 @@ import (
 
 // caseClashes says why the top folders of a name must not sync and what to do
 // about it, by folded name: cloud is as the cloud lists them, local as this
-// computer has them.
-func caseClashes(cloud, local []string) map[string]string {
+// computer has them, synced as the folders that are switched on are spelled.
+func caseClashes(cloud, local []string, synced ...string) map[string]string {
 	type spelled struct{ cloud, local []string }
 	names := map[string]*spelled{}
 	at := func(disk string) *spelled {
@@ -48,7 +48,24 @@ func caseClashes(cloud, local []string) map[string]string {
 		case len(s.local) > 1:
 			out[key] = fmt.Sprintf("%s, are in the same folder on this computer: %q and %q. Rename one;", engine.SameName, s.local[0], s.local[1])
 		case len(s.cloud) == 1 && len(s.local) == 1 && engine.DiskName(s.cloud[0]) != s.local[0]:
-			out[key] = fmt.Sprintf("%s: the folder %q on this computer is %q in the cloud. Give both the same spelling;", engine.SameName, s.local[0], s.cloud[0])
+			what := "Give both the same spelling;"
+			// A synced folder is known by one spelling, and a cloud that keeps
+			// capitals apart finds it by that one alone.
+			if i := slices.IndexFunc(synced, func(n string) bool { return engine.FoldName(engine.DiskName(n)) == key }); i >= 0 {
+				what = fmt.Sprintf("Spell it %q in both places;", synced[i])
+			}
+			out[key] = fmt.Sprintf("%s: the folder %q on this computer is %q in the cloud. %s", engine.SameName, s.local[0], s.cloud[0], what)
+		}
+	}
+	return out
+}
+
+// syncedFolders is the names of the folders that are switched on.
+func syncedFolders(st State) []string {
+	var out []string
+	for _, u := range st.Units {
+		if u.On {
+			out = append(out, u.Folder)
 		}
 	}
 	return out
