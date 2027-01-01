@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -423,6 +424,128 @@ func TestWindowsRenamedAndChangedInTheCloudInTheGap(t *testing.T) {
 			})
 		}
 	}
+}
+
+// nonPlainPair is a linked pair in whose folder rclone may not ignore capitals.
+func nonPlainPair(t *testing.T, cloud string, n int) *winNames {
+	t.Helper()
+	var e *winNames
+	if cloud == "drive" {
+		e = newWinNames(t)
+		gapClouds["drive"](e)
+	} else {
+		e = foldingCloud(t, foldingClouds[cloud])
+	}
+	others(e, n)
+	e.linkNow()
+	e.both(alikePairs["dotted I and i"]...)
+	e.ran(e.sync(), "with the pair")
+	return e
+}
+
+// A new file on each side after the check, under names that differ only in
+// capitals, in a folder where rclone may not ignore capitals: bisync would copy
+// each to the other side, and Windows would write the one of the cloud over the
+// one here. The run is stopped before that.
+func TestWindowsNewOnBothSidesInTheGap(t *testing.T) {
+	// appear runs a sync during whose gap the two files appear, and returns all
+	// files as they were at that moment.
+	appear := func(e *winNames, theirs string) []string {
+		e.t.Helper()
+		var seen []string
+		e.r.afterCheck = func() {
+			changed(e.t, e.local, "notes.txt", "mine")
+			changed(e.t, e.cloud, "Notes.txt", theirs)
+			seen = e.snapshot()
+		}
+		res := e.sync()
+		e.r.afterCheck = nil
+		if seen == nil {
+			e.t.Fatalf("the run stopped before the gap: %q", res.Message)
+		}
+		if res.Outcome != engine.DuplicateNames || !res.Recheck {
+			e.t.Errorf("the run: %v %q", res.Outcome, res.Message)
+		}
+		return seen
+	}
+	// Large, so that copying it takes far longer than stopping rclone.
+	theirs := strings.Repeat("theirs\n", 3<<20)
+	for _, cloud := range []string{"drive", "icloud"} {
+		for _, n := range []int{8, 100} {
+			t.Run(fmt.Sprintf("%s/%d files", cloud, n), func(t *testing.T) {
+				e := nonPlainPair(t, cloud, n)
+				listings := func() []string {
+					var out []string
+					for _, f := range matches(t, e.work, "*.lst") {
+						b, err := os.ReadFile(f)
+						if err != nil {
+							t.Fatal(err)
+						}
+						out = append(out, f+"\n"+string(b))
+					}
+					return out
+				}
+				before := listings()
+				seen := appear(e, theirs)
+				untouched := func(step string) {
+					t.Helper()
+					if got := e.snapshot(); !slices.Equal(got, seen) {
+						t.Errorf("%s changed files:\n%v\nwas\n%v", step, cut(got), cut(seen))
+					}
+				}
+				untouched("the run")
+				if !slices.Equal(listings(), before) {
+					t.Error("the stopped run changed the listings")
+				}
+				res := e.sync()
+				e.want(res, engine.DuplicateNames, "the next run")
+				if !strings.Contains(res.Message, `"notes.txt" on this computer and "Notes.txt" in the cloud`) {
+					t.Errorf("the next run: %q", res.Message)
+				}
+				untouched("the next run")
+				if locks := matches(t, e.work, "*.lck"); len(locks) != 0 {
+					t.Errorf("a lock stays: %v", locks)
+				}
+				// The user gives both the same spelling: the run goes on, and
+				// both files are kept.
+				move(t, e.cloud, "Notes.txt", "notes.txt")
+				e.ran(e.sync(), "spelled alike")
+				for _, v := range []string{"mine", theirs} {
+					if !holdsContent(t, v, e.local, e.cloud, e.trash) {
+						t.Errorf("spelled alike: a version of %d bytes is gone", len(v))
+					}
+				}
+			})
+		}
+	}
+	// rclone can copy a small file before it is stopped. How often that happens
+	// here is only logged.
+	t.Run("small files", func(t *testing.T) {
+		const runs = 10
+		first := 0
+		for i := range runs {
+			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				e := nonPlainPair(t, "icloud", 8)
+				seen := appear(e, "theirs")
+				if got := e.snapshot(); !slices.Equal(got, seen) {
+					first++
+					t.Logf("rclone wrote first:\n%v\nwas\n%v", got, seen)
+				}
+			})
+		}
+		t.Logf("rclone wrote before it was stopped in %d of %d runs", first, runs)
+	})
+}
+
+// cut is a snapshot with its long contents cut, for a message.
+func cut(snapshot []string) []string {
+	out := slices.Clone(snapshot)
+	for i, line := range out {
+		if len(line) > 80 {
+			out[i] = fmt.Sprintf("%s... (%d bytes)", line[:80], len(line))
+		}
+	}
+	return out
 }
 
 // holdsContent reports whether a file under one of roots has exactly content.

@@ -3,13 +3,15 @@ package rclonecmd
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
 // A run on Windows stops when bisync's list of changes shows that it is about to
-// send a file over one that the cloud renamed by capitals.
+// lose a version to a spelling that appeared after the check.
 func TestRunStopsBeforeARenamedFileIsWrittenOver(t *testing.T) {
 	line := func(msg string) string {
 		b, err := json.Marshal(map[string]string{"level": "info", "msg": msg})
@@ -30,6 +32,10 @@ func TestRunStopsBeforeARenamedFileIsWrittenOver(t *testing.T) {
 	}{
 		{"renamed and changed here", []string{changed, gone, renamed}, true},
 		{"renamed and new here", []string{created, gone, renamed}, true},
+		{"new on both sides, spelled apart", []string{created, renamed}, true},
+		{"changed here, new in the cloud under other capitals", []string{changed, renamed}, true},
+		{"new on both sides, spelled alike", []string{created, line("- Path2    File is new    - docs/a - 1.txt")}, false},
+		{"renamed alike on both sides", []string{line("- Path1    File was deleted          - docs/a - 1.txt"), line("- Path1    File is new    - Docs/A - 1.txt"), gone, renamed}, false},
 		{"renamed and not changed here", []string{gone, renamed}, false},
 		{"renamed and deleted here", []string{line("- Path1    File was deleted          - docs/a - 1.txt"), gone, renamed}, false},
 		{"another file is new", []string{changed, gone, line("- Path2    File is new    - docs/b.txt")}, false},
@@ -47,5 +53,36 @@ func TestRunStopsBeforeARenamedFileIsWrittenOver(t *testing.T) {
 				t.Errorf("%s (capitals folded: %v): %v %q", c.name, blind, res.Outcome, res.Message)
 			}
 		}
+	}
+}
+
+// The stop reads rclone's own words. The tests use the rclone that CloudFerry
+// carries: one that words its list of changes differently fails here.
+func TestRealStopLines(t *testing.T) {
+	for name, gap := range map[string]func(*realEnv){
+		"renamed": func(e *realEnv) {
+			if err := os.Rename(filepath.Join(e.remote, "a.txt"), filepath.Join(e.remote, "A.txt")); err != nil {
+				e.t.Fatal(err)
+			}
+			e.write(e.remote, "A.txt", "theirs")
+		},
+		"new": func(e *realEnv) {
+			e.write(e.local, "b.txt", "mine")
+			e.write(e.remote, "B.txt", "theirs")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			caseBlind(t)
+			e := newReal(t)
+			e.write(e.local, "a.txt", "old")
+			e.link()
+			e.write(e.local, "a.txt", "mine")
+			gapped := false
+			e.runner.afterCheck = func() { gap(e); gapped = true }
+			res := e.sync(false)
+			if !gapped || res.Outcome != engine.DuplicateNames || !res.Recheck || res.Message != appearedInSync {
+				t.Errorf("gap %v: %v %q", gapped, res.Outcome, res.Message)
+			}
+		})
 	}
 }
