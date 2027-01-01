@@ -111,6 +111,23 @@ func TestRealCapitalsChangedOnBothSidesHeal(t *testing.T) {
 	}
 }
 
+// rclone takes the two stored forms of an accent for one name, Windows keeps
+// them apart. In a folder that the cloud does not have, only the listing of this
+// computer shows them: bisync must not be told to take capitals for nothing
+// there, so the stop stays the one that names the file.
+func TestRealTwinsOnlyHereAreNotTakenForNewOnes(t *testing.T) {
+	caseBlind(t)
+	e := newReal(t)
+	put(t, e.local, "a.txt")
+	e.link()
+	put(t, e.local, "New/\u00e9.txt", "New/e\u0301.txt")
+	res := e.sync(false)
+	e.want(res, engine.DuplicateNames)
+	if res.Recheck || !strings.Contains(res.Message, "on this computer") {
+		t.Errorf("%v %q", res.Recheck, res.Message)
+	}
+}
+
 // snapshot is every file, with its content, and folder under the roots.
 func snapshot(t *testing.T, roots ...string) []string {
 	t.Helper()

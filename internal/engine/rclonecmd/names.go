@@ -190,13 +190,30 @@ func listedTwice(list []Entry) bool {
 	return false
 }
 
+// alikeKey is what rclone compares names by when it ignores capitals.
+func alikeKey(name string) string { return strings.ToLower(norm.NFC.String(name)) }
+
+// listedAlike reports whether rclone, ignoring capitals, would take two
+// different paths of list for one.
+func listedAlike(list []Entry) bool {
+	seen := map[string]string{}
+	for _, e := range list {
+		key := alikeKey(e.Name)
+		if other, ok := seen[key]; ok && other != e.Name {
+			return true
+		}
+		seen[key] = e.Name
+	}
+	return false
+}
+
 // alike clears plain when rclone, ignoring capitals, would take two different
 // names of one folder for one: rclone also folds letters that Windows keeps
 // apart, such as İ and i.
 func (c *nameCheck) alike(items []*cloudItem, here []fs.DirEntry) {
 	seen := map[string]string{}
 	add := func(name string) {
-		key := strings.ToLower(norm.NFC.String(name))
+		key := alikeKey(name)
 		if other, ok := seen[key]; ok && other != name {
 			c.found.plain = false
 		}

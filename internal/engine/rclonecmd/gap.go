@@ -43,7 +43,9 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names n
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if names.plain {
+	// The check compared the names in the folders of the cloud. Those in a folder
+	// that only this computer has show in its listing alone.
+	if names.plain && !listedAlike(here) {
 		args = []string{ignoreCapitals}
 	}
 	// rclone reads these after the filters of the run, which keep the last word.
