@@ -885,32 +885,178 @@ func TestWindowsCostOfTheNameCheck(t *testing.T) {
 	}
 }
 
-// Probe, removed again after its run: what bisync does with a short name that
-// arrives after the check.
-func TestWindowsProbeShortNameInTheGap(t *testing.T) {
-	for _, edit := range []bool{false, true} {
-		for cloud, set := range gapClouds {
-			t.Run(fmt.Sprintf("edited %v/%s", edit, cloud), func(t *testing.T) {
-				e := newWinNames(t)
-				set(e)
-				put(t, e.local, "Long Report Name.txt")
-				others(e, 8)
-				e.linkNow()
-				short := shortName(t, filepath.Join(e.local, "Long Report Name.txt"))
-				if edit {
-					changed(t, e.local, "Long Report Name.txt", "mine")
+// A path that appears in the cloud after the check can open an item of this
+// computer under which bisync does not know it: a short name, or other capitals
+// of an ignored item. Nothing of this computer is written over, by a run or by a
+// first link, and the next run stops on it as at any other time.
+func TestWindowsOtherNamesInTheGap(t *testing.T) {
+	short := func(e *winNames, long, item string) {
+		besideShort(e.t, e.cloud, long, shortName(e.t, filepath.Join(e.local, long))+item)
+	}
+	rename := func(pairs ...string) func(*winNames) {
+		return func(e *winNames) {
+			for i := 0; i < len(pairs); i += 2 {
+				move(e.t, e.cloud, pairs[i], pairs[i+1])
+			}
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		files   []string          // of this computer; their content is their name
+		ignored []string          // ignore patterns; the matching files stay here only
+		music   bool              // the folder has the shortcut "My Music"
+		edit    string            // changed here, waiting for the run
+		gap     func(e *winNames) // what appears in the cloud after the check
+		arrived []string          // what it puts there
+		want    string            // part of the next run's stop
+		fix     func(e *winNames)
+		got     []string // what this computer has in the end, besides the other files
+	}{
+		{
+			name: "a short name", files: []string{"Long Report Name.txt"},
+			gap:     func(e *winNames) { short(e, "Long Report Name.txt", "") },
+			arrived: []string{"LONGRE~1.TXT=LONGRE~1.TXT"},
+			want:    `Windows opens "LONGRE~1.TXT" in the cloud as "Long Report Name.txt" on this computer`,
+			fix:     rename("LONGRE~1.TXT", "kept.txt"),
+			got:     []string{"Long Report Name.txt=Long Report Name.txt", "kept.txt=LONGRE~1.TXT"},
+		},
+		{
+			name: "a short name of a file edited here", files: []string{"Long Report Name.txt"}, edit: "Long Report Name.txt",
+			gap:     func(e *winNames) { short(e, "Long Report Name.txt", "") },
+			arrived: []string{"LONGRE~1.TXT=LONGRE~1.TXT"},
+			want:    `Windows opens "LONGRE~1.TXT" in the cloud`,
+			fix:     rename("LONGRE~1.TXT", "kept.txt"),
+			got:     []string{"Long Report Name.txt=mine", "kept.txt=LONGRE~1.TXT"},
+		},
+		{
+			name: "a short name of a folder", files: []string{"Long Folder Name/inner.txt"},
+			gap: func(e *winNames) {
+				short(e, "Long Folder Name", "/inner.txt")
+				put(e.t, e.cloud, "LONGFO~1/other.txt")
+			},
+			arrived: []string{"LONGFO~1/inner.txt=LONGFO~1/inner.txt", "LONGFO~1/other.txt=LONGFO~1/other.txt"},
+			want:    `Windows opens "LONGFO~1" in the cloud as "Long Folder Name" on this computer`,
+			fix:     rename("LONGFO~1", "kept"),
+			got: []string{"Long Folder Name/inner.txt=Long Folder Name/inner.txt",
+				"kept/inner.txt=LONGFO~1/inner.txt", "kept/other.txt=LONGFO~1/other.txt"},
+		},
+		{
+			name: "the short name of a shortcut", music: true,
+			gap:     func(e *winNames) { put(e.t, e.cloud, "MYMUSI~1/other song.txt") },
+			arrived: []string{"MYMUSI~1/other song.txt=MYMUSI~1/other song.txt"},
+			want:    `as the Windows shortcut "My Music", which CloudFerry leaves out`,
+			fix:     rename("MYMUSI~1", "kept"),
+			got:     []string{"kept/other song.txt=MYMUSI~1/other song.txt"},
+		},
+		{
+			name: "ignored items in other capitals", files: []string{"secret.txt", "private/notes.txt"},
+			ignored: []string{"secret.txt", "private"},
+			gap:     func(e *winNames) { put(e.t, e.cloud, "Secret.txt", "Private/notes.txt") },
+			arrived: []string{"Secret.txt=Secret.txt", "Private/notes.txt=Private/notes.txt"},
+			want:    `"private" on this computer and "Private" in the cloud`,
+			fix:     rename("Secret.txt", "theirs.txt", "Private", "theirs"),
+			got: []string{"secret.txt=secret.txt", "private/notes.txt=private/notes.txt",
+				"theirs.txt=Secret.txt", "theirs/notes.txt=Private/notes.txt"},
+		},
+	} {
+		for _, link := range []bool{false, true} {
+			for cloud, set := range gapClouds {
+				for _, n := range []int{8, 100} {
+					t.Run(fmt.Sprintf("%s/first link %v/%s/%d_files", c.name, link, cloud, n), func(t *testing.T) {
+						e := newWinNames(t)
+						set(e)
+						put(t, e.local, c.files...)
+						contents := others(e, n)
+						untouched := func(string) {}
+						if c.music {
+							t.Setenv("USERPROFILE", filepath.Join(e.base, "profile"))
+							_, untouched = musicJunction(t, &realEnv{local: e.local, runner: e.r})
+						}
+						if err := WriteFilters(e.filters, append([]string{".cloudferry-*", "*.partial", "*.tmp"}, c.ignored...)); err != nil {
+							t.Fatal(err)
+						}
+						if link {
+							e.mirror()
+							for _, p := range c.ignored {
+								if err := os.RemoveAll(filepath.Join(e.cloud, p)); err != nil {
+									t.Fatal(err)
+								}
+							}
+						} else {
+							e.linkNow()
+							e.want(e.sync(), engine.OK, "a run with nothing to do")
+						}
+						if c.edit != "" {
+							changed(t, e.local, c.edit, "mine")
+						}
+						has := func(root string, want []string, step string) {
+							t.Helper()
+							tree := listTree(t, root)
+							for _, w := range want {
+								if !slices.Contains(tree, w) {
+									t.Errorf("%s: no %q in %v", step, w, tree)
+								}
+							}
+						}
+						// A first link saves the older version of a file edited here (D-051).
+						var trashed []string
+						if link && c.edit != "" {
+							trashed = []string{c.edit}
+						}
+						onlySaved := func(step string) {
+							t.Helper()
+							for _, p := range listTree(t, e.trash) {
+								if _, content, ok := strings.Cut(p, "="); ok && !slices.Contains(trashed, content) {
+									t.Errorf("%s: %q went to the trash", step, p)
+								}
+							}
+						}
+
+						var p engine.Preview
+						if link {
+							p = e.preview()
+						}
+						before := listTree(t, e.local)
+						e.r.afterCheck = func() { c.gap(e) }
+						if link {
+							e.want(e.apply(p), engine.OK, "the link with the path in the gap")
+						} else {
+							e.want(e.sync(), engine.OK, "the run with the path in the gap")
+						}
+						e.r.afterCheck = nil
+						if after := listTree(t, e.local); !slices.Equal(after, before) {
+							t.Errorf("this computer changed:\n%v\nwas\n%v", after, before)
+						}
+						untouched("the run with the path in the gap")
+						onlySaved("the run with the path in the gap")
+						has(e.cloud, c.arrived, "the cloud")
+
+						state := e.snapshot()
+						res := e.sync()
+						if res.Outcome != engine.DuplicateNames || !strings.Contains(res.Message, c.want) {
+							t.Fatalf("the next run: %v %q, want %q", res.Outcome, res.Message, c.want)
+						}
+						t.Log(res.Message)
+						e.unchanged(state, "the stop")
+
+						c.fix(e)
+						e.want(e.sync(), engine.OK, "after the fix")
+						has(e.local, c.got, "this computer")
+						if c.ignored == nil {
+							for _, g := range c.got {
+								_, content, _ := strings.Cut(g, "=")
+								contents = append(contents, content)
+							}
+							e.converged(contents, trashed)
+						}
+						untouched("after the fix")
+						onlySaved("after the fix")
+						state = e.snapshot()
+						e.want(e.sync(), engine.OK, "one run more")
+						e.unchanged(state, "one run more")
+					})
 				}
-				e.r.afterCheck = func() { besideShort(t, e.cloud, "Long Report Name.txt", short) }
-				mine := func(root string) []string {
-					return slices.DeleteFunc(listTree(t, root), func(p string) bool { return strings.HasPrefix(p, "other") })
-				}
-				for i := range 3 {
-					res := e.sync()
-					e.r.afterCheck = nil
-					t.Logf("short %q run %d: %v %q\n cloud %v\n local %v\n trash %v", short, i+1, res.Outcome, res.Message,
-						mine(e.cloud), mine(e.local), listTree(t, e.trash))
-				}
-			})
+			}
 		}
 	}
 }
