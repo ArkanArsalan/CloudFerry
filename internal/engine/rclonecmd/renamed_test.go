@@ -68,13 +68,26 @@ func TestRunStopsBeforeARenamedFileIsWrittenOver(t *testing.T) {
 			old := engine.CaseBlind
 			engine.CaseBlind = blind
 			t.Cleanup(func() { engine.CaseBlind = old })
-			res := newFake(t, scenario{Lines: c.lines, Names: listedJSON(t, c.names)}).sync(context.Background())
+			f := newFake(t, scenario{Lines: c.lines, Names: listedJSON(t, c.names)})
+			f.runner.FoldsCapitals = func(string) bool { return true }
+			res := f.sync(context.Background())
 			engine.CaseBlind = old
 			stopped := res.Outcome == engine.DuplicateNames && res.Recheck && res.Message == appearedInSync
 			if want := c.stops && blind; stopped != want {
 				t.Errorf("%s (capitals folded: %v): %v %q", c.name, blind, res.Outcome, res.Message)
 			}
 		}
+	}
+}
+
+// Where the cloud keeps both spellings, rules leave the other one out of the run
+// and it goes on.
+func TestRunWithRulesForOtherSpellingsIsNotStopped(t *testing.T) {
+	caseBlind(t)
+	f := newFake(t, scenario{Names: listedJSON(t, []string{"docs/", "\u0130.txt", "i.txt"}),
+		Lines: []string{`{"level":"info","msg":"- Path2    File is new    - DOCS"}`}})
+	if res := f.sync(context.Background()); res.Outcome != engine.OK {
+		t.Errorf("%v %q", res.Outcome, res.Message)
 	}
 }
 

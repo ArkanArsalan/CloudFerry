@@ -8,9 +8,10 @@ package rclonecmd
 //   - a new file appears on each side under names that differ only in capitals.
 //     bisync copies each to the other side, and Windows writes the one of the
 //     cloud over the one here with no copy in the trash.
-//   - where rclone does not pair the spellings itself (no ignoreCapitals), any
-//     item can do harm under other capitals: a file or folder that the cloud or
-//     the user renames, or a file of one side that the other gains so spelled.
+//   - where rclone does not pair the spellings itself (no ignoreCapitals) and no
+//     rule leaves other spellings out (the cloud takes any capitals), any item
+//     can do harm under other capitals: a file or folder that the cloud or the
+//     user renames, or a file of one side that the other gains so spelled.
 // bisync lists its changes before it writes, so the run is stopped there. rclone
 // does not wait for that: the stop only has to be faster than the request to the
 // cloud that rclone makes before its first write.
@@ -32,7 +33,7 @@ var deltaRe = regexp.MustCompile(`^- +Path([12]) +(File is new|File changed: [^-
 // renames follows those lines of one run.
 type renames struct {
 	// checked: folded name -> the spellings that the sides had at the check.
-	// Empty where rclone pairs the spellings itself.
+	// Empty where rclone pairs the spellings itself or rules leave others out.
 	checked map[string][]string
 	here    map[string]string // folded name -> name of a file new or changed on this computer
 }
