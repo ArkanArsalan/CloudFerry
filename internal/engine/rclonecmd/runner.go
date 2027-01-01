@@ -198,15 +198,14 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	_, _ = r.ClearStaleLock(req.WorkDir)
 	var more []string
 	if engine.CaseBlind {
-		plain, stop, err := r.checkBeforeRun(ctx, req)
+		args, done, stop, err := r.checkBeforeRun(ctx, req)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
 		}
-		if plain {
-			more = []string{ignoreCapitals}
-		}
+		defer done()
+		more = args
 		if r.afterCheck != nil {
 			r.afterCheck()
 		}
@@ -236,22 +235,22 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 // checkBeforeRun looks at what Windows would make of a run before bisync
 // starts: names it cannot keep apart, and files that another program holds
-// open. stop is the result of a run that must not start, nil otherwise; plain
-// says that bisync may get ignoreCapitals.
-func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (plain bool, stop *engine.Result, err error) {
-	list, stop, err := r.cloudNames(ctx, req.Dest, req.FiltersFile)
+// open. stop is the result of a run that must not start, nil otherwise; args and
+// done are those of gapArgs.
+func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, done func(), stop *engine.Result, err error) {
+	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
-		return false, stop, err
+		return nil, nil, stop, err
 	}
 	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
 	if stop != nil || err != nil {
-		return false, stop, err
+		return nil, nil, stop, err
 	}
 	respell(req.WorkDir, names.both)
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
-		return false, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
+		return nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
-	return names.plain, nil, nil
+	return r.gapArgs(ctx, req.Local, req.FiltersFile, names)
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.

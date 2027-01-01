@@ -209,15 +209,20 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		if held := heldByLink(req.Local, p); len(held) > 0 {
 			return engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, linkAgain), InUse: true}, nil
 		}
-		plain, stop, err := r.checkLink(ctx, req)
+		names, stop, err := r.checkLink(ctx, req)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
 		}
-		if plain {
-			more = []string{ignoreCapitals}
+		args, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+		if err != nil {
+			return engine.Result{}, err
+		} else if stop != nil {
+			return *stop, nil
 		}
+		defer remove()
+		more = args
 	}
 	cmp, err := r.compare(ctx, req)
 	if err != nil {
@@ -301,15 +306,13 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	return res, nil
 }
 
-// checkLink is the stop for the names of a first link or re-link, if any;
-// plain says that bisync may get ignoreCapitals.
-func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (plain bool, stop *engine.Result, err error) {
-	list, stop, err := r.cloudNames(ctx, req.Dest, req.FiltersFile)
+// checkLink is the stop for the names of a first link or re-link, if any.
+func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names nameReport, stop *engine.Result, err error) {
+	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
-		return false, stop, err
+		return nameReport{}, stop, err
 	}
-	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
-	return names.plain, stop, err
+	return checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
 }
 
 // keepFailedLinkState moves the bisync files of a failed first link (*.lst,

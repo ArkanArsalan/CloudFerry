@@ -860,26 +860,43 @@ func TestWindowsCostOfTheNameCheck(t *testing.T) {
 	e.linkNow()
 	e.want(e.sync(), engine.OK, "a run with nothing to do")
 	const n = 5
-	var listing, check time.Duration
+	var listing, check, gap time.Duration
 	for range n {
 		start := time.Now()
-		list, stop, err := e.r.cloudNames(context.Background(), e.cloud, e.filters)
+		list, stop, err := e.r.listNames(context.Background(), e.cloud, e.filters)
 		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}
 		listing += time.Since(start)
 		start = time.Now()
-		if _, stop, err = checkNames(e.local, e.filters, list, engine.CarriesOn); err != nil || stop != nil {
+		names, stop, err := checkNames(e.local, e.filters, list, engine.CarriesOn)
+		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}
 		if held := heldFiles(e.local, e.work, list); len(held) != 0 {
 			t.Fatal(held)
 		}
 		check += time.Since(start)
+		start = time.Now()
+		_, remove, stop, err := e.r.gapArgs(context.Background(), e.local, e.filters, names)
+		if err != nil || stop != nil {
+			t.Fatal(stop, err)
+		}
+		remove()
+		gap += time.Since(start)
+	}
+	here, _, err := e.r.listNames(context.Background(), e.local, e.filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := keptOut(e.local, here, here)
+	if err != nil {
+		t.Fatal(err)
 	}
 	start := time.Now()
 	e.want(e.sync(), engine.OK, "a run with nothing to do")
-	t.Logf("1000 files in 20 folders: the listing %v, the comparison %v, the whole run %v", listing/n, check/n, time.Since(start))
+	t.Logf("1000 files in 20 folders: the listing %v, the comparison %v, the rules for the gap (%d paths kept out) %v, the whole run %v",
+		listing/n, check/n, len(kept), gap/n, time.Since(start))
 	if (listing+check)/n > 20*time.Second {
 		t.Errorf("the check takes %v", (listing+check)/n)
 	}

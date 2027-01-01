@@ -49,10 +49,11 @@ var (
 	lstat           = os.Lstat
 )
 
-// cloudNames lists dest with the filters of a run, as bisync will see it. stop
-// is the result of a run whose listing failed: it is never taken as empty.
-func (r *Runner) cloudNames(ctx context.Context, dest, filtersFile string) (list []Entry, stop *engine.Result, err error) {
-	out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--no-mimetype", "--filter-from", filtersFile, "--use-json-log", dest)
+// listNames lists the folder dir of a side with the filters of a run, as bisync
+// will see it. stop is the result of a run whose listing failed: it is never
+// taken as empty.
+func (r *Runner) listNames(ctx context.Context, dir, filtersFile string) (list []Entry, stop *engine.Result, err error) {
+	out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--no-mimetype", "--filter-from", filtersFile, "--use-json-log", dir)
 	if err != nil {
 		return nil, nil, startError(err)
 	}
@@ -63,7 +64,7 @@ func (r *Runner) cloudNames(ctx context.Context, dest, filtersFile string) (list
 	return list, nil, err
 }
 
-// listStop is the result of a run whose listing of the cloud failed: what the
+// listStop is the result of a run whose listing of a side failed: what the
 // same failure of bisync would have made it.
 func listStop(exit int, stderr string) *engine.Result {
 	st := newLogState(nil)
@@ -79,6 +80,7 @@ func listStop(exit int, stderr string) *engine.Result {
 type nameReport struct {
 	both  map[string]string // folded path -> path, of the items both sides have
 	plain bool              // rclone may get ignoreCapitals
+	cloud []Entry           // the listing of the cloud
 }
 
 // checkNames is the stop for the names of the cloud listing list, if any; then
@@ -95,6 +97,7 @@ func checkNames(local, filtersFile string, list []Entry, then string) (nameRepor
 	case why != "":
 		return nameReport{}, &engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: why + then, Recheck: true}, nil
 	}
+	report.cloud = list
 	return report, nil, nil
 }
 
@@ -141,12 +144,18 @@ func cloudTree(list []Entry) *cloudItem {
 	return root
 }
 
+// diskPath is how rel, a path as rclone lists it, is written on this computer.
+func diskPath(rel string) string {
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		parts[i] = engine.DiskName(part)
+	}
+	return strings.Join(parts, "/")
+}
+
 // localPath is where rel, a path as rclone lists it, lies under local.
 func localPath(local, rel string) string {
-	for _, part := range strings.Split(rel, "/") {
-		local = filepath.Join(local, engine.DiskName(part))
-	}
-	return local
+	return filepath.Join(local, filepath.FromSlash(diskPath(rel)))
 }
 
 type nameCheck struct {

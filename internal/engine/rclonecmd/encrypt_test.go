@@ -123,8 +123,8 @@ func TestPasswordCommandOnlyOwnMode(t *testing.T) {
 		}
 		trash := args[slices.Index(args, "--backup-dir1")+1]
 		want := Args(e.req, trash, cfg)
-		if engine.CaseBlind {
-			want = append(want, ignoreCapitals) // the names of this run were checked
+		if engine.CaseBlind { // the names of this run were checked
+			want = append(want, ignoreCapitals, "--filter-from", args[slices.Index(args, "--filter-from")+1])
 		}
 		want = append(want, tail...)
 		if !reflect.DeepEqual(args, want) {
