@@ -5,6 +5,7 @@ package update
 // starts the app again (packaging/windows/cloudferry.iss).
 
 import (
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -22,6 +23,9 @@ const (
 	pendingName = "update.pending"
 	stagingName = "new"
 )
+
+// errSetupSlow: the setup was started and did not show itself in time.
+var errSetupSlow = errors.New("the setup did not run")
 
 var setupArgs = []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"}
 

@@ -218,9 +218,8 @@ func (e *sentEvents) Emit(_ string, data any) {
 	e.got = append(e.got, data)
 }
 
-// The window gets the new state first, then the view "updated".
-// An update that failed while the app was closed (the Windows setup) opens its
-// window at the next start.
+// An update that failed while the app was closed (the Windows setup) is shown
+// in the update view at the next start.
 func TestFailedUpdateIsSaidAtTheStart(t *testing.T) {
 	for phase, want := range map[update.Phase]int{update.PhaseFailed: 2, update.PhaseIdle: 1} {
 		var em sentEvents
@@ -234,6 +233,7 @@ func TestFailedUpdateIsSaidAtTheStart(t *testing.T) {
 	}
 }
 
+// The window gets the new state first, then the view "updated".
 func TestDevCopyUpdateEndsLikeARealOne(t *testing.T) {
 	t.Setenv("CLOUDFERRY_APP_DEV", "1")
 	t.Setenv("CLOUDFERRY_APP_DEV_UPDATE", "")

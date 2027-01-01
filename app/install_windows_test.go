@@ -12,6 +12,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -597,6 +598,53 @@ func TestInstall(t *testing.T) {
 		eventually(t, 90*time.Second, "the daemon", func() bool { return i.daemonPID() != 0 })
 	}
 
+	t.Log("== a replacement that was cut off, then the setup again")
+	good := i.hashes()
+	i.run(filepath.Join(i.dir, "cloudferry-app.exe"), "--quit")
+	eventually(t, time.Minute, "the app to end", func() bool { return len(i.processes()["cloudferry-app.exe"]) == 0 })
+	i.cli("service", "stop")
+	// As after a power cut: the marker, a file that still waits, old files.
+	// cloudferry.exe and the app stay whole, as every rename is one step.
+	for _, name := range []string{"rclone.exe", "LICENSE.txt"} {
+		write(filepath.Join(i.dir, name), "the old "+name)
+	}
+	if err := os.MkdirAll(filepath.Join(i.dir, "new"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(i.dir, "new", "cloudferry.exe"), "waits")
+	write(filepath.Join(i.dir, "update.pending"), newVersion)
+	limit, done := context.WithTimeout(context.Background(), 30*time.Second) // a daemon that starts is killed
+	run := exec.CommandContext(limit, filepath.Join(i.dir, "cloudferry.exe"), "run")
+	run.WaitDelay = 5 * time.Second
+	if out, err := run.CombinedOutput(); run.ProcessState == nil || run.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "was interrupted") {
+		t.Errorf("cloudferry run: %v: %s", err, out)
+	}
+	done()
+	seen = len(i.appLog())
+	start(t, filepath.Join(i.dir, "cloudferry-app.exe"), "--background")
+	i.logged(seen, "was interrupted")
+	time.Sleep(10 * time.Second)
+	appPID = i.appPID()
+	if p := i.processes(); appPID == 0 || len(p["cloudferry.exe"]) != 0 || i.daemonPID() != 0 {
+		t.Errorf("cut off: %v, daemon %d; want the app and no daemon", p, i.daemonPID())
+	}
+	// With the message of the app still open.
+	if code, log := i.silent(newSetup); code != 0 {
+		t.Fatalf("the setup again: exit %d\n%s", code, log)
+	}
+	if got := i.hashes(); !maps.Equal(got, good) {
+		t.Errorf("after the setup again: %v, want %v", got, good)
+	}
+	for _, left := range []string{"new", "old", "update.pending"} {
+		if _, err := os.Stat(filepath.Join(i.dir, left)); err == nil {
+			t.Errorf("%s is left after the setup ran again", left)
+		}
+	}
+	eventually(t, time.Minute, "the app again", func() bool { p := i.appPID(); return p != 0 && p != appPID })
+	appPID = i.appPID()
+	eventually(t, 90*time.Second, "the daemon again", func() bool { return i.daemonPID() != 0 })
+	checkKept()
+
 	t.Log("== the installer while the app does not close")
 	before, daemon = i.hashes(), i.daemonPID()
 	// The app's lock stays when the app has gone, as with an app that hangs.
@@ -662,6 +710,7 @@ func TestInstall(t *testing.T) {
 	eventually(t, time.Minute, "the app again", func() bool { p := i.appPID(); return p != 0 && p != appPID })
 
 	t.Log("== uninstall while the background program does not stop")
+	appPID = i.appPID()
 	_, log = i.silent(filepath.Join(i.dir, "unins000.exe"))
 	uninstallLog := filepath.Join(i.logs, fmt.Sprintf("%d-unins000.exe.log", i.setups))
 	eventually(t, 2*time.Minute, "the refusal", func() bool {
@@ -672,9 +721,10 @@ func TestInstall(t *testing.T) {
 	if !maps.Equal(i.hashes(), before) || !registryHas(appID) || i.runEntry() != i.wantRunEntry() || !registryHas(menuKey) {
 		t.Errorf("a refused uninstall removed something: entry %v, Run %q, menu %v", registryHas(appID), i.runEntry(), registryHas(menuKey))
 	}
+	// The app that the uninstaller closed is back.
+	eventually(t, time.Minute, "the app after the refusal", func() bool { p := i.appPID(); return p != 0 && p != appPID })
 	release()
 	checkKept()
-	start(t, filepath.Join(i.dir, "cloudferry-app.exe"), "--background")
 	appAndDaemon()
 
 	uninstall := func() {
@@ -726,12 +776,23 @@ func TestInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
+	// And one file that cannot be deleted is logged.
+	locked, err := windows.CreateFile(windows.StringToUTF16Ptr(filepath.Join(i.dir, "LICENSE.txt")),
+		windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(locked) }()
 	if code, log := i.silent(filepath.Join(i.dir, "unins000.exe")); code != 0 {
 		t.Fatalf("uninstall with the folder in use: exit %d\n%s", code, log)
 	}
+	uninstallLog = filepath.Join(i.logs, fmt.Sprintf("%d-unins000.exe.log", i.setups))
 	eventually(t, 2*time.Minute, "the files to go", func() bool {
 		left, err := os.ReadDir(i.dir)
-		return !registryHas(appID) && (os.IsNotExist(err) || err == nil && len(left) == 0)
+		return !registryHas(appID) && err == nil && len(left) == 1 && left[0].Name() == "LICENSE.txt"
 	})
+	if b, _ := os.ReadFile(uninstallLog); !strings.Contains(string(b), "cannot delete ") {
+		t.Errorf("the file that stays is not in the log:\n%s", b)
+	}
 	checkKept()
 }

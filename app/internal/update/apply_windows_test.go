@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -99,8 +100,8 @@ func TestWindowsLaunchSetup(t *testing.T) {
 	t.Run("never runs", func(t *testing.T) {
 		t.Setenv(helperSetup, "hangs")
 		setupStartLimit = 500 * time.Millisecond
-		if _, err := launchSetup(self); err == nil {
-			t.Error("no error")
+		if _, err := launchSetup(self); !errors.Is(err, errSetupSlow) {
+			t.Errorf("error = %v", err)
 		}
 	})
 	t.Run("runs", func(t *testing.T) {

@@ -2,6 +2,7 @@ package update
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,6 +103,24 @@ func TestInnoSetupDoesNotStart(t *testing.T) {
 	}
 	if left := f.files(); len(left) != 0 {
 		t.Errorf("left: %q", left)
+	}
+}
+
+// A setup that did not show itself in time still lives and may run later: say
+// so, and keep the version to compare with at the next start.
+func TestInnoSetupSlowToStart(t *testing.T) {
+	f := newInnoFixture(t)
+	f.fails = fmt.Errorf("%w within 2m0s", errSetupSlow)
+	f.start()
+	want := "The installer has not started yet. It may still start later and close CloudFerry."
+	if s := f.waitFor(PhaseFailed); s.Error != want {
+		t.Errorf("error = %q", s.Error)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.cache, "expected-version")); string(b) != "1.2.0" {
+		t.Errorf("expected version %q, %v", b, err)
+	}
+	if len(f.relaunch) != 0 {
+		t.Error("the app was told to quit")
 	}
 }
 
@@ -281,10 +300,11 @@ func TestInterrupted(t *testing.T) {
 	if !Interrupted(dir) {
 		t.Error("the marker and a file that waits: not seen")
 	}
+	// Only the setup removes the marker, when all is done.
 	if err := os.Remove(filepath.Join(dir, "new", "cloudferry-app.exe")); err != nil {
 		t.Fatal(err)
 	}
-	if Interrupted(dir) {
-		t.Error("the marker alone: every file was replaced")
+	if !Interrupted(dir) {
+		t.Error("the marker alone: not seen")
 	}
 }

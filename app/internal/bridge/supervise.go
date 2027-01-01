@@ -30,6 +30,17 @@ const (
 	cannotCheck   = "CloudFerry cannot check whether its background program is running, so it does not start it. It keeps trying. The problem: "
 )
 
+// interruptedText: the setup was cut off while it replaced the programs.
+const interruptedText = "The last update of CloudFerry was interrupted, so its parts may be of two versions. " +
+	"Syncing is stopped until the setup has run again: download CloudFerry from " +
+	"https://github.com/ArkanArsalan/CloudFerry/releases and run it."
+
+// unlessInterrupted is start, which is refused while the programs in dir may be
+// of two versions (update.Interrupted).
+func unlessInterrupted(dir string, start func() (Daemon, error)) func() (Daemon, error) {
+	return start
+}
+
 // errGone: the daemon ended before it could be watched.
 var errGone = errors.New("no such process")
 

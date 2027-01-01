@@ -315,6 +315,10 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if _, code, done := parseArgs(fs, "run", runSynopsis, args, 0, 0, stdout, stderr); done {
 		return code
 	}
+	if err := mayRun(); err != nil {
+		fmt.Fprintf(stderr, "cloudferry run: %v\n", err)
+		return 1
+	}
 	// Before the config is read: "service stop" finds the daemon from here on.
 	// Without the folders loadSetupWith says why.
 	if env, _, err := platformEnv(); err == nil {
