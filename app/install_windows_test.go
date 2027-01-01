@@ -517,6 +517,16 @@ func TestInstall(t *testing.T) {
 		screenshot(t, shot)
 	}
 	unchanged()
+	// It failed where it was meant to, after the other files had been replaced.
+	var setupLogs string
+	found, _ := filepath.Glob(filepath.Join(local, "Temp", "Setup Log*.txt"))
+	for _, path := range found {
+		b, _ := os.ReadFile(path)
+		setupLogs += string(b)
+	}
+	if !strings.Contains(setupLogs, "cannot replace cloudferry-app.exe") {
+		t.Errorf("the setup did not fail at the app's file:\n%s", setupLogs)
+	}
 	if got := i.runEntry(); got != "" {
 		t.Errorf("a failed update wrote Run = %q", got)
 	}

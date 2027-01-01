@@ -203,8 +203,8 @@ jobs:
           # A new branch has no "before": compare with where it left dev.
           git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$(git merge-base origin/dev HEAD)"
           files='^(packaging/|app/internal/update/|app/build/windows/|app/(main|update|update_installtest|os_windows|install_windows_test)\.go$|cmd/cloudferry/(rclone|stop)_windows\.go$|\.github/workflows/(windows-installer|release)\.yml$)'
-          git diff --name-only "$BEFORE" HEAD >changed.txt
-          if grep -E "$files" changed.txt; then echo run=true; else echo run=false; fi >>"$GITHUB_OUTPUT"
+          git diff --name-only "$BEFORE" HEAD | tee changed.txt
+          if grep -qE "$files" changed.txt; then echo run=true; else echo run=false; fi >>"$GITHUB_OUTPUT"
 
   windows-installer:
     name: Windows installer
