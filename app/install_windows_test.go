@@ -590,6 +590,93 @@ func TestInstall(t *testing.T) {
 	}
 	checkKept()
 
+	// appAndDaemon waits for a running app and its daemon.
+	appAndDaemon := func() {
+		t.Helper()
+		eventually(t, time.Minute, "one app", func() bool { appPID = i.appPID(); return appPID != 0 })
+		eventually(t, 90*time.Second, "the daemon", func() bool { return i.daemonPID() != 0 })
+	}
+
+	t.Log("== the installer while the app does not close")
+	before, daemon = i.hashes(), i.daemonPID()
+	// The app's lock stays when the app has gone, as with an app that hangs.
+	lock, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr("wails-app-io.github.arkanarsalan.cloudferry.app-sim"))
+	if lock == 0 {
+		t.Fatal(err)
+	}
+	code, log = i.silent(newSetup)
+	// The app that the setup starts again must still find the lock, and end.
+	time.Sleep(5 * time.Second)
+	_ = windows.CloseHandle(lock)
+	if code == 0 || !strings.Contains(log, "CloudFerry is still open, so nothing was changed.") {
+		t.Errorf("install while the app is open: exit %d\n%s", code, log)
+	}
+	if !maps.Equal(i.hashes(), before) || i.daemonPID() != daemon {
+		t.Errorf("something changed: daemon %d (was %d)", i.daemonPID(), daemon)
+	}
+	i.checkVersions(newVersion)
+
+	// holdDaemon stands in for a daemon that cannot be stopped: the daemon's
+	// lock (cmd/cloudferry) with the PID of this test, which has no stop event.
+	holdDaemon := func() (release func()) {
+		t.Helper()
+		i.cli("service", "stop")
+		f, err := os.OpenFile(filepath.Join(local, "CloudFerry", "run", "+daemon.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Truncate(0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprintf(f, "%d run", os.Getpid()); err != nil {
+			t.Fatal(err)
+		}
+		at := &windows.Overlapped{Offset: 1 << 30}
+		if err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, at); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, at)
+			_ = f.Truncate(0)
+			_ = f.Close()
+		}
+	}
+	start(t, filepath.Join(i.dir, "cloudferry-app.exe"), "--background")
+	appAndDaemon()
+	if _, err := i.client.SetStartup(true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("== the installer while the background program does not stop")
+	release := holdDaemon()
+	before = i.hashes()
+	appPID = i.appPID()
+	code, log = i.silent(newSetup)
+	if code == 0 || !strings.Contains(log, "background program did not stop, so nothing was changed.") {
+		t.Errorf("install while the daemon does not stop: exit %d\n%s", code, log)
+	}
+	if !maps.Equal(i.hashes(), before) {
+		t.Error("the programs changed")
+	}
+	// The app that the setup closed is back.
+	eventually(t, time.Minute, "the app again", func() bool { p := i.appPID(); return p != 0 && p != appPID })
+
+	t.Log("== uninstall while the background program does not stop")
+	_, log = i.silent(filepath.Join(i.dir, "unins000.exe"))
+	uninstallLog := filepath.Join(i.logs, fmt.Sprintf("%d-unins000.exe.log", i.setups))
+	eventually(t, 2*time.Minute, "the refusal", func() bool {
+		b, _ := os.ReadFile(uninstallLog)
+		return strings.Contains(string(b), "did not stop, so nothing was removed.")
+	})
+	time.Sleep(5 * time.Second)
+	if !maps.Equal(i.hashes(), before) || !registryHas(appID) || i.runEntry() != i.wantRunEntry() || !registryHas(menuKey) {
+		t.Errorf("a refused uninstall removed something: entry %v, Run %q, menu %v", registryHas(appID), i.runEntry(), registryHas(menuKey))
+	}
+	release()
+	checkKept()
+	start(t, filepath.Join(i.dir, "cloudferry-app.exe"), "--background")
+	appAndDaemon()
+
 	uninstall := func() {
 		t.Helper()
 		code, log := i.silent(filepath.Join(i.dir, "unins000.exe"))
@@ -604,9 +691,6 @@ func TestInstall(t *testing.T) {
 	}
 
 	t.Log("== uninstall")
-	if _, err := i.client.SetStartup(true); err != nil {
-		t.Fatal(err)
-	}
 	if got := i.runEntry(); got != i.wantRunEntry() || !registryHas(menuKey) {
 		t.Fatalf("before the uninstall: Run = %q, menu %v", got, registryHas(menuKey))
 	}
@@ -634,6 +718,20 @@ func TestInstall(t *testing.T) {
 	if got := i.runEntry(); got != i.wantRunEntry() {
 		t.Errorf("start at sign-in of a new install after an uninstall: Run = %q", got)
 	}
-	uninstall()
+	// A browser that the app started can sit in the install folder: the files go,
+	// the empty folder may stay until the next sign-in.
+	holder := exec.Command("ping", "-n", "300", "127.0.0.1")
+	holder.Dir = i.dir
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
+	if code, log := i.silent(filepath.Join(i.dir, "unins000.exe")); code != 0 {
+		t.Fatalf("uninstall with the folder in use: exit %d\n%s", code, log)
+	}
+	eventually(t, 2*time.Minute, "the files to go", func() bool {
+		left, err := os.ReadDir(i.dir)
+		return !registryHas(appID) && (os.IsNotExist(err) || err == nil && len(left) == 0)
+	})
 	checkKept()
 }

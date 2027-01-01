@@ -283,25 +283,36 @@ begin
   end;
 end;
 
+// Forget removes what a replacement left, after the old set is back. After an
+// earlier one that was cut off, the marker and the waiting files stay: the set
+// is still mixed, and the app goes on saying so.
+procedure Forget(Mixed: Boolean);
+begin
+  if Mixed then
+    exit;
+  DeleteFile(ExpandConstant('{app}\update.pending'));
+  DeleteStaging();
+end;
+
 // ReplacePrograms returns '' when the new set is in place, else why it is not.
 function ReplacePrograms(): String;
 var
   I: Integer;
   App: String;
   Names: TArrayOfString;
-  Ready: Boolean;
+  Ready, Mixed: Boolean;
 begin
   Result := '';
   App := ExpandConstant('{app}');
   Names := ProgramFiles();
-  DeleteFile(App + '\update.pending');
-  DeleteStaging();
+  Mixed := FileExists(App + '\update.pending');
+  if not Mixed then
+    DeleteStaging();
   Ready := StageFiles(Names);
   if Ready then
     Ready := SaveStringToFile(App + '\update.pending', '{#AppVersion}', False);
   if not Ready then begin
-    DeleteFile(App + '\update.pending');
-    DeleteStaging();
+    Forget(Mixed);
     RemoveDir(App); // only if it is empty
     Result := 'CloudFerry could not be written to this computer, so nothing was changed. Check the free disk space and run the setup again.';
     exit;
@@ -310,8 +321,7 @@ begin
     if not MoveOver(App + '\new\' + Names[I], App + '\' + Names[I]) then begin
       Log('cannot replace ' + Names[I]);
       if PutBack(Names, I) then begin
-        DeleteFile(App + '\update.pending');
-        DeleteStaging();
+        Forget(Mixed);
         Result := 'A file of CloudFerry is in use, so nothing was changed. Sign out of Windows and in again, then run the setup again.';
       end else
         Result := 'CloudFerry was only partly updated. Sign out of Windows and in again, then run the setup again.';
