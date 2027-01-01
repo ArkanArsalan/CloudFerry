@@ -884,3 +884,33 @@ func TestWindowsCostOfTheNameCheck(t *testing.T) {
 		t.Errorf("the check takes %v", (listing+check)/n)
 	}
 }
+
+// Probe, removed again after its run: what bisync does with a short name that
+// arrives after the check.
+func TestWindowsProbeShortNameInTheGap(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		for cloud, set := range gapClouds {
+			t.Run(fmt.Sprintf("edited %v/%s", edit, cloud), func(t *testing.T) {
+				e := newWinNames(t)
+				set(e)
+				put(t, e.local, "Long Report Name.txt")
+				others(e, 8)
+				e.linkNow()
+				short := shortName(t, filepath.Join(e.local, "Long Report Name.txt"))
+				if edit {
+					changed(t, e.local, "Long Report Name.txt", "mine")
+				}
+				e.r.afterCheck = func() { besideShort(t, e.cloud, "Long Report Name.txt", short) }
+				mine := func(root string) []string {
+					return slices.DeleteFunc(listTree(t, root), func(p string) bool { return strings.HasPrefix(p, "other") })
+				}
+				for i := range 3 {
+					res := e.sync()
+					e.r.afterCheck = nil
+					t.Logf("short %q run %d: %v %q\n cloud %v\n local %v\n trash %v", short, i+1, res.Outcome, res.Message,
+						mine(e.cloud), mine(e.local), listTree(t, e.trash))
+				}
+			})
+		}
+	}
+}
