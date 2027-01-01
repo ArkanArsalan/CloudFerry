@@ -111,9 +111,11 @@ func TestRealGapArgsWhereTheCloudFoldsCapitals(t *testing.T) {
 	e := newReal(t)
 	e.write(e.local, "İ.txt", "a")
 	e.write(e.local, "i.txt", "b")
+	// A folder that keeps capitals apart: on Windows rclone takes it not to.
+	dest := ":local,case_sensitive=true:" + e.remote
 	for _, folds := range []bool{false, true} {
 		e.runner.FoldsCapitals = func(string) bool { return folds }
-		args, _, done, stop, err := e.runner.gapArgs(context.Background(), e.local, e.filters, &nameReport{plain: true, dest: e.remote})
+		args, _, done, stop, err := e.runner.gapArgs(context.Background(), e.local, e.filters, &nameReport{plain: true, dest: dest})
 		if err != nil || stop != nil || slices.Contains(args, ignoreCapitals) {
 			t.Fatalf("folds %v: %v %v %v", folds, args, stop, err)
 		}
@@ -131,7 +133,8 @@ func TestRealGapArgsWhereTheCloudFoldsCapitals(t *testing.T) {
 // What rclone says of a cloud decides where FoldsCapitals does not know it.
 func TestRealFoldsCapitalsAsRcloneSays(t *testing.T) {
 	e := newReal(t)
-	for dest, want := range map[string]bool{e.remote: false, ":local,case_insensitive=true:" + e.remote: true} {
+	// A plain folder is one or the other by the system, so both are said.
+	for dest, want := range map[string]bool{":local,case_sensitive=true:" + e.remote: false, ":local,case_insensitive=true:" + e.remote: true} {
 		folds, stop, err := e.runner.foldsCapitals(context.Background(), dest)
 		if folds != want || stop != nil || err != nil {
 			t.Errorf("%s: %v %v %v", dest, folds, stop, err)
