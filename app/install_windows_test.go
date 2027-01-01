@@ -613,13 +613,15 @@ func TestInstall(t *testing.T) {
 	}
 	write(filepath.Join(i.dir, "new", "cloudferry.exe"), "waits")
 	write(filepath.Join(i.dir, "update.pending"), newVersion)
-	limit, done := context.WithTimeout(context.Background(), 30*time.Second) // a daemon that starts is killed
-	run := exec.CommandContext(limit, filepath.Join(i.dir, "cloudferry.exe"), "run")
-	run.WaitDelay = 5 * time.Second
-	if out, err := run.CombinedOutput(); run.ProcessState == nil || run.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "was interrupted") {
-		t.Errorf("cloudferry run: %v: %s", err, out)
+	for _, args := range [][]string{{"run"}, {"sync", "docs"}, {"link", "--yes", "docs"}} {
+		limit, done := context.WithTimeout(context.Background(), 30*time.Second) // a daemon that starts is killed
+		cmd := exec.CommandContext(limit, filepath.Join(i.dir, "cloudferry.exe"), args...)
+		cmd.WaitDelay = 5 * time.Second
+		if out, err := cmd.CombinedOutput(); cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "was interrupted") {
+			t.Errorf("cloudferry %q: %v: %s", args, err, out)
+		}
+		done()
 	}
-	done()
 	seen = len(i.appLog())
 	start(t, filepath.Join(i.dir, "cloudferry-app.exe"), "--background")
 	i.logged(seen, "was interrupted")

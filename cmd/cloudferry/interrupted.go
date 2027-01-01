@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 )
 
-// mayRun says why "cloudferry run" must not start, nil if it may. Only Windows
-// has a reason (platform_windows.go).
+// mayRun says why nothing may be synced, nil if it may: "run", "sync" and "link"
+// ask it before they touch rclone or a pair. Every other command that moves
+// files asks the daemon to do it. Only Windows has a reason
+// (platform_windows.go).
 var mayRun = func() error { return nil }
 
 // refuseCutOff refuses while the programs in dir may be of two versions: the
