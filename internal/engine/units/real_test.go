@@ -87,7 +87,7 @@ func TestRealRcloneUnits(t *testing.T) {
 	os.Remove(filepath.Join(remote, "Work", "old.txt"))
 	write(filepath.Join(remote, "root.txt"), "r2")
 	write(filepath.Join(local, "Work", "new.txt"), "n")
-	res, err := New(r).Sync(context.Background(), e.req)
+	res, err := daemonLike(r, e.local).Sync(context.Background(), e.req)
 	if err != nil || res.Outcome != engine.OK {
 		t.Fatalf("sync: %v %+v", err, res)
 	}

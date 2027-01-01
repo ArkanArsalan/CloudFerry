@@ -3,6 +3,8 @@ package units
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,12 +62,197 @@ func TestHomeUnitIsComparedWithItsOwnFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := State{Units: []Unit{{Folder: "Pictures", Home: filepath.Join(home, "Pictures")}}}
-	if got := caseClashes([]string{"Pictures"}, localTops(e.local, st)); len(got) != 0 {
+	tops, err := localTops(e.local, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := caseClashes([]string{"Pictures"}, tops); len(got) != 0 {
 		t.Errorf("%v", got)
 	}
-	if got := caseClashes([]string{"PICTURES"}, localTops(e.local, st)); len(got) != 1 {
+	if got := caseClashes([]string{"PICTURES"}, tops); len(got) != 1 {
 		t.Errorf("the home folder is spelled apart: %v", got)
 	}
+}
+
+// The run of a system that does not tell capitals apart needs the folders of
+// the cloud: without a way to list them it does not start.
+func TestNoListerNoRunWhereCapitalsDoNotTell(t *testing.T) {
+	caseBlind(t)
+	e := newEnv(t, "Docs")
+	e.units(t, "", on("Docs", ""))
+	f := &fake{}
+	if _, err := New(f).Sync(context.Background(), e.req); !errors.Is(err, engine.ErrCannotRun) || len(f.reqs) != 0 {
+		t.Fatalf("%v, ran %d", err, len(f.reqs))
+	}
+}
+
+// A folder of this computer that cannot be read stops the run: a second
+// spelling in it would pass unseen.
+func TestUnreadableFolderStopsTheRun(t *testing.T) {
+	caseBlind(t)
+	file := filepath.Join(t.TempDir(), "a file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, local, home string }{
+		{"the folder of the pair", file, ""},
+		{"the folder around a home folder", "", filepath.Join(file, "Pictures")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			unit := on("Pictures", "")
+			unit.Home = c.home
+			e.units(t, "", unit)
+			if c.local != "" {
+				e.req.Local = c.local
+			}
+			f := &fake{}
+			u := New(f)
+			u.Lister = fakeLister{}
+			if res, err := u.Sync(context.Background(), e.req); err == nil || len(f.reqs) != 0 {
+				t.Errorf("Sync: %v %v, ran %d", res.Outcome, err, len(f.reqs))
+			}
+			pr := engine.LinkRequest{Local: e.req.Local, Dest: e.req.Dest, WorkDir: e.work, TrashRoot: e.trash, FiltersFile: e.filters}
+			if _, _, err := (&Manager{Inner: f, Lister: u.Lister}).List(context.Background(), pr); err == nil {
+				t.Error("List went on")
+			}
+		})
+	}
+	if err := (&Manager{Lister: fakeLister{}}).refuseOtherSpelling(context.Background(), "remote:Pair", file, "Docs"); err == nil {
+		t.Error("the folder was switched on")
+	}
+}
+
+// A folder that is gone, in the cloud or here, ends the run the same way where
+// capitals do not tell names apart as where they do: never as an empty folder.
+func TestGoneFolderEndsTheRunAsElsewhere(t *testing.T) {
+	for _, c := range []struct{ name, side, rel string }{
+		{"the cloud folder", "cloud", ""}, {"the folder here", "local", ""},
+		{"a folder in the cloud", "cloud", "A"}, {"a folder here", "local", "A"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var ends []string
+			for _, blind := range []bool{false, true} {
+				p := newRealPair(t, "A")
+				if _, err := p.m.EnableFolders(p.ctx, p.pr, nil, p.syncWhole); err != nil {
+					t.Fatal(err)
+				}
+				old := engine.CaseBlind
+				engine.CaseBlind = blind
+				t.Cleanup(func() { engine.CaseBlind = old }) // also after a Fatal
+				side := map[string]string{"cloud": p.remote, "local": p.local}[c.side]
+				if err := os.RemoveAll(filepath.Join(side, c.rel)); err != nil {
+					t.Fatal(err)
+				}
+				u := New(p.r)
+				u.Lister = p.r
+				res, err := u.Sync(p.ctx, engine.Request{Local: p.local, Dest: p.remote, WorkDir: p.workDir, TrashRoot: p.pairTrash,
+					FiltersFile: p.filters, MaxDeletePercent: 50})
+				if err == nil && (res.Outcome == engine.OK || res.Outcome == engine.Retryable) {
+					t.Errorf("%v %q", res.Outcome, res.Message)
+				}
+				engine.CaseBlind = old
+				end := fmt.Sprintf("%v %q %v", res.Outcome, res.Message, err)
+				ends = append(ends, strings.ReplaceAll(end, filepath.Dir(p.local), ""))
+			}
+			if ends[0] != ends[1] {
+				t.Errorf("where capitals tell names apart: %s\nwhere they do not: %s", ends[0], ends[1])
+			}
+		})
+	}
+}
+
+// In a folder unit too, a folder that holds only ignored files and folders is
+// left out by one rule, and that deletes nothing.
+func TestRuledOutFolderOfAUnitDeletesNothing(t *testing.T) {
+	var ends [2][]string
+	for i, blind := range []bool{false, true} {
+		p := newRealPair(t, "A")
+		if _, err := p.m.EnableFolders(p.ctx, p.pr, nil, p.syncWhole); err != nil {
+			t.Fatal(err)
+		}
+		old := engine.CaseBlind
+		engine.CaseBlind = blind
+		t.Cleanup(func() { engine.CaseBlind = old }) // also after a Fatal
+		mkdir := func(side string, dirs ...string) {
+			for _, d := range dirs {
+				if err := os.MkdirAll(filepath.Join(side, filepath.FromSlash(d)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		p.put(p.local, "A/out/x.tmp", "x")
+		mkdir(p.local, "A/out/empty", "A/out/deep/er", "A/bare/sub")
+		u := New(p.r)
+		u.Lister = p.r
+		sync := func(step string) {
+			t.Helper()
+			for range 2 {
+				res, err := u.Sync(p.ctx, engine.Request{Local: p.local, Dest: p.remote, WorkDir: p.workDir, TrashRoot: p.pairTrash,
+					FiltersFile: p.filters, MaxDeletePercent: 50})
+				if err != nil || res.Outcome != engine.OK {
+					t.Fatalf("%s: %v %+v", step, err, res)
+				}
+			}
+			ends[i] = append(ends[i], step+": "+strings.Join(tree(t, p.local, p.remote), " "))
+		}
+		sync("made in A")
+		mkdir(p.local, "A/out/here", "A/bare/here")
+		mkdir(p.remote, "A/out/there")
+		sync("made")
+		for _, d := range []string{filepath.Join(p.local, "A", "out", "empty"), filepath.Join(p.remote, "A", "out", "deep", "er"),
+			filepath.Join(p.remote, "A", "bare", "sub")} {
+			if err := os.Remove(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sync("removed")
+		engine.CaseBlind = old
+		got := tree(t, p.local, p.remote)
+		for _, side := range []string{"0:", "1:"} {
+			for _, d := range []string{"A/bare/here/", "A/out/deep/", "A/out/here/", "A/out/there/", "A/keep.txt", "A/old.txt"} {
+				if !slices.Contains(got, side+d) {
+					t.Errorf("left out %v: %s%s is gone: %q", blind, side, d, got)
+				}
+			}
+			for _, d := range []string{"A/out/empty/", "A/out/deep/er/", "A/bare/sub/"} {
+				if slices.Contains(got, side+d) {
+					t.Errorf("left out %v: %s%s is back", blind, side, d)
+				}
+			}
+		}
+		if !slices.Contains(got, "0:A/out/x.tmp") || slices.Contains(got, "1:A/out/x.tmp") {
+			t.Errorf("left out %v: the ignored file: %q", blind, got)
+		}
+	}
+	if !slices.Equal(ends[0], ends[1]) {
+		t.Errorf("without the rules:\n%q\nwith them:\n%q", ends[0], ends[1])
+	}
+}
+
+// tree is the paths under the roots, a folder with a "/" at its end.
+func tree(t *testing.T, roots ...string) []string {
+	t.Helper()
+	var out []string
+	for i, root := range roots {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || p == root {
+				return err
+			}
+			rel, _ := filepath.Rel(root, p)
+			line := fmt.Sprintf("%d:%s", i, filepath.ToSlash(rel))
+			if d.IsDir() {
+				line += "/"
+			}
+			out = append(out, line)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // unitOutcomes runs the units once and gives each unit's outcome and recheck.

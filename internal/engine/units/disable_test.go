@@ -14,7 +14,7 @@ import (
 
 // syncUnits is the folder-mode sync the API runs first.
 func (p *realPair) syncUnits(ctx context.Context) error {
-	res, err := New(p.r).Sync(ctx, engine.Request{Local: p.local, Dest: p.remote, WorkDir: p.workDir, TrashRoot: p.pairTrash,
+	res, err := daemonLike(p.r, p.local).Sync(ctx, engine.Request{Local: p.local, Dest: p.remote, WorkDir: p.workDir, TrashRoot: p.pairTrash,
 		FiltersFile: p.filters, MaxDeletePercent: 50})
 	if err != nil || res.Outcome != engine.OK {
 		return errors.New("folder sync failed: " + res.Message)

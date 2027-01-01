@@ -93,7 +93,7 @@ func TestQASwitchOnClearsStaleGuardOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.req.ForceDeletes = true
-	if _, err := New(f).Sync(context.Background(), e.req); err != nil {
+	if _, err := daemonLike(f, e.local).Sync(context.Background(), e.req); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range f.reqs {

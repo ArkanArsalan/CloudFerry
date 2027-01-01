@@ -28,7 +28,7 @@ func TestDuplicateNamesStopsOnlyItsFolder(t *testing.T) {
 	run := func(req engine.Request) (engine.Result, []string) {
 		t.Helper()
 		f.reqs = nil
-		res, err := New(f).Sync(context.Background(), req)
+		res, err := daemonLike(f, e.local).Sync(context.Background(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestDuplicateNamesBesideAFailingFolder(t *testing.T) {
 			t.Helper()
 			req := e.req
 			req.Only = only
-			res, err := New(outcomes(by)).Sync(context.Background(), req)
+			res, err := daemonLike(outcomes(by), e.local).Sync(context.Background(), req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -176,7 +176,7 @@ func TestDuplicateNamesRanksBelowOtherStops(t *testing.T) {
 	} {
 		e := newEnv(t, "A")
 		e.units(t, "", on("A", ""))
-		res, err := New(outcomes(map[string]engine.Outcome{"": c.root, "A": c.folder})).Sync(context.Background(), e.req)
+		res, err := daemonLike(outcomes(map[string]engine.Outcome{"": c.root, "A": c.folder}), e.local).Sync(context.Background(), e.req)
 		if err != nil || res.Outcome != c.want {
 			t.Errorf("root %v, folder %v: %v %v, want %v", c.root, c.folder, res.Outcome, err, c.want)
 		}

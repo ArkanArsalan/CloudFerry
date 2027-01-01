@@ -189,12 +189,19 @@ func (e *Engine) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	}
 	lister := e.Lister
 	var apart map[string]string // folders spelled apart, by folded name
-	if engine.CaseBlind && lister != nil {
+	if engine.CaseBlind {
+		if lister == nil {
+			return engine.Result{}, fmt.Errorf("%w: units: no cloud lister", engine.ErrCannotRun)
+		}
 		names, err := lister.ListDirs(ctx, req.Dest)
 		if err != nil {
 			return listFailed(err), ctx.Err()
 		}
-		apart = caseClashes(names, localTops(req.Local, st), syncedFolders(st)...)
+		tops, err := localTops(req.Local, st)
+		if err != nil {
+			return engine.Result{}, err
+		}
+		apart = caseClashes(names, tops, syncedFolders(st)...)
 		lister = listedOnce{lister, req.Dest, names}
 	}
 	var twins map[string]string // folders the cloud has twice, when this run lists it

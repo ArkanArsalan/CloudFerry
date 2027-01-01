@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,23 +74,34 @@ func syncedFolders(st State) []string {
 
 // localTops is the top folders of the pair on this computer. For a home folder
 // unit that is its folder in the home folder, not one of that name in the pair's.
-func localTops(local string, st State) []string {
-	out := dirNames(local, "")
+func localTops(local string, st State) ([]string, error) {
+	out, err := dirNames(local, "")
+	if err != nil {
+		return nil, err
+	}
 	for _, u := range st.Units {
 		if u.Home != "" {
 			out = slices.DeleteFunc(out, func(n string) bool { return engine.FoldName(n) == engine.FoldName(u.Folder) })
-			out = append(out, dirNames(filepath.Dir(u.Home), u.Folder)...)
+			home, err := dirNames(filepath.Dir(u.Home), u.Folder)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, home...)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // dirNames lists the folders in dir, only those spelled like name when it is
-// set. A dir that cannot be read has none: its units stop on their own checks.
-func dirNames(dir, name string) []string {
+// set. A dir that is not there has none: its units stop on their own checks. One
+// that cannot be read is an error: a second spelling in it would pass unseen.
+func dirNames(dir, name string) ([]string, error) {
 	ents, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("units: reading the folders on this computer: %w", err)
 	}
 	var out []string
 	for _, e := range ents {
@@ -97,7 +109,7 @@ func dirNames(dir, name string) []string {
 			out = append(out, e.Name())
 		}
 	}
-	return out
+	return out, nil
 }
 
 // listedOnce is a lister that already has the top folders of dest, so that one

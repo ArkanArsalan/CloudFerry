@@ -200,7 +200,10 @@ func (m *Manager) refuseOtherSpelling(ctx context.Context, dest, dir, folder str
 		return fmt.Errorf("cannot list the folders in the cloud: %w", err)
 	}
 	cloud = slices.DeleteFunc(slices.Clone(cloud), func(n string) bool { return engine.FoldName(n) != engine.FoldName(folder) })
-	local := dirNames(dir, folder)
+	local, err := dirNames(dir, folder)
+	if err != nil {
+		return err
+	}
 	if why := caseClashes(cloud, local)[engine.FoldName(engine.DiskName(folder))]; why != "" {
 		return refuse("%s", why+engine.ThenTryAgain)
 	}
@@ -251,7 +254,10 @@ func (m *Manager) List(ctx context.Context, pr engine.LinkRequest) (mode string,
 	}
 	var apart map[string]string
 	if engine.CaseBlind {
-		home := localTops(pr.Local, st)
+		home, err := localTops(pr.Local, st)
+		if err != nil {
+			return "", nil, err
+		}
 		apart = caseClashes(slices.Collect(maps.Keys(cloud)), slices.Concat(slices.Collect(maps.Keys(local)), home), syncedFolders(st)...)
 		mergeOtherSpellings(st, names, local, cloud)
 	}

@@ -22,6 +22,23 @@ type fake struct {
 	repairs []string
 }
 
+// daemonLike is New with the lister that a run on Windows needs and the daemon
+// always gives. It lists the folders of this computer as those of the cloud, so
+// that a run finds none new and none spelled apart.
+func daemonLike(inner engine.Engine, local string) *Engine {
+	u := New(inner)
+	if engine.CaseBlind {
+		u.Lister = mirrorLister(local)
+	}
+	return u
+}
+
+type mirrorLister string
+
+func (l mirrorLister) ListDirs(context.Context, string) ([]string, error) {
+	return dirNames(string(l), "")
+}
+
 func (f *fake) Sync(_ context.Context, r engine.Request) (engine.Result, error) {
 	f.reqs = append(f.reqs, r)
 	if f.answer != nil {
@@ -80,7 +97,7 @@ func TestWholeModePassThrough(t *testing.T) {
 		return engine.Result{Outcome: engine.DeleteGuard, Copied: 2, Message: "m"}, nil
 	}}
 	e.req.ForceDeletes = true
-	res, err := New(f).Sync(context.Background(), e.req)
+	res, err := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if err != nil || res.Copied != 2 || res.Outcome != engine.DeleteGuard || res.Message != "m" {
 		t.Fatalf("res %+v err %v", res, err)
 	}
@@ -99,12 +116,16 @@ func TestWholeModePassThrough(t *testing.T) {
 }
 
 func TestOrderRequestsAndFilters(t *testing.T) {
+	// Only a disk that keeps capitals apart holds both "Work" and "work".
+	blind := engine.CaseBlind
+	engine.CaseBlind = false
+	t.Cleanup(func() { engine.CaseBlind = blind })
 	e := newEnv(t, "Work", "work", ".git", "My Docs")
 	e.units(t, "", on("Work", ""), on("work", ""), on(".git", ""), on("My Docs", ""),
 		Unit{Folder: "Off", On: false, Linked: true}, Unit{Folder: "Unlinked", On: true})
 	os.WriteFile(e.filters, []byte("+ .cloudferry-marker\n- *.tmp\n- *.tmp/**\n- /Work/build\n- /Work/build/**\n- /top.log\n- /Docs/x\n"), 0o600)
 	f := &fake{}
-	if _, err := New(f).Sync(context.Background(), e.req); err != nil {
+	if _, err := daemonLike(f, e.local).Sync(context.Background(), e.req); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
@@ -139,7 +160,7 @@ func TestOrderRequestsAndFilters(t *testing.T) {
 	for _, bad := range []string{"- /W*/x\n", "- /Work\n"} {
 		os.WriteFile(e.filters, []byte(bad), 0o600)
 		f.reqs = nil
-		if _, err := New(f).Sync(context.Background(), e.req); !errors.Is(err, engine.ErrCannotRun) || len(f.reqs) != 0 {
+		if _, err := daemonLike(f, e.local).Sync(context.Background(), e.req); !errors.Is(err, engine.ErrCannotRun) || len(f.reqs) != 0 {
 			t.Fatalf("%q: err %v, ran %d", bad, err, len(f.reqs))
 		}
 	}
@@ -167,7 +188,7 @@ func TestMergeWithPrefixes(t *testing.T) {
 		}
 		return engine.Result{Outcome: engine.Retryable, ExitCode: 1, Message: "temporary", WouldDelete: []string{"w"}, Duration: time.Second}, nil
 	}}
-	res, err := New(f).Sync(context.Background(), e.req)
+	res, err := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +230,7 @@ func TestAuthStopsTheRest(t *testing.T) {
 		}
 		return engine.Result{Copied: 1}, nil
 	}}
-	res, _ := New(f).Sync(context.Background(), e.req)
+	res, _ := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if res.Outcome != engine.AuthRequired || len(f.reqs) != 2 || res.Copied != 1 {
 		t.Fatalf("%+v ran %d", res, len(f.reqs))
 	}
@@ -220,7 +241,7 @@ func TestForceOnlyForGuardBlockedUnits(t *testing.T) {
 	e.units(t, "DeleteGuard", on("A", "DeleteGuard"), on("B", "Retryable"))
 	f := &fake{}
 	e.req.ForceDeletes = true
-	if _, err := New(f).Sync(context.Background(), e.req); err != nil {
+	if _, err := daemonLike(f, e.local).Sync(context.Background(), e.req); err != nil {
 		t.Fatal(err)
 	}
 	force := map[string]bool{}
@@ -235,7 +256,7 @@ func TestForceOnlyForGuardBlockedUnits(t *testing.T) {
 	f.reqs = nil
 	e.req.ForceDeletes = false
 	e.req.UserStarted = true // an automatic run would skip A; this one retries it, guarded
-	New(f).Sync(context.Background(), e.req)
+	daemonLike(f, e.local).Sync(context.Background(), e.req)
 	for _, r := range f.reqs {
 		if r.ForceDeletes {
 			t.Fatal("force without confirmation")
@@ -243,7 +264,7 @@ func TestForceOnlyForGuardBlockedUnits(t *testing.T) {
 	}
 	e.req.ForceDeletes = true
 	f.reqs = nil
-	New(f).Sync(context.Background(), e.req) // A was OK after the previous run
+	daemonLike(f, e.local).Sync(context.Background(), e.req) // A was OK after the previous run
 	for _, r := range f.reqs {
 		if r.ForceDeletes {
 			t.Fatalf("force given to %s although its last outcome was OK", r.Local)
@@ -260,7 +281,7 @@ func TestMissingFolderFailsOthersRun(t *testing.T) {
 		}
 		return engine.Result{}, nil
 	}}
-	res, err := New(f).Sync(context.Background(), e.req)
+	res, err := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if err != nil || len(f.reqs) != 3 { // root, B, C; A never reaches the engine
 		t.Fatalf("err %v ran %d", err, len(f.reqs))
 	}
@@ -289,7 +310,7 @@ func TestTrashPairRelativeAndRestore(t *testing.T) {
 		os.MkdirAll(filepath.Join(r.TrashRoot, "20240101T000000Z-2"), 0o700) // empty run dir
 		return engine.Result{Deleted: 1, TrashDir: filepath.Join(r.TrashRoot, "20240101T000000Z-1")}, nil
 	}}
-	res, err := New(f).Sync(context.Background(), e.req)
+	res, err := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if err != nil || res.Errors != nil {
 		t.Fatalf("%v %+v", err, res)
 	}
@@ -350,7 +371,7 @@ func TestPartlyBlockedOthersKeepSyncing(t *testing.T) {
 	e := newEnv(t, "A", "B")
 	e.units(t, "", on("A", ""), on("B", ""))
 	f := &fake{answer: guardAnswer}
-	res, _ := New(f).Sync(context.Background(), e.req)
+	res, _ := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if res.Outcome != engine.PartlyBlocked || len(res.Blocked) != 1 || res.Blocked[0].Folder != "A" ||
 		res.Blocked[0].Outcome != engine.DeleteGuard || !strings.Contains(res.Message, "folder A needs you: too many deletes") ||
 		res.Copied != 2 || len(res.WouldDelete) != 1 {
@@ -361,7 +382,7 @@ func TestPartlyBlockedOthersKeepSyncing(t *testing.T) {
 	f2 := &fake{answer: func(engine.Request) (engine.Result, error) {
 		return engine.Result{Outcome: engine.DeleteGuard}, nil
 	}}
-	if res, _ := New(f2).Sync(context.Background(), e.req); res.Outcome != engine.DeleteGuard {
+	if res, _ := daemonLike(f2, e.local).Sync(context.Background(), e.req); res.Outcome != engine.DeleteGuard {
 		t.Fatalf("root alone: %v", res.Outcome)
 	}
 }
@@ -370,9 +391,9 @@ func TestAutomaticRunSkipsBlockedUnit(t *testing.T) {
 	e := newEnv(t, "A", "B")
 	e.units(t, "", on("A", ""), on("B", ""))
 	f := &fake{answer: guardAnswer}
-	New(f).Sync(context.Background(), e.req) // trips A
+	daemonLike(f, e.local).Sync(context.Background(), e.req) // trips A
 	f.reqs = nil
-	res, _ := New(f).Sync(context.Background(), e.req) // automatic
+	res, _ := daemonLike(f, e.local).Sync(context.Background(), e.req) // automatic
 	if _, hit := ran(f)["A"]; hit || len(f.reqs) != 2 {
 		t.Fatalf("blocked unit was run again: %d runs", len(f.reqs))
 	}
@@ -382,7 +403,7 @@ func TestAutomaticRunSkipsBlockedUnit(t *testing.T) {
 	// Sync now retries it, guarded and not forced.
 	f.reqs = nil
 	e.req.UserStarted = true
-	New(f).Sync(context.Background(), e.req)
+	daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if a, hit := ran(f)["A"]; !hit || a.ForceDeletes {
 		t.Fatalf("user run: ran %v force %v", hit, a.ForceDeletes)
 	}
@@ -393,7 +414,7 @@ func TestConfirmForcesOnlyTheBlockedUnit(t *testing.T) {
 	e.units(t, "", on("A", "DeleteGuard"), on("B", ""))
 	f := &fake{answer: guardAnswer}
 	e.req.UserStarted, e.req.ForceDeletes = true, true
-	res, _ := New(f).Sync(context.Background(), e.req)
+	res, _ := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	r := ran(f)
 	if !r["A"].ForceDeletes || r["B"].ForceDeletes || r["l"].ForceDeletes {
 		t.Fatalf("force: A %v B %v root %v", r["A"].ForceDeletes, r["B"].ForceDeletes, r["l"].ForceDeletes)
@@ -404,7 +425,7 @@ func TestConfirmForcesOnlyTheBlockedUnit(t *testing.T) {
 	// Cleared: the next automatic run runs A normally.
 	f.reqs = nil
 	e.req.UserStarted, e.req.ForceDeletes = false, false
-	New(f).Sync(context.Background(), e.req)
+	daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if _, hit := ran(f)["A"]; !hit {
 		t.Fatal("A should run again after an OK")
 	}
@@ -417,13 +438,13 @@ func TestOnlyWithBlockedUnit(t *testing.T) {
 	e.units(t, "", on("A", "DeleteGuard"), on("B", ""))
 	f := &fake{answer: guardAnswer}
 	e.req.Only = []string{"B"}
-	res, _ := New(f).Sync(context.Background(), e.req)
+	res, _ := daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if _, hit := ran(f)["A"]; hit || res.Outcome != engine.PartlyBlocked || len(res.Blocked) != 1 {
 		t.Fatalf("Only B: ran A %v, %+v", hit, res)
 	}
 	f.reqs = nil
 	e.req.Only = []string{"A"} // the blocked folder is the only one with changes
-	res, _ = New(f).Sync(context.Background(), e.req)
+	res, _ = daemonLike(f, e.local).Sync(context.Background(), e.req)
 	if len(f.reqs) != 0 || res.Outcome != engine.PartlyBlocked {
 		t.Fatalf("Only A: %d runs, %v", len(f.reqs), res.Outcome)
 	}
