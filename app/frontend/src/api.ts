@@ -9,8 +9,8 @@ import type {
 import type { AddPairRequest, DaemonEvent, LoginStep, Pair, Startup } from "./model";
 import { realApi } from "./real";
 import { mockApi } from "./mock";
-import type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind } from "./explorer";
-import type { UpdateState } from "./update";
+import type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind } from "./explorerModel";
+import type { UpdateState } from "./updateModel";
 
 export type { CloudDeletePreview, CloudEdit, CloudJob, CloudJobRequest, Conflicting, FilesDropped, JobKind };
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   announceText, availableText, bannerKind, canCancel, checkProblem, checkResult, eventOrder, mainAction, percent, resultKey,
   running, stillRunningText, takeView, trackWaited, updatedToast, updateSteps, versionText, viewUpdate, windowMove, windowTitle,
-} from "./update.ts";
+} from "./updateModel.ts";
 
 const state = (phase: string, over: object = {}): any => ({
   phase, current: "v1.1.0", version: "1.2.0", page_url: "", manual: false, done: 0, total: 0, error: "", partial: false,

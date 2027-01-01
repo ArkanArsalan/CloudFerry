@@ -7,8 +7,8 @@ import type { Store } from "./store";
 import {
   announceText, availableText, bannerKind, canCancel, checkProblem, checkResult, installedBannerText, installedHelp, mainAction,
   percent, resultKey, running, stillRunningText, updateSteps, versionText, windowTitle,
-} from "./update";
-import type { Step, UpdateState } from "./update";
+} from "./updateModel";
+import type { Step, UpdateState } from "./updateModel";
 
 /** "What's new" and "Open the download page" are the same release page. */
 function openPage(failed: (message: string) => void) {

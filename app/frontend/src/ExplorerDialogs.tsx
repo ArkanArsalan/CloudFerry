@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, CloudDeletePreview, CloudEntry, CloudListing, Conflicting } from "./api";
-import { canDropInto, crumbs, hasTime, isGoogleDoc, joinPath, localText, lockReason, nameError, plural, syncText } from "./explorer";
+import { canDropInto, crumbs, hasTime, isGoogleDoc, joinPath, localText, lockReason, nameError, plural, syncText } from "./explorerModel";
 import { formatBytes, formatTime } from "./model";
 import { Dialog, errText, Notice, Skeleton } from "./ui";
 import { Icon } from "./icons";
