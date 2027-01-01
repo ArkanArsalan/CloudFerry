@@ -905,7 +905,8 @@ func TestWindowsCostOfTheNameCheck(t *testing.T) {
 // A path that appears in the cloud after the check can open an item of this
 // computer under which bisync does not know it: a short name, or other capitals
 // of an ignored item. Nothing of this computer is written over, by a run or by a
-// first link, and the next run stops on it as at any other time.
+// first link, and the next run stops on it as at any other time. What the user
+// then does lets the folder go on without a re-link.
 func TestWindowsOtherNamesInTheGap(t *testing.T) {
 	short := func(e *winNames, long, item string) {
 		besideShort(e.t, e.cloud, long, shortName(e.t, filepath.Join(e.local, long))+item)
@@ -917,17 +918,21 @@ func TestWindowsOtherNamesInTheGap(t *testing.T) {
 			}
 		}
 	}
+	both := []bool{false, true} // a run, a first link
 	for _, c := range []struct {
-		name    string
-		files   []string          // of this computer; their content is their name
-		ignored []string          // ignore patterns; the matching files stay here only
-		music   bool              // the folder has the shortcut "My Music"
-		edit    string            // changed here, waiting for the run
-		gap     func(e *winNames) // what appears in the cloud after the check
-		arrived []string          // what it puts there
-		want    string            // part of the next run's stop
-		fix     func(e *winNames)
-		got     []string // what this computer has in the end, besides the other files
+		name      string
+		modes     []bool            // both if nil
+		files     []string          // of this computer; their content is their name
+		ignore    []string          // ignore patterns
+		localOnly []string          // what the patterns keep on this computer
+		music     bool              // the folder has the shortcut "My Music"
+		edit      string            // changed here, waiting for the run
+		gap       func(e *winNames) // what appears in the cloud after the check
+		arrived   []string          // what it puts there
+		stops     bool              // the run in whose gap it appears is stopped
+		want      string            // part of the next run's stop
+		fix       func(e *winNames)
+		got       []string // what this computer has in the end, besides the other files
 	}{
 		{
 			name: "a short name", files: []string{"Long Report Name.txt"},
@@ -966,17 +971,41 @@ func TestWindowsOtherNamesInTheGap(t *testing.T) {
 			got:     []string{"kept/other song.txt=MYMUSI~1/other song.txt"},
 		},
 		{
-			name: "ignored items in other capitals", files: []string{"secret.txt", "private/notes.txt"},
-			ignored: []string{"secret.txt", "private"},
-			gap:     func(e *winNames) { put(e.t, e.cloud, "Secret.txt", "Private/notes.txt") },
-			arrived: []string{"Secret.txt=Secret.txt", "Private/notes.txt=Private/notes.txt"},
+			name: "ignored files in other capitals", files: []string{"secret.txt", "Docs/notes.txt"},
+			ignore: []string{"secret.txt", "notes.txt"}, localOnly: []string{"secret.txt", "Docs/notes.txt"},
+			gap:     func(e *winNames) { put(e.t, e.cloud, "Secret.txt", "Docs/Notes.txt") },
+			arrived: []string{"Secret.txt=Secret.txt", "Docs/Notes.txt=Docs/Notes.txt"},
+			want:    `"secret.txt" on this computer and "Secret.txt" in the cloud`,
+			fix:     rename("Secret.txt", "theirs.txt", "Docs/Notes.txt", "Docs/theirs notes.txt"),
+			got: []string{"secret.txt=secret.txt", "Docs/notes.txt=Docs/notes.txt",
+				"theirs.txt=Secret.txt", "Docs/theirs notes.txt=Docs/Notes.txt"},
+		},
+		// The cloud has the ignored folder as an empty one: its second spelling stops
+		// the run there.
+		{
+			name: "an ignored folder in other capitals", modes: []bool{false}, files: []string{"private/notes.txt"},
+			ignore: []string{"private"},
+			gap:    func(e *winNames) { put(e.t, e.cloud, "Private/notes.txt") }, stops: true,
+			arrived: []string{"Private/notes.txt=Private/notes.txt"},
+			want:    `in the cloud: "Private" and "private"`,
+			fix:     rename("Private", "theirs"),
+			got:     []string{"private/notes.txt=private/notes.txt", "theirs/notes.txt=Private/notes.txt"},
+		},
+		{
+			name: "an ignored folder in other capitals", modes: []bool{true}, files: []string{"private/notes.txt"},
+			ignore: []string{"private"}, localOnly: []string{"private"},
+			gap:     func(e *winNames) { put(e.t, e.cloud, "Private/notes.txt") },
+			arrived: []string{"Private/notes.txt=Private/notes.txt"},
 			want:    `"private" on this computer and "Private" in the cloud`,
-			fix:     rename("Secret.txt", "theirs.txt", "Private", "theirs"),
-			got: []string{"secret.txt=secret.txt", "private/notes.txt=private/notes.txt",
-				"theirs.txt=Secret.txt", "theirs/notes.txt=Private/notes.txt"},
+			fix:     rename("Private", "private"),
+			got:     []string{"private/notes.txt=private/notes.txt"},
 		},
 	} {
-		for _, link := range []bool{false, true} {
+		modes := c.modes
+		if modes == nil {
+			modes = both
+		}
+		for _, link := range modes {
 			for cloud, set := range gapClouds {
 				for _, n := range []int{8, 100} {
 					t.Run(fmt.Sprintf("%s/first link %v/%s/%d_files", c.name, link, cloud, n), func(t *testing.T) {
@@ -989,12 +1018,12 @@ func TestWindowsOtherNamesInTheGap(t *testing.T) {
 							t.Setenv("USERPROFILE", filepath.Join(e.base, "profile"))
 							_, untouched = musicJunction(t, &realEnv{local: e.local, runner: e.r})
 						}
-						if err := WriteFilters(e.filters, append([]string{".cloudferry-*", "*.partial", "*.tmp"}, c.ignored...)); err != nil {
+						if err := WriteFilters(e.filters, append([]string{".cloudferry-*", "*.partial", "*.tmp"}, c.ignore...)); err != nil {
 							t.Fatal(err)
 						}
 						if link {
 							e.mirror()
-							for _, p := range c.ignored {
+							for _, p := range c.localOnly {
 								if err := os.RemoveAll(filepath.Join(e.cloud, p)); err != nil {
 									t.Fatal(err)
 								}
@@ -1035,10 +1064,14 @@ func TestWindowsOtherNamesInTheGap(t *testing.T) {
 						}
 						before := listTree(t, e.local)
 						e.r.afterCheck = func() { c.gap(e) }
+						gapped := engine.OK
+						if c.stops {
+							gapped = engine.DuplicateNames
+						}
 						if link {
-							e.want(e.apply(p), engine.OK, "the link with the path in the gap")
+							e.want(e.apply(p), gapped, "the link with the path in the gap")
 						} else {
-							e.want(e.sync(), engine.OK, "the run with the path in the gap")
+							e.want(e.sync(), gapped, "the run with the path in the gap")
 						}
 						e.r.afterCheck = nil
 						if after := listTree(t, e.local); !slices.Equal(after, before) {
@@ -1059,7 +1092,7 @@ func TestWindowsOtherNamesInTheGap(t *testing.T) {
 						c.fix(e)
 						e.want(e.sync(), engine.OK, "after the fix")
 						has(e.local, c.got, "this computer")
-						if c.ignored == nil {
+						if c.ignore == nil {
 							for _, g := range c.got {
 								_, content, _ := strings.Cut(g, "=")
 								contents = append(contents, content)
