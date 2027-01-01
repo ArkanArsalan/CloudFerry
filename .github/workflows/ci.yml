@@ -185,3 +185,31 @@ jobs:
         with:
           name: windows-app-screen
           path: app/build/screen.png
+
+  # The Windows installer is built and tried only when something it is made of changes.
+  installer-changes:
+    name: Installer changed?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A new branch has no "before": compare with where it left dev.
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$(git merge-base origin/dev HEAD)"
+          files='^(packaging/|app/internal/update/|app/build/windows/|app/(main|update|update_installtest|os_windows|install_windows_test)\.go$|cmd/cloudferry/(rclone|stop)_windows\.go$|\.github/workflows/(windows-installer|release)\.yml$)'
+          git diff --name-only "$BEFORE" HEAD >changed.txt
+          if grep -E "$files" changed.txt; then echo run=true; else echo run=false; fi >>"$GITHUB_OUTPUT"
+
+  windows-installer:
+    name: Windows installer
+    needs: installer-changes
+    if: needs.installer-changes.outputs.run == 'true'
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      version: 0.0.2-rc1
