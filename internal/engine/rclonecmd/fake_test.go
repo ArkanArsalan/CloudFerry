@@ -68,7 +68,7 @@ func TestMain(m *testing.M) {
 
 // renaming is what the program "renaming" does before it runs Rclone: when it
 // is asked for the listing of the folder Listed, From becomes To.
-type renaming struct{ Rclone, Listed, From, To, Content string }
+type renaming struct{ Rclone, Listed, From, To string }
 
 func runRenaming(file string) {
 	var c renaming
@@ -77,11 +77,6 @@ func runRenaming(file string) {
 		err = json.Unmarshal(b, &c)
 	}
 	args := os.Args[1:]
-	if err == nil && slices.Contains(args, "--resync") && c.Listed == "" {
-		if err = os.WriteFile(c.From, []byte(c.Content), 0o600); err == nil {
-			err = os.Rename(c.From, c.To)
-		}
-	}
 	if err == nil && slices.Contains(args, "lsjson") && args[len(args)-1] == c.Listed {
 		err = os.Rename(c.From, c.To)
 	}

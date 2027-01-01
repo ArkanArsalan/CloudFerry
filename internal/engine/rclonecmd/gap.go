@@ -24,8 +24,6 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
 
-var experimentLinkRules bool // experiment only
-
 // gapArgs are the arguments that guard a bisync of local against what appears
 // after its check, which found names. here are the items of local that they were
 // made from. done removes what they refer to. Where names look alike it sets
@@ -44,9 +42,6 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names *
 	// that only this computer has show in its listing alone.
 	if names.plain && !listedAlike(here) {
 		args = []string{ignoreCapitals}
-		if experimentLinkRules {
-			rules += spellingRules(here, names.cloud)
-		}
 	} else {
 		if names.folds, stop, err = r.foldsCapitals(ctx, names.dest); stop != nil || err != nil {
 			return nil, nil, nil, stop, err
