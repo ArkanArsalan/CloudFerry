@@ -259,12 +259,12 @@ func TestBlockedOutcomes(t *testing.T) {
 			waitFor(t, "blocked", 2*time.Second, func() bool { return r.s.Status().State == StateBlocked })
 			base := eng.count()
 			r.send("b")
+			// Both stay: nothing is acknowledged. The journal writes to disk,
+			// which can take long on a CI machine.
+			waitFor(t, "both changes in the journal", 10*time.Second, func() bool { return r.j.PendingCount() == 2 })
 			time.Sleep(250 * time.Millisecond)
 			if n := eng.count(); n != base {
 				t.Fatalf("engine called again: %d -> %d", base, n)
-			}
-			if r.j.PendingCount() == 0 {
-				t.Fatal("entries were acknowledged")
 			}
 			r.s.SyncNow()
 			waitFor(t, "SyncNow call", 2*time.Second, func() bool { return eng.count() == base+1 })
