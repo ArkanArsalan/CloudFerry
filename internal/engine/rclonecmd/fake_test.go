@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -44,6 +46,10 @@ type scenario struct {
 var pdeathsigParent func()
 
 func TestMain(m *testing.M) {
+	if testutil.ProgramName() == "late" {
+		runLate(filepath.Join(filepath.Dir(os.Args[0]), "late.txt"))
+		return
+	}
 	if n := testutil.ProgramName(); n == "rclone" || n == "other" || n == "engine" {
 		runFake(filepath.Join(filepath.Dir(os.Args[0]), "scenario.json"))
 		return
@@ -53,6 +59,25 @@ func TestMain(m *testing.M) {
 		return
 	}
 	os.Exit(m.Run())
+}
+
+// runLate runs the rclone that file names in its own place: a stop that kills
+// this program leaves that rclone running to its end, as when it comes too late.
+func runLate(file string) {
+	bin, err := os.ReadFile(file)
+	if err == nil {
+		cmd := exec.Command(string(bin), os.Args[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		err = cmd.Run()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		os.Exit(exit.ExitCode())
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "late:", err)
+		os.Exit(99)
+	}
 }
 
 func runFake(file string) {

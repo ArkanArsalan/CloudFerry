@@ -26,9 +26,10 @@ var replaceListing = fsutil.Replace
 // on both sides (now: folded path -> path). Entries are renamed only, never added
 // or dropped. Every new listing is written beside the old one before any takes
 // its place. After an error some may have the new spelling and some the old one,
-// and bisync must not run on them: the caller does not start, and the next run,
-// which rewrites what is left first, loses nothing
-// (TestRealListingsRewrittenInPartWaitForTheRest).
+// and bisync must not run on them: the caller does not start, and the next run
+// rewrites what is left first. For items still on both sides that run then copies
+// and deletes nothing (TestRealListingsRewrittenInPartWaitForTheRest). An item
+// that leaves one side in between is not tested.
 func respell(workDir string, now map[string]string) error {
 	var written []string // listings with a new one beside them
 	defer func() {

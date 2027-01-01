@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // The pairs that look alike to rclone and not to Windows.
@@ -306,6 +307,7 @@ type apartCase struct {
 	fix          func(*winNames) // the user spells them alike again
 	keep         []string        // contents that stay somewhere
 	dirs         []string        // folders that stay on both sides
+	safeLate     bool            // keep holds even if the stop comes too late
 }
 
 var apartCases = func() []apartCase {
@@ -333,9 +335,9 @@ var apartCases = func() []apartCase {
 			fix: cloudBack("Report.txt", "report.txt"), keep: []string{bigMine, bigTheirs}},
 		{name: "renamed and changed in the cloud", files: report, gap: inCloud(bigTheirs),
 			local: "report.txt", cloud: "Report.txt", fix: cloudBack("Report.txt", "report.txt"),
-			keep: []string{"report.txt", bigTheirs}},
+			keep: []string{"report.txt", bigTheirs}, safeLate: true},
 		{name: "renamed in the cloud", files: report, gap: inCloud(""), local: "report.txt", cloud: "Report.txt",
-			fix: cloudBack("Report.txt", "report.txt"), keep: report},
+			fix: cloudBack("Report.txt", "report.txt"), keep: report, safeLate: true},
 		{name: "new here, then new in the cloud", before: edit("plan.txt"),
 			gap:   func(e *winNames) { changed(e.t, e.cloud, "Plan.txt", bigTheirs) },
 			local: "plan.txt", cloud: "Plan.txt", fix: cloudBack("Plan.txt", "plan.txt"),
@@ -350,11 +352,11 @@ var apartCases = func() []apartCase {
 			before: edit("docs/a.txt"), gap: folder, local: "docs", cloud: "DOCS",
 			fix: cloudBack("DOCS", "docs"), keep: []string{bigMine, "docs/b.txt"}},
 		{name: "folder renamed in the cloud", files: docs, gap: folder, local: "docs", cloud: "DOCS",
-			fix: cloudBack("DOCS", "docs"), keep: docs},
+			fix: cloudBack("DOCS", "docs"), keep: docs, safeLate: true},
 		{name: "empty folder renamed in the cloud", files: []string{"docs/sub/"}, gap: folder,
 			local: "docs", cloud: "DOCS", fix: cloudBack("DOCS", "docs"), dirs: []string{"docs/sub"}},
 		{name: "renamed here", files: report, gap: here, local: "Report.txt", cloud: "report.txt",
-			fix: localBack, keep: report},
+			fix: localBack, keep: report, safeLate: true},
 		{name: "renamed here, changed in the cloud", files: report,
 			before: func(e *winNames) { changed(e.t, e.cloud, "report.txt", bigTheirs) },
 			gap:    here, local: "Report.txt", cloud: "report.txt", fix: localBack,
@@ -422,13 +424,6 @@ func (e *winNames) runApart(c apartCase, stops bool) {
 				t.Errorf("%s: a version of %d bytes, %.20q, is gone: %v", step, len(v), v, brief(e.snapshot()))
 			}
 		}
-		for _, d := range c.dirs {
-			for _, root := range []string{e.local, e.cloud} {
-				if !slices.ContainsFunc(listTree(t, root), func(p string) bool { return strings.EqualFold(p, d+"/") }) {
-					t.Errorf("%s: the folder %s is gone: %v", step, d, brief(e.snapshot()))
-				}
-			}
-		}
 	}
 	untouched := func(step string) {
 		t.Helper()
@@ -464,6 +459,30 @@ func (e *winNames) runApart(c apartCase, stops bool) {
 	kept("spelled alike")
 	e.ran(e.sync(), "at last")
 	kept("at last")
+	// A run that is not stopped may remove an empty folder for the moment.
+	for _, d := range c.dirs {
+		for _, root := range []string{e.local, e.cloud} {
+			if !slices.ContainsFunc(listTree(t, root), func(p string) bool { return strings.EqualFold(p, d+"/") }) {
+				t.Errorf("at last: the folder %s is gone: %v", d, brief(e.snapshot()))
+			}
+		}
+	}
+}
+
+// foldingApart is a linked folder for c on a cloud that takes any capitals,
+// with names that rclone takes for one in it.
+func foldingApart(t *testing.T, cloud string, c apartCase, n int) *winNames {
+	t.Helper()
+	e := foldingCloud(t, foldingClouds[cloud])
+	put(t, e.local, c.files...)
+	if c.set != nil {
+		c.set(e)
+	}
+	others(e, n)
+	e.linkNow()
+	e.both(alikePairs["dotted I and i"]...)
+	e.ran(e.sync(), "with the pair")
+	return e
 }
 
 // On iCloud Drive and OneDrive no second spelling can appear beside a file, and
@@ -504,18 +523,75 @@ func TestWindowsCapitalsChangedInTheCloudInTheGap(t *testing.T) {
 		for _, c := range apartCases {
 			for _, n := range []int{8, 100} {
 				t.Run(fmt.Sprintf("a run/%s/%s/%d files", cloud, c.name, n), func(t *testing.T) {
-					e := foldingCloud(t, foldingClouds[cloud])
-					put(t, e.local, c.files...)
-					if c.set != nil {
-						c.set(e)
-					}
-					others(e, n)
-					e.linkNow()
-					e.both(alikePairs["dotted I and i"]...)
-					e.ran(e.sync(), "with the pair")
-					e.runApart(c, true)
+					foldingApart(t, cloud, c, n).runApart(c, true)
 				})
 			}
+		}
+	}
+}
+
+// late makes the stops of e come too late: they kill a program that stands for
+// rclone, and the rclone behind it runs to its end.
+func late(e *winNames) {
+	e.t.Helper()
+	dir, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := os.WriteFile(filepath.Join(dir, "late.txt"), []byte(e.exe), 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+	e.r.RclonePath = testutil.SelfAs(e.t, dir, "late")
+}
+
+// The stop is a race with rclone's first write. Some cases lose nothing even
+// when it comes too late; what the others lose then is logged.
+func TestWindowsCapitalsWhenTheStopComesTooLate(t *testing.T) {
+	for _, cloud := range []string{"icloud", "onedrive"} {
+		for _, c := range apartCases {
+			t.Run(cloud+"/"+c.name, func(t *testing.T) {
+				e := foldingApart(t, cloud, c, 8)
+				if c.before != nil {
+					c.before(e)
+				}
+				report := func(step string, res engine.Result) {
+					t.Helper()
+					t.Logf("%s: %v %q\n %v", step, res.Outcome, res.Message, brief(e.snapshot()))
+					for _, v := range c.keep {
+						if holdsContent(t, v, e.local, e.cloud, e.trash) {
+							continue
+						}
+						if c.safeLate {
+							t.Errorf("%s: a version of %d bytes, %.20q, is gone", step, len(v), v)
+						} else {
+							t.Logf("%s: LOST %d bytes, %.20q", step, len(v), v)
+						}
+					}
+				}
+				gapped := false
+				late(e)
+				e.r.afterCheck = func() { c.gap(e); gapped = true }
+				res := e.sync()
+				e.r.afterCheck, e.r.RclonePath = nil, e.exe
+				if !gapped {
+					t.Fatalf("the run stopped before the gap: %q", res.Message)
+				}
+				report("the run", res)
+				res = e.sync()
+				report("the next run", res)
+				if res.Outcome == engine.DuplicateNames && strings.Contains(res.Message, "on this computer and") {
+					c.fix(e)
+				}
+				res = e.sync()
+				if res.Outcome == engine.NeedsRelink { // the app offers it
+					report("spelled alike", res)
+					e.unlink()
+					res = e.apply(e.preview())
+				}
+				report("spelled alike", res)
+				report("at last", e.sync())
+			})
 		}
 	}
 }

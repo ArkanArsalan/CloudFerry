@@ -8,12 +8,18 @@ package rclonecmd
 //   - a new file appears on each side under names that differ only in capitals.
 //     bisync copies each to the other side, and Windows writes the one of the
 //     cloud over the one here with no copy in the trash.
+//   - where rclone does not pair the spellings itself (no ignoreCapitals), any
+//     item can do harm under other capitals: a file or folder that the cloud or
+//     the user renames, or a file of one side that the other gains so spelled.
 // bisync lists its changes before it writes, so the run is stopped there. rclone
 // does not wait for that: the stop only has to be faster than the request to the
 // cloud that rclone makes before its first write.
 
 import (
 	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 )
@@ -25,19 +31,36 @@ var deltaRe = regexp.MustCompile(`^- +Path([12]) +(File is new|File changed: [^-
 
 // renames follows those lines of one run.
 type renames struct {
-	here map[string]string // folded name -> name of a file new or changed on this computer
+	// checked: folded name -> the spellings that the sides had at the check.
+	// Empty where rclone pairs the spellings itself.
+	checked map[string][]string
+	here    map[string]string // folded name -> name of a file new or changed on this computer
 }
 
-// overwrites reports whether msg, the next line of the log, shows such a file new
-// in the cloud under another spelling. A run does not start while the sides spell
-// a name apart, so that spelling has just appeared.
+// listedAs are the spellings of here and cloud by folded name. A run does not
+// start while the two sides spell a name apart, but one side alone can hold two
+// that differ in capitals.
+func listedAs(here, cloud []Entry) map[string][]string {
+	names := map[string][]string{}
+	for _, e := range slices.Concat(here, cloud) {
+		key := engine.FoldName(e.Name)
+		names[key] = append(names[key], e.Name)
+	}
+	return names
+}
+
+// overwrites reports whether msg, the next line of the log, shows a name that
+// has just come to be spelled apart.
 func (r *renames) overwrites(msg string) bool {
 	m := deltaRe.FindStringSubmatch(msg)
 	if m == nil {
 		return false
 	}
-	side, what, name := m[1], m[2], m[3]
+	side, what, name := m[1], m[2], unquoted(m[3])
 	key := engine.FoldName(name)
+	if was := r.checked[key]; was != nil && !slices.Contains(was, name) {
+		return true
+	}
 	if side == "1" {
 		if r.here == nil {
 			r.here = map[string]string{}
@@ -47,4 +70,13 @@ func (r *renames) overwrites(msg string) bool {
 	}
 	here, ok := r.here[key]
 	return what == "File is new" && ok && here != name
+}
+
+// unquoted is name as a listing has it: rclone quotes one with characters that
+// do not print.
+func unquoted(name string) string {
+	if s, err := strconv.Unquote(name); err == nil && strings.HasPrefix(name, `"`) {
+		return s
+	}
+	return name
 }

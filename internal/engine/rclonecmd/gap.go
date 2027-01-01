@@ -4,9 +4,10 @@ package rclonecmd
 // item of this computer that bisync does not know by that path: the short name
 // of an item, or other capitals of an item that the filters keep out. bisync
 // takes such a path for a new file and writes it over that item, with no copy in
-// the trash. Every run on Windows therefore leaves these paths out. A run that
-// cannot get ignoreCapitals leaves out every other spelling of a listed path too,
-// except in a link to a cloud that cannot hold two spellings.
+// the trash. Every run on Windows therefore leaves these paths out. A run or
+// link that cannot get ignoreCapitals leaves out every other spelling of a
+// listed path too, where the cloud can hold two spellings. Where it cannot, a
+// run is stopped by what bisync lists (renamed.go).
 
 import (
 	"context"
@@ -24,15 +25,16 @@ import (
 )
 
 // gapArgs are the arguments that guard a bisync of local against what appears
-// after its check, which found names. done removes what they refer to.
-func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names nameReport) (args []string, done func(), stop *engine.Result, err error) {
-	here, stop, err := r.listNames(ctx, local, filtersFile)
+// after its check, which found names. here are the items of local that they were
+// made from. done removes what they refer to.
+func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names nameReport) (args []string, here []Entry, done func(), stop *engine.Result, err error) {
+	here, stop, err = r.listNames(ctx, local, filtersFile)
 	if stop != nil || err != nil {
-		return nil, nil, stop, err
+		return nil, nil, nil, stop, err
 	}
 	kept, err := keptOut(local, here, names.cloud)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	rules := gapRules(here, names.cloud, kept)
 	// The check compared the names in the folders of the cloud. Those in a folder
@@ -41,20 +43,18 @@ func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names n
 	case names.plain && !listedAlike(here):
 		args = []string{ignoreCapitals}
 	// Where the cloud takes two spellings for one, a new spelling in it is the
-	// listed path itself. A link copies down first, and takes that spelling for
-	// the file here: a rule would hide it, and this computer's version would go
-	// over the one in the cloud. A run needs the rules all the same: without
-	// them bisync copies such a file down beside the old name, which Windows
-	// takes for the same file, and writes it over that with no copy in the trash.
-	case !names.foldingLink:
+	// listed path itself. A rule would hide it, and this computer's version would
+	// go over the one in the cloud: a link takes that spelling for the file here,
+	// and a run is stopped when bisync lists it.
+	case !names.folds:
 		rules += spellingRules(here, names.cloud) // nothing else stops a second spelling that appears from now on
 	}
 	file, err := tempRules(rules)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	// rclone reads these after the filters of the run, which keep the last word.
-	return append(args, "--filter-from", file), func() { os.Remove(file) }, nil, nil
+	return append(args, "--filter-from", file), here, func() { os.Remove(file) }, nil, nil
 }
 
 // keptOut are the paths, written as rclone lists them, of the items of local

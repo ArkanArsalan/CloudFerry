@@ -217,7 +217,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 		} else if stop != nil {
 			return *stop, nil
 		}
-		args, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, found)
+		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, found)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
@@ -271,11 +271,11 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 	if r.afterCheck != nil {
 		r.afterCheck()
 	}
-	res, ran, err := r.resyncGuarded(ctx, req, names)
+	res, ran, err := r.resyncGuarded(ctx, req, names, keepLocal)
 	if err == nil && res.Outcome == engine.NeedsRelink {
 		// "Modtime not equal ... out of sync" (spike item 14): the failed
 		// attempt equalised the mtimes, so exactly one retry with a new trash dir.
-		res, _, err = r.resyncGuarded(ctx, req, names)
+		res, _, err = r.resyncGuarded(ctx, req, names, keepLocal)
 	}
 	if ran && (err != nil || res.Outcome != engine.OK) {
 		// A failed first link must not block the next attempt (D-034).
@@ -312,17 +312,21 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 // check found names. The rules are taken from the folder as it is now: the
 // comparison, the copies and a first attempt take long, and a file that the user
 // renamed in that time must not be left out and written over. ran is false if
-// the rules could not be made and no resync started.
-func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, names nameReport) (res engine.Result, ran bool, err error) {
+// no resync started: the rules could not be made, or the folder now needs the
+// copies of saveReplaced that keepLocal asks for and it was made without.
+func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, names nameReport, keepLocal bool) (res engine.Result, ran bool, err error) {
 	var more []string
 	if engine.CaseBlind {
-		args, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
 		if err != nil {
 			return engine.Result{}, false, err
 		} else if stop != nil {
 			return *stop, false, nil
 		}
 		defer remove()
+		if !keepLocal && !slices.Contains(args, ignoreCapitals) {
+			return engine.Result{}, false, errors.New("rclonecmd: the folders changed while CloudFerry was linking, so the link was stopped; try again")
+		}
 		more = args
 		// As in Sync: a junction may have been made since the first look.
 		if !req.TopLevelOnly {
@@ -342,7 +346,7 @@ func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names n
 		return nameReport{}, stop, err
 	}
 	names, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
-	names.foldingLink = r.FoldsCapitals != nil && r.FoldsCapitals(req.Dest)
+	names.folds = r.foldsCapitals(req.Dest)
 	return names, stop, err
 }
 
@@ -392,7 +396,7 @@ func (r *Runner) resyncOnce(ctx context.Context, req engine.LinkRequest, more ..
 		return engine.Result{}, err
 	}
 	defer os.Remove(trash)
-	return r.execute(ctx, append(linkArgs(req, trash, r.RcloneConfig), more...), true, req.Dest, trash, req.OnProgress)
+	return r.execute(ctx, append(linkArgs(req, trash, r.RcloneConfig), more...), true, nil, req.Dest, trash, req.OnProgress)
 }
 
 // compareResult is the parsed `rclone check --combined` output.

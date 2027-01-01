@@ -201,15 +201,16 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	// not fatal: a lock that stays simply ends in LockHeld.
 	_, _ = r.ClearStaleLock(req.WorkDir)
 	var more []string
+	var checked map[string][]string // see listedAs
 	if engine.CaseBlind {
-		args, done, stop, err := r.checkBeforeRun(ctx, req)
+		args, listed, done, stop, err := r.checkBeforeRun(ctx, req)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
 		}
 		defer done()
-		more = args
+		more, checked = args, listed
 		if r.afterCheck != nil {
 			r.afterCheck()
 		}
@@ -230,7 +231,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 
 	// D-045 a: fewer than DeleteFloor deletes never trip the guard.
 	req.MaxDeletePercent = effectiveMaxDelete(req.WorkDir, req.MaxDeletePercent)
-	res, err := r.execute(ctx, append(Args(req, trash, r.RcloneConfig), more...), false, req.Dest, trash, req.OnProgress)
+	res, err := r.execute(ctx, append(Args(req, trash, r.RcloneConfig), more...), false, checked, req.Dest, trash, req.OnProgress)
 	if err == nil {
 		r.trashLosers(req, &res)
 		switch {
@@ -247,24 +248,33 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 // checkBeforeRun looks at what Windows would make of a run before bisync
 // starts: names it cannot keep apart, and files that another program holds
 // open. stop is the result of a run that must not start, nil otherwise; args and
-// done are those of gapArgs.
-func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, done func(), stop *engine.Result, err error) {
+// done are those of gapArgs, checked the spellings of both sides (listedAs).
+func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, checked map[string][]string, done func(), stop *engine.Result, err error) {
 	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
-		return nil, nil, stop, err
+		return nil, nil, nil, stop, err
 	}
 	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
 	if stop != nil || err != nil {
-		return nil, nil, stop, err
+		return nil, nil, nil, stop, err
 	}
+	names.folds = r.foldsCapitals(req.Dest)
 	if err := respell(req.WorkDir, names.both); err != nil {
 		slog.Warn("cannot rewrite the sync records after a change of capitals", "error", err)
-		return nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
+		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
 	}
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
-		return nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
+		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
-	return r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+	args, here, done, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, names)
+	if stop != nil || err != nil {
+		return nil, nil, nil, stop, err
+	}
+	return args, listedAs(here, names.cloud), done, nil, nil
+}
+
+func (r *Runner) foldsCapitals(dest string) bool {
+	return r.FoldsCapitals != nil && r.FoldsCapitals(dest)
 }
 
 // withKey adds --password-command to the arguments of a call on the own config.
@@ -282,7 +292,7 @@ func (r *Runner) Crypt(store platform.Secrets) ConfigCrypt {
 
 // execute runs rclone with args, feeds its log to the classifier and returns
 // the typed engine.Result. It is the only place that starts a bisync process.
-func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
+func (r *Runner) execute(ctx context.Context, args []string, resync bool, checked map[string][]string, dest, trash string, onProgress func(engine.Progress)) (engine.Result, error) {
 	stop := r.StopTimeout
 	if stop <= 0 {
 		stop = DefaultStopTimeout
@@ -310,6 +320,8 @@ func (r *Runner) execute(ctx context.Context, args []string, resync bool, dest, 
 		// The check saw no two items of one name, so one has just appeared. rclone
 		// is still listing: it is killed before it writes anything.
 		st.onDuplicate = stopAppeared
+	} else {
+		st.renames.checked = checked // rclone pairs no spellings
 	}
 	if engine.CaseBlind && !resync {
 		// The check saw every name spelled alike, so a new spelling has just

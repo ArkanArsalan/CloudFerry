@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,5 +210,23 @@ func TestLinkFailureKeepsStateAndAllowsRetry(t *testing.T) {
 	}
 	if _, err := e.runner.PreviewLink(ctx, req); err != nil {
 		t.Fatalf("preview after a failed link: %v", err)
+	}
+}
+
+// A link saves the files that the cloud's version replaces only where rclone may
+// not ignore capitals. A folder that came to hold names that look alike while
+// the link worked is not resynced without those copies.
+func TestLinkStopsWhenNamesCameToLookAlike(t *testing.T) {
+	caseBlind(t)
+	e, req := newLinkEnv(t)
+	e.write(e.local, "i.txt", "plain")
+	p := previewWithRemote(t, e, req)
+	e.runner.afterCheck = func() { e.write(e.local, "\u0130.txt", "dotted") }
+	res, err := e.runner.ApplyLink(context.Background(), req, p)
+	if err == nil || !strings.Contains(err.Error(), "changed while CloudFerry was linking") {
+		t.Fatalf("ApplyLink: %v %q %v", res.Outcome, res.Message, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.remote, "only-local.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the resync ran: %v", err)
 	}
 }
