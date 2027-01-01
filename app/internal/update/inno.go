@@ -21,7 +21,7 @@ const (
 
 	// Written and removed by the setup while it replaces the programs.
 	pendingName = "update.pending"
-	stagingName = "new"
+	stillStarts = "The installer has not started yet. It may still start later and close CloudFerry."
 )
 
 // errSetupSlow: the setup was started and did not show itself in time.
@@ -30,14 +30,10 @@ var errSetupSlow = errors.New("the setup did not run")
 var setupArgs = []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"}
 
 // Interrupted reports that the setup began to replace the programs in dir and
-// did not finish, so that they may be of two versions: its marker is there and
-// new files still wait to be moved.
+// did not finish, so that they may be of two versions: its marker is still there.
 func Interrupted(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, pendingName)); err != nil {
-		return false
-	}
-	waiting, err := os.ReadDir(filepath.Join(dir, stagingName))
-	return err == nil && len(waiting) > 0
+	_, err := os.Stat(filepath.Join(dir, pendingName))
+	return err == nil
 }
 
 func (u *Updater) expectedFile() string { return filepath.Join(u.o.CacheDir, expectedName) }
@@ -55,6 +51,10 @@ func (u *Updater) startSetup(file string, want Version) (ended <-chan error, err
 		return nil, failure{cannotSave, err}
 	}
 	ended, err = u.o.Launch(file, setupArgs...)
+	if errors.Is(err, errSetupSlow) {
+		// It lives and may still install: the next start compares the version.
+		return nil, failure{stillStarts, err}
+	}
 	if err != nil {
 		u.forgetExpected()
 		return nil, failure{notStarted, err}

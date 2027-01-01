@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync/atomic"
 	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/app/internal/update"
 )
 
 // Where the app itself starts the background program (Windows), it starts it
@@ -38,7 +40,12 @@ const interruptedText = "The last update of CloudFerry was interrupted, so its p
 // unlessInterrupted is start, which is refused while the programs in dir may be
 // of two versions (update.Interrupted).
 func unlessInterrupted(dir string, start func() (Daemon, error)) func() (Daemon, error) {
-	return start
+	return func() (Daemon, error) {
+		if update.Interrupted(dir) {
+			return nil, errors.New(interruptedText)
+		}
+		return start()
+	}
 }
 
 // errGone: the daemon ended before it could be watched.

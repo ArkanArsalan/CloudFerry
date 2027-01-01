@@ -108,8 +108,9 @@ func updaterFor(newReal func() follower, changed func(update.State), updated fun
 }
 
 // tellStart tells the window and the tray where the updater stands at the
-// start. An update that failed while the app was closed (the Windows setup)
-// opens its window.
+// start. After an update that failed while the app was closed (the Windows
+// setup), the window switches to the update view. It does not show a hidden
+// window: the setup starts the app with --view=update, which does.
 func tellStart(s update.State, em bridge.Emitter) {
 	em.Emit(bridge.EventUpdate, s) // a window that already asked only got "idle" without a version
 	if s.Phase == update.PhaseFailed {

@@ -9,7 +9,8 @@
 ;      to {app}\old;
 ;   3. with {app}\update.pending written, each new file is renamed over its old one.
 ; A file that cannot be replaced brings the old set back. If the computer stops in
-; the middle, the app reports it at its next start (app/internal/update).
+; the middle, update.pending stays: the app and "cloudferry run" then start no
+; background program, and say so, until the setup has run again.
 
 [Setup]
 AppId={{1BA1DCFF-CA40-4B61-876E-119D89C709C3}
@@ -500,6 +501,8 @@ begin
         break;
       Sleep(200);
     end;
+    if FileExists(Path) then
+      Log('cannot delete ' + Path);
   end;
 end;
 
@@ -511,15 +514,24 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Ran: Boolean;
+  Code: Integer;
 begin
   // After "Are you sure?" and before anything is removed.
   if CurUninstallStep <> usAppMutexCheck then
     exit;
   HoldInstalling();
+  Ran := CheckForMutexes(AppMutex);
   if not CloseApp() then
     Refuse('CloudFerry is still open, so nothing was removed. Quit it from its icon in the taskbar, then uninstall it again.');
-  if not StopDaemon() then
+  if not StopDaemon() then begin
+    // The app that was closed comes back. It does not start while this is held.
+    ReleaseInstalling();
+    if Ran then
+      Exec(ExpandConstant('{app}\cloudferry-app.exe'), '--background', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code);
     Refuse('CloudFerry''s background program did not stop, so nothing was removed. Sign out of Windows and in again, then uninstall it again.');
+  end;
   if FileExists(ExpandConstant('{app}\cloudferry.exe')) then begin
     RunDaemonProgram('integration uninstall');
     RunDaemonProgram('service uninstall');

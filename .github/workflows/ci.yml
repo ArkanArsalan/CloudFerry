@@ -207,7 +207,9 @@ jobs:
             *) BEFORE="$(git merge-base origin/dev HEAD)" ;;
           esac
           git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$(git merge-base origin/dev HEAD)"
-          files='^(packaging/|app/internal/update/|app/build/windows/|app/(main|update|update_installtest|os_windows|install_windows_test)\.go$|cmd/cloudferry/(rclone|stop)_windows\.go$|\.github/workflows/(windows-installer|release)\.yml$)'
+          # The installer, its build (module files too), and what the setup and
+          # its test call: starting, stopping and "service"/"integration".
+          files='^(packaging/|(app/)?go\.(mod|sum)$|app/internal/update/|app/build/windows/|app/(main|update|update_installtest|os_windows|install_windows_test)\.go$|app/internal/bridge/(ensure_windows|supervise)\.go$|cmd/cloudferry/(main|cmd_service|cmd_integration|interrupted|platform_windows|rclone[a-z_]*|stop_windows)\.go$|internal/platform/windows/(dirs|explorer|platform|service)_windows\.go$|\.github/workflows/(windows-installer|release)\.yml$)'
           git diff --name-only "$BEFORE" HEAD | tee changed.txt
           if grep -qE "$files" changed.txt; then echo run=true; else echo run=false; fi >>"$GITHUB_OUTPUT"
 

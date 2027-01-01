@@ -94,7 +94,7 @@ func launchSetup(name string, args ...string) (<-chan error, error) {
 		default:
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("the setup did not run within %s", setupStartLimit)
+			return nil, fmt.Errorf("%w within %s", errSetupSlow, setupStartLimit)
 		}
 	}
 	return ended, nil
