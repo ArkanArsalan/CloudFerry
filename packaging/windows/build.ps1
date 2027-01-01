@@ -1,6 +1,8 @@
 # Builds <Out>\CloudFerry-Setup-<Version>.exe (spec #13). Run on 64-bit Windows
-# with PowerShell 7, Go, Node and Git for Windows. Everything it downloads is
-# pinned and checked. Used by .github/workflows/windows-installer.yml.
+# with PowerShell 7, Go and Git for Windows, after the app's pages were built into
+# app\frontend\dist (on Linux: npm ci && npm run build; that does not work on
+# Windows yet). Everything it downloads is pinned and checked. Used by
+# .github/workflows/windows-installer.yml.
 param(
     [Parameter(Mandatory)][string]$Version, # 1.2.0 or 1.2.0-rc1, without "v"
     [string]$Out = 'dist\windows',
@@ -23,11 +25,7 @@ if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 $files = (New-Item -ItemType Directory -Force "$work\files").FullName
 $outDir = (New-Item -ItemType Directory -Force $Out).FullName
 
-# The pages that the app embeds.
-Push-Location app\frontend
-npm ci
-npm run build
-Pop-Location
+if (-not (Test-Path app\frontend\dist\index.html)) { throw 'app\frontend\dist is missing: build the pages first' }
 
 go install -C app -tags purego "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion"
 $wails3 = Join-Path (go env GOPATH) 'bin\wails3.exe'
