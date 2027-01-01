@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -118,7 +119,12 @@ func TestHomeRefusals(t *testing.T) {
 	}
 	h := newHomePair(t, "Work")
 	os.MkdirAll(filepath.Join(h.home, "Work"), 0o755)
-	if _, err := h.m.HomePreview(h.ctx, h.pr, "Work"); !errors.As(err, &rf) || !strings.Contains(err.Error(), "already synced as a normal folder") {
+	name := "~/Work" // Windows has no "~/"
+	if runtime.GOOS == "windows" {
+		name = `%USERPROFILE%\Work`
+	}
+	if _, err := h.m.HomePreview(h.ctx, h.pr, "Work"); !errors.As(err, &rf) || !strings.Contains(err.Error(), "already synced as a normal folder") ||
+		!strings.Contains(err.Error(), "if you want to sync "+name+" instead") {
 		t.Fatalf("same name as a normal unit: %v", err)
 	}
 	h.deny["Docs"] = "it is a mount point"
