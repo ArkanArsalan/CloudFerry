@@ -199,6 +199,30 @@ func TestRealStopLines(t *testing.T) {
 	}
 }
 
+// Only names that the two sides spell apart stop a run before it starts: not two
+// that one side alone holds, and not a name that the cloud lists twice.
+func TestSpelledApart(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		here, cloud []Entry
+		apart       bool
+	}{
+		{"alike", listed("docs/", "docs/a.txt"), listed("docs/", "docs/a.txt"), false},
+		{"a file", listed("A.txt"), listed("a.txt"), true},
+		{"a folder", listed("Docs/", "Docs/a.txt"), listed("docs/", "docs/a.txt"), true},
+		{"two here only", listed("a.txt", "A.txt"), nil, false},
+		{"two in the cloud only", nil, listed("a.txt", "A.txt"), false},
+		{"one side only", listed("a.txt"), listed("b.txt"), false},
+		{"listed twice in the cloud", listed("a.txt"), listed("a.txt", "a.txt"), false},
+		{"both on both", listed("a.txt", "A.txt"), listed("A.txt", "a.txt"), false},
+		{"a second spelling here", listed("a.txt", "A.txt"), listed("a.txt"), true},
+	} {
+		if got := spelledApart(c.here, c.cloud); got != c.apart {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 // A file of this computer that is renamed by capitals after the cloud was listed
 // and before this computer is has both spellings among those of the check: no
 // line of bisync would stop the run, so it must not start.

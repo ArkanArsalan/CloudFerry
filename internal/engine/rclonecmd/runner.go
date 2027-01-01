@@ -273,6 +273,10 @@ func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args [
 	if stop != nil || err != nil {
 		return nil, nil, nil, stop, err
 	}
+	if spelledApart(here, names.cloud) {
+		done()
+		return nil, nil, nil, &engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: appearedInSync, Recheck: true}, nil
+	}
 	if names.folds {
 		checked = listedAs(here, names.cloud)
 	}

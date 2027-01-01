@@ -50,6 +50,25 @@ func listedAs(here, cloud []Entry) map[string][]string {
 	return names
 }
 
+// spelledApart reports whether the listings of the two sides spell a name apart.
+// The check saw them alike, so a name has just been renamed by capitals here
+// (the cloud is listed first). listedAs would take both spellings for those of
+// the check, and no later line of bisync would stop the run. Two spellings that
+// only one side holds are not apart.
+func spelledApart(here, cloud []Entry) bool {
+	spellings := func(names []string) []string {
+		slices.Sort(names)
+		return slices.Compact(names)
+	}
+	theirs := listedAs(nil, cloud)
+	for key, names := range listedAs(here, nil) {
+		if other := theirs[key]; other != nil && !slices.Equal(spellings(names), spellings(other)) {
+			return true
+		}
+	}
+	return false
+}
+
 // overwrites reports whether msg, the next line of the log, shows a name that
 // has just come to be spelled apart.
 func (r *renames) overwrites(msg string) bool {
