@@ -88,9 +88,9 @@ func (s *startupSwitch) view() api.Startup {
 	case err != nil:
 		v.Note = "Could not check the service: " + err.Error()
 	case on && !v.StartAtLogin:
-		v.Note = "The system still starts CloudFerry at login"
+		v.Note = "The system still starts CloudFerry " + textAtLogin
 	case !on && v.StartAtLogin:
-		v.Note = "The system does not start CloudFerry at login"
+		v.Note = "The system does not start CloudFerry " + textAtLogin
 	}
 	return v
 }
@@ -125,7 +125,7 @@ func (s *startupSwitch) set(on bool) (api.Startup, error) {
 	if s.managed() {
 		if err := s.svc.SetTrayAutostart(on); err != nil {
 			s.log.Warn("cannot set the tray icon at login", "error", err.Error())
-			failed = append(failed, "Could not change the tray icon at login: "+err.Error())
+			failed = append(failed, "Could not change the tray icon "+textAtLogin+": "+err.Error())
 		}
 	}
 	v := s.view()
@@ -146,7 +146,7 @@ func resetStartup(svc serviceOps, stderr io.Writer) {
 		fmt.Fprintf(stderr, "cloudferry service install: warning: cannot reset the start-at-login setting: %v\n", err)
 	}
 	if err := svc.SetTrayAutostart(true); err != nil {
-		fmt.Fprintf(stderr, "cloudferry service install: warning: cannot switch on the tray icon at login: %v\n", err)
+		fmt.Fprintf(stderr, "cloudferry service install: warning: cannot switch on the tray icon %s: %v\n", textAtLogin, err)
 	}
 }
 

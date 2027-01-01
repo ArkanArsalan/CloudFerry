@@ -11,6 +11,7 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine/units"
 )
 
 const foldersUsageText = `Usage: cloudferry folders <list|enable|disable|on|off>
@@ -24,8 +25,8 @@ const foldersUsageText = `Usage: cloudferry folders <list|enable|disable|on|off>
   off [--remove-local] <pair> <folder> stop syncing a folder; the cloud copy is not touched,
                                        --remove-local moves the local copy into the trash
   home <pair>                          list the folders of your home folder (e.g. Documents) and whether each syncs
-  home on [--yes] <pair> <folder>      sync ~/<folder> two-way with <cloud folder>/<folder>, in place
-  home off <pair> <folder>             stop syncing it; ~/<folder> and the cloud copy are never touched
+  home on [--yes] <pair> <folder>      sync ` + usageHomeFolder + ` two-way with <cloud folder>/<folder>, in place
+  home off <pair> <folder>             stop syncing it; ` + usageHomeFolder + ` and the cloud copy are never touched
   home files on|off [--yes] <pair>     (home mode pairs) sync only the visible files directly in your home folder
 
 These commands need the running CloudFerry. A pair that is named like one of
@@ -46,12 +47,12 @@ const (
 
 func cmdFolders(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, foldersUsageText)
+		_, _ = io.WriteString(stderr, foldersUsageText) // not Fprint: vet reads "%USERPROFILE%" as a directive
 		return 2
 	}
 	switch args[0] {
 	case "help":
-		fmt.Fprint(stdout, foldersUsageText)
+		_, _ = io.WriteString(stdout, foldersUsageText)
 		return 0
 	case "enable":
 		return foldersEnable(args[1:], stdout, stderr)
@@ -348,7 +349,7 @@ func homeOn(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	folder := rest[1]
-	fmt.Fprintf(stdout, "Checking what differs in ~/%s ...\n", folder)
+	fmt.Fprintf(stdout, "Checking what differs in %s ...\n", units.HomeName(folder))
 	pv, err := cl.HomeFolderPreview(p.Name, folder)
 	if err != nil {
 		return foldersFail("folders home on", err, stderr)
@@ -365,11 +366,11 @@ func homeOn(args []string, stdout, stderr io.Writer) int {
 	if _, err := cl.HomeFolderApply(p.Name, folder, pv.Token); err != nil {
 		return foldersFail("folders home on", err, stderr)
 	}
-	fmt.Fprintf(stdout, "Setting up ~/%s in the background (first sync); you can stop waiting with Ctrl-C, the daemon carries on.\n", folder)
+	fmt.Fprintf(stdout, "Setting up %s in the background (first sync); you can stop waiting with Ctrl-C, the daemon carries on.\n", units.HomeName(folder))
 	if err := waitLink(cl, p.Name, folder); err != nil {
 		return foldersFail("folders home on", err, stderr)
 	}
-	fmt.Fprintf(stdout, "~/%s is on; the pair syncs it now.\n", folder)
+	fmt.Fprintf(stdout, "%s is on; the pair syncs it now.\n", units.HomeName(folder))
 	return 0
 }
 
@@ -386,7 +387,7 @@ func homeOff(args []string, stdout, stderr io.Writer) int {
 	if _, err := cl.HomeFolderOff(p.Name, rest[1]); err != nil {
 		return foldersFail("folders home off", err, stderr)
 	}
-	fmt.Fprintf(stdout, "~/%s is off. It and the cloud copy were not touched.\n", rest[1])
+	fmt.Fprintf(stdout, "%s is off. It and the cloud copy were not touched.\n", units.HomeName(rest[1]))
 	return 0
 }
 

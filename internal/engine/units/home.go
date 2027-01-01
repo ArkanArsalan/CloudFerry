@@ -117,7 +117,7 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 		if st.Units[i].Home != "" {
 			return engine.LinkRequest{}, refuse("home folder %s is already switched on", name)
 		}
-		return engine.LinkRequest{}, refuse("%s in the cloud is already synced as a normal folder inside %s; switch that folder off first if you want to sync ~/%s instead", name, pr.Local, name)
+		return engine.LinkRequest{}, refuse("%s in the cloud is already synced as a normal folder inside %s; switch that folder off first if you want to sync %s instead", name, pr.Local, HomeName(name))
 	}
 	pairFilters, err := os.ReadFile(pr.FiltersFile)
 	if err != nil {
