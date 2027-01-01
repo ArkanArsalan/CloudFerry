@@ -24,8 +24,7 @@ env:
   CF_RCLONE_PIN: 1.75.2 # keep it equal to ci.yml and release.yml
 
 jobs:
-  # The pages that the app embeds. Not built on Windows: there "./Explorer" also
-  # names explorer.ts, and "./Update" update.ts.
+  # The pages that the app embeds, built once for every build below.
   pages:
     name: App pages
     runs-on: ubuntu-latest
