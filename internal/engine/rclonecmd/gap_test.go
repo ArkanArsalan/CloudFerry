@@ -104,3 +104,25 @@ func TestRunGetsTheRules(t *testing.T) {
 		t.Errorf("the file of the rules stays: %v", err)
 	}
 }
+
+// Where rclone may not ignore capitals, the other spellings of the listed paths
+// are left out, except on a cloud that can hold only one of them.
+func TestRealGapArgsWhereTheCloudFoldsCapitals(t *testing.T) {
+	e := newReal(t)
+	e.write(e.local, "İ.txt", "a")
+	e.write(e.local, "i.txt", "b")
+	for _, folds := range []bool{false, true} {
+		args, done, stop, err := e.runner.gapArgs(context.Background(), e.local, e.filters, nameReport{plain: true, folds: folds})
+		if err != nil || stop != nil || slices.Contains(args, ignoreCapitals) {
+			t.Fatalf("folds %v: %v %v %v", folds, args, stop, err)
+		}
+		rules, err := os.ReadFile(args[slices.Index(args, "--filter-from")+1])
+		done()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(rules), `(?i)i\.txt`); got == folds {
+			t.Errorf("folds %v: %s", folds, rules)
+		}
+	}
+}

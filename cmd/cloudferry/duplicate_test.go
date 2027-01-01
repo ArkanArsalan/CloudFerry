@@ -41,6 +41,21 @@ func TestDuplicatePlaceFollowsThePairsProvider(t *testing.T) {
 	}
 }
 
+func TestFoldsCapitalsFollowsThePairsProvider(t *testing.T) {
+	a := &app{resolvedCfg: &config.Config{Pairs: []config.Pair{
+		{Name: "i", Provider: "icloud", Remote: "cf-i"}, {Name: "o", Provider: "onedrive", Remote: "cf-o.onedrive"},
+		{Name: "g", Provider: "gdrive", Remote: "cf-g.drive"}, {Name: "r", Provider: "rclone", Remote: "mine"},
+	}}}
+	for dest, want := range map[string]bool{
+		"cf-i:Folder": true, "cf-o.onedrive:Folder/Sub": true, "cf-g.drive:Folder": false,
+		"mine:x": false, "unknown:x": false, "/local/dir": false,
+	} {
+		if got := a.foldsCapitals(dest); got != want {
+			t.Errorf("%s: %v", dest, got)
+		}
+	}
+}
+
 // On Windows a link can stop for a name before the marker is written: the note
 // claims a marker only where there is one.
 func TestNotLinkedNoteNamesTheMarkerOnlyIfWritten(t *testing.T) {

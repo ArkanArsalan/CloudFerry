@@ -341,7 +341,9 @@ func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names n
 	if stop != nil || err != nil {
 		return nameReport{}, stop, err
 	}
-	return checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
+	names, stop, err = checkNames(req.Local, req.FiltersFile, list, engine.ThenTryAgain)
+	names.folds = r.foldsCapitals(req.Dest)
+	return names, stop, err
 }
 
 // keepFailedLinkState moves the bisync files of a failed first link (*.lst,
