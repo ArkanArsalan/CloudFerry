@@ -100,7 +100,7 @@ func runFake(file string) {
 		fmt.Println(cmp.Or(sc.Names, "[]"))
 		return
 	}
-	if len(args) > 1 && args[0] == "backend" && args[1] == "features" {
+	if len(args) > 1 && args[0] == "backend" && args[1] == "features" && slices.Contains(args, "--use-json-log") {
 		fmt.Printf(`{"Features":{"CaseInsensitive":%v}}`, sc.Folds)
 		return
 	}
