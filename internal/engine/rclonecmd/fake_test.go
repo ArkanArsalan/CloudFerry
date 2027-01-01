@@ -51,6 +51,10 @@ func TestMain(m *testing.M) {
 		runLate(filepath.Join(filepath.Dir(os.Args[0]), "late.txt"))
 		return
 	}
+	if testutil.ProgramName() == "renaming" {
+		runRenaming(filepath.Join(filepath.Dir(os.Args[0]), "renaming.json"))
+		return
+	}
 	if n := testutil.ProgramName(); n == "rclone" || n == "other" || n == "engine" {
 		runFake(filepath.Join(filepath.Dir(os.Args[0]), "scenario.json"))
 		return
@@ -62,23 +66,52 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// renaming is what the program "renaming" does before it runs Rclone: when it
+// is asked for the listing of the folder Listed, From becomes To.
+type renaming struct{ Rclone, Listed, From, To string }
+
+func runRenaming(file string) {
+	var c renaming
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = json.Unmarshal(b, &c)
+	}
+	args := os.Args[1:]
+	if err == nil && slices.Contains(args, "lsjson") && args[len(args)-1] == c.Listed {
+		err = os.Rename(c.From, c.To)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "renaming:", err)
+		os.Exit(99)
+	}
+	passOn(c.Rclone)
+}
+
 // runLate runs the rclone that file names in its own place: a stop that kills
 // this program leaves that rclone running to its end, as when it comes too late.
 func runLate(file string) {
 	bin, err := os.ReadFile(file)
-	if err == nil {
-		cmd := exec.Command(string(bin), os.Args[1:]...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		err = cmd.Run()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "late:", err)
+		os.Exit(99)
 	}
+	passOn(string(bin))
+}
+
+// passOn runs rclone with the arguments of this program and ends as it ends.
+func passOn(rclone string) {
+	cmd := exec.Command(rclone, os.Args[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err := cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		os.Exit(exit.ExitCode())
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "late:", err)
+		fmt.Fprintln(os.Stderr, "passing on:", err)
 		os.Exit(99)
 	}
+	os.Exit(0)
 }
 
 func runFake(file string) {
