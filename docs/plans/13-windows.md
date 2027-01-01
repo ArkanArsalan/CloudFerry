@@ -105,12 +105,12 @@ Rulings after the review of Task 5 (2026-12-30; they replace ruling 1 and the li
 ### Task 5b: Names that differ only in capitals, and held files  `backend`, not small, after 5, `effort: max`
 **Files:** Modify `internal/engine/rclonecmd/{runner,link,classify}.go`, `internal/engine/units/*.go`, `cmd/cloudferry/app.go`; tests with the real rclone.
 
-- [ ] Step 3: tests: folder names that differ only in capitals are one folder on Windows; two cloud items that differ only in capitals stop the folder with the FR-46 (d) text before bisync starts. bisync alone replaces the local file first (`docs/spikes/windows.md`), so on Windows the cloud is listed for such names before every bisync, first link and re-link, for every cloud; a listing that fails stops the run as a network error. The existing signal is no longer dropped for iCloud and OneDrive on Windows (`duplicatePlace`). Test with the real rclone that a re-link in this state changes neither cloud file; a file open without sharing gives a retry, not a stop.
-- [ ] Step 4, from the probes of Task 5 (`git show bf7256e`):
+- [x] Step 3: tests: folder names that differ only in capitals are one folder on Windows; two cloud items that differ only in capitals stop the folder with the FR-46 (d) text before bisync starts. bisync alone replaces the local file first (`docs/spikes/windows.md`), so on Windows the cloud is listed for such names before every bisync, first link and re-link, for every cloud; a listing that fails stops the run as a network error. The existing signal is no longer dropped for iCloud and OneDrive on Windows (`duplicatePlace`). Test with the real rclone that a re-link in this state changes neither cloud file; a file open without sharing gives a retry, not a stop.
+- [x] Step 4, from the probes of Task 5 (`git show bf7256e`):
   1. The same listing stops the folder if a cloud path would lead into a left-out junction in another way, for example through its short name `MYMUSI~1`.
   2. An item whose spelling differs only in capitals between this PC and the cloud gave `NeedsRelink` and `DeleteGuard` and never healed. It stops before bisync with a message that names both spellings and says that giving both the same spelling continues the sync. Test that this heals, without a lost or doubled file, for a file and for a folder, in a small folder and in one with 100 files.
   3. A file held open without sharing gave `NeedsRepair` and then `NotLinked`. Through the daemon's own path (`RepairListings`) it must end as a retry that heals when the file is closed. If it cannot: ESCALATE.
-- [ ] Step 5: FAIL, implement, PASS; commit `feat(sync): stop on names that differ only in capitals on windows`.
+- [x] Step 5: FAIL, implement, PASS; commit `feat(sync): stop on names that differ only in capitals on windows`.
 
 ### Task 6: Credential Manager, notifications, start at login  `backend`, not small
 **Files:** Create `internal/platform/windows/{secrets,notify,service}_windows.go` and tests; Modify `cmd/cloudferry/cmd_service.go`, `cmd_trash.go`, `keyring.go` (texts), `cmd_run.go` (stop event).

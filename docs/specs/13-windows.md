@@ -51,7 +51,7 @@ If the gentle stop or the lock cannot be made to work, the work stops and Arkan 
 - Watching a folder must not stop the user from renaming or deleting folders in it: one watch on the top folder instead of one per folder.
 
 ### File names
-rclone shows characters that Windows forbids as lookalikes and turns them back for the cloud. Two cloud items whose names differ only in capital letters stop that folder with the message of FR-46 (d), before anything is overwritten. A file that another program keeps open is skipped and tried again.
+rclone shows characters that Windows forbids as lookalikes and turns them back for the cloud. Two cloud items whose names differ only in capital letters stop that folder with the message of FR-46 (d), before anything is overwritten. A file that another program keeps open is skipped and tried again. (Changed by D-084: a changed file that is held open keeps its whole folder waiting until it is closed.)
 
 ### Start at login
 One entry `CloudFerry` in the user's `Run` key starts `cloudferry-app.exe --background`; the app starts the daemon without a window. The Settings switch writes and removes it. Switched off in Windows' own startup settings (`StartupApproved`) counts as off and is respected. "Quit" in the tray ends the app; syncing goes on, as on Linux. If the daemon ends unexpectedly the app starts it again, at most three times in ten minutes.
