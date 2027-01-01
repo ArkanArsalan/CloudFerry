@@ -990,11 +990,13 @@ func (s *Syncer) succeeded(r syncResult, ack bool) {
 	}
 }
 
-// addReport keeps what a run that did its work reported about files. A stop
-// that looks again by itself (Recheck) did not run: when it reports no skipped
-// file, those of the last run stay listed.
+// addReport keeps what a run that did its work reported about files. A stop for
+// two equal names that looks again by itself (Recheck) did not run: when it
+// reports no skipped file, those of the last run stay listed. A run of folders
+// in which others ran ends PartlyBlocked and replaces the list.
 func (st *Status) addReport(res engine.Result) {
-	if !res.Recheck || len(res.Skipped) > 0 {
+	stopped := res.Recheck && res.Outcome == engine.DuplicateNames
+	if !stopped || len(res.Skipped) > 0 {
 		st.Skipped = append([]string(nil), res.Skipped...)
 	}
 	st.addConflicts(res.Conflicts)

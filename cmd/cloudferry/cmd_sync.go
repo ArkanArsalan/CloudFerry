@@ -292,7 +292,7 @@ func oneShotStatus(prev *syncer.Status, name string, res engine.Result, err erro
 	// Both did their work, except a stop that looks again by itself (Recheck):
 	// it did not run, so its lack of skipped files says nothing.
 	if res.Outcome == engine.OK || res.Outcome == engine.DuplicateNames {
-		if !res.Recheck || len(res.Skipped) > 0 {
+		if !(res.Recheck && res.Outcome == engine.DuplicateNames) || len(res.Skipped) > 0 {
 			st.Skipped = append([]string(nil), res.Skipped...)
 		}
 		st.Conflicts = append(st.Conflicts, res.Conflicts...)
