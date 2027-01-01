@@ -16,6 +16,12 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/app/internal/update"
 )
 
+// Only the build of the install test changes these (update_installtest.go).
+var (
+	releaseTransport http.RoundTripper // nil: the normal one
+	updaterReady     = func(context.Context, follower) {}
+)
+
 // startPath is the file of the running app, "" if it cannot be told.
 func startPath() string {
 	p, err := os.Executable()
@@ -74,9 +80,9 @@ func newUpdater(ctx context.Context, appPath string, busy func() bool, changed f
 	return update.New(update.Options{
 		Current: currentVersion(ctx, update.ExecRunner, appPath),
 		Kind:    update.Detect(detect, appPath, resolved(home), exec.LookPath, update.ExecRunner),
-		Finder:  update.Finder{Client: &http.Client{Timeout: 30 * time.Second}, URL: update.ReleasesURL},
+		Finder:  update.Finder{Client: &http.Client{Timeout: 30 * time.Second, Transport: releaseTransport}, URL: update.ReleasesURL},
 		// No time limit: the updater stops a download that stalls.
-		Client:   &http.Client{},
+		Client:   &http.Client{Transport: releaseTransport},
 		CacheDir: updateCacheDir(),
 		AppPath:  appPath,
 		Run:      update.ExecRunner,
@@ -101,6 +107,16 @@ func updaterFor(newReal func() follower, changed func(update.State), updated fun
 	return newReal()
 }
 
+// tellStart tells the window and the tray where the updater stands at the
+// start. An update that failed while the app was closed (the Windows setup)
+// opens its window.
+func tellStart(s update.State, em bridge.Emitter) {
+	em.Emit(bridge.EventUpdate, s) // a window that already asked only got "idle" without a version
+	if s.Phase == update.PhaseFailed {
+		em.Emit(EventNavigate, Launch{View: "update"})
+	}
+}
+
 // followUpdates makes the updater, hands it to later and checks for releases
 // until ctx ends.
 func followUpdates(ctx context.Context, later *laterUpdates, svc *bridge.Service, em bridge.Emitter, appPath string, relaunch func(string)) {
@@ -109,7 +125,8 @@ func followUpdates(ctx context.Context, later *laterUpdates, svc *bridge.Service
 		return newUpdater(ctx, appPath, func() bool { return bridge.Busy(svc) }, changed, relaunch)
 	}, changed, func() { em.Emit(EventNavigate, Launch{View: "updated"}) })
 	later.set(u)
-	changed(u.State()) // a window that already asked only got "idle" without a version
+	tellStart(u.State(), em)
+	updaterReady(ctx, u)
 	u.Follow(ctx)
 }
 

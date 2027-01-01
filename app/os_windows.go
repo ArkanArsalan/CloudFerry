@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -16,6 +14,13 @@ import (
 )
 
 const daemonName = "cloudferry.exe"
+
+// interruptedText: the setup was cut off while it replaced the programs.
+const interruptedText = "The last update of CloudFerry was interrupted, so its parts may be of two versions. " +
+	"Download CloudFerry from https://github.com/ArkanArsalan/CloudFerry/releases and run the setup again."
+
+// quitAsked: CloudFerry's setup and uninstaller close the app with "--quit".
+func quitAsked(args []string) bool { return len(args) == 2 && args[1] == "--quit" }
 
 // beforeApp runs before a second launch hands over to the first one and ends.
 func beforeApp() {
@@ -31,6 +36,12 @@ func beforeApp() {
 		log.SetOutput(f)
 	}
 	logAway(away)
+	// Started by a click while the setup replaces the programs: it starts the
+	// app itself when it is done.
+	if update.Installing() && !quitAsked(os.Args) {
+		log.Print("CloudFerry Setup is replacing the programs: not starting")
+		os.Exit(0)
+	}
 }
 
 // toOwnFolder makes the program's folder the current one. File Explorer starts
@@ -90,6 +101,10 @@ func installing(u bridge.Updates) bool {
 
 // startDaemon keeps the daemon next to the app running while the app runs.
 func startDaemon(ctx context.Context, app *application.App, appPath string, svc *bridge.Service, updates bridge.Updates) {
+	if update.Interrupted(filepath.Dir(appPath)) {
+		log.Print(interruptedText)
+		go app.Dialog.Error().SetTitle(appName()).SetMessage(interruptedText).Show()
+	}
 	go bridge.EnsureDaemon(ctx, svc, bridge.DaemonOptions{
 		Dir:        filepath.Dir(appPath),
 		LogDir:     bridge.StateDir(os.Getenv),
@@ -100,11 +115,6 @@ func startDaemon(ctx context.Context, app *application.App, appPath string, svc 
 	})
 }
 
-// relaunchApp starts the new version; this process then ends, which frees the
-// single instance name.
-func relaunchApp(appPath string) error {
-	if err := exec.Command(appPath, "--view=updated").Start(); err != nil {
-		return fmt.Errorf("start the new version: %w", err)
-	}
-	return nil
-}
+// relaunchApp does nothing: the setup that runs replaces the programs and
+// starts the new app (update.Options.Relaunch only ends this one).
+func relaunchApp(string) error { return nil }

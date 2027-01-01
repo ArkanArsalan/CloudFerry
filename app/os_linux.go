@@ -25,6 +25,9 @@ func leaveFolder() {}
 // asks the daemon itself.
 func menuAction([]string) (action, bool) { return action{}, false }
 
+// quitAsked: only the Windows setup asks the app to end this way.
+func quitAsked([]string) bool { return false }
+
 func windowsOptions() application.WindowsOptions { return application.WindowsOptions{} }
 
 // startDaemon asks systemd once for the daemon if nobody answers.
