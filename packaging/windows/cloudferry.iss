@@ -5,7 +5,8 @@
 ; Per user, no administrator. The programs are replaced in PrepareToInstall, all
 ; or none, before Setup records anything:
 ;   1. the app is asked to quit and the background program to stop (never killed);
-;   2. the new files go to {app}\new, copies of the old ones to {app}\old;
+;   2. the new files go to {app}\new and onto the disk, copies of the old ones
+;      to {app}\old;
 ;   3. with {app}\update.pending written, each new file is renamed over its old one.
 ; A file that cannot be replaced brings the old set back. If the computer stops in
 ; the middle, the app reports it at its next start (app/internal/update).
@@ -101,6 +102,12 @@ function CloseHandle(Handle: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
 function MoveFileExW(Existing, Target: String; Flags: Cardinal): BOOL;
   external 'MoveFileExW@kernel32.dll stdcall';
+function CreateFileW(Name: String; Access, Share, Security, Disposition, Attributes, Template: Cardinal): Integer;
+  external 'CreateFileW@kernel32.dll stdcall';
+function FlushFileBuffers(Handle: Integer): BOOL;
+  external 'FlushFileBuffers@kernel32.dll stdcall';
+function CloseFile(Handle: Integer): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
 
 // The programs and their licenses. The app is last: it is the one that reports
 // a replacement that was cut off.
@@ -239,6 +246,21 @@ begin
   Result := False;
 end;
 
+// Flush puts the data of a file on the disk. A rename is safe against a power
+// cut by itself, but not what a new file holds.
+function Flush(Path: String): Boolean;
+var
+  Handle: Integer;
+begin
+  // GENERIC_WRITE, shared with everyone, OPEN_EXISTING.
+  Handle := CreateFileW(Path, $40000000, 7, 0, 3, 0, 0);
+  Result := Handle <> -1;
+  if not Result then
+    exit;
+  Result := FlushFileBuffers(Handle);
+  CloseFile(Handle);
+end;
+
 // StageFiles writes the new files and keeps a copy of each old one.
 function StageFiles(Names: TArrayOfString): Boolean;
 var
@@ -254,6 +276,8 @@ begin
     try
       ExtractTemporaryFile(Name);
       Result := CopyFile(ExpandConstant('{tmp}\') + Name, App + '\new\' + Name, False);
+      if Result then
+        Result := Flush(App + '\new\' + Name);
       DeleteFile(ExpandConstant('{tmp}\') + Name);
     except
       Log(GetExceptionMessage);
