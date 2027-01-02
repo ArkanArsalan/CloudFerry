@@ -47,6 +47,7 @@ The setup contains everything, also rclone. If Microsoft's WebView2 is missing, 
 - **Names that look alike.** This is about folders with names that look the same but are not (two forms of `é`, or the Turkish `İ` beside `i`), or with two cloud items of exactly the same name.
   - If a name gets other capital letters while a sync is running, CloudFerry stops the sync. rclone does not wait for that stop. If rclone were faster, one of two versions of that file could be lost. It never was in our tests of a sync, which used local folders, not a real cloud.
   - On Google Drive, if you rename a file on the PC and the cloud changes it during the same sync, the version from before both changes is not in the trash. The newest one is kept.
+- A folder that holds both `İ` and `i` versions of one name (`İ.txt` beside `i.txt`) cannot be set up until one of them is renamed.
 - **After such a name clash while a folder is linked,** the older version can be in the trash although the link was stopped.
 - A folder that lies above a synced folder cannot be renamed while CloudFerry runs.
 - If you give a pair another name in the settings file, its trash and history stay under the old name.
