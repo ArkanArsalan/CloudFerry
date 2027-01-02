@@ -151,6 +151,7 @@ func fakeGoogleRclone(f fakeRun) {
 			writeOrDie(f.path("listing"), "")
 			if mode == "readonlyhang" {
 				lockConfig(cfg)
+				writeOrDie(f.path("listing"), "locked") // a test cancels only now
 			}
 			time.Sleep(30 * time.Second)
 			return
@@ -528,7 +529,7 @@ func TestGoogleSignInNotPutBackKeepsTheCode(t *testing.T) {
 	}{
 		"settings cannot be written": {mode: "nowrite", code: codeOther},
 		"cancel":                     {mode: "readonlyhang", cancel: true, code: codeCancelled},
-		"timeout":                    {mode: "readonlyhang", timeout: 3 * time.Second, code: codeBrowserTimeout},
+		"timeout":                    {mode: "readonlyhang", timeout: 10 * time.Second, code: codeBrowserTimeout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			req, dir := driveFixture(t, c.mode, driveOld)
@@ -539,7 +540,11 @@ func TestGoogleSignInNotPutBackKeepsTheCode(t *testing.T) {
 				t.Fatal(err)
 			}
 			if c.cancel {
-				waitCond(t, "the listing", func() bool { _, err := os.Stat(filepath.Join(dir, "listing")); return err == nil })
+				// Locking takes a moment on Windows, where it runs a program.
+				waitCond(t, "the locked config", func() bool {
+					b, _ := os.ReadFile(filepath.Join(dir, "listing"))
+					return string(b) == "locked"
+				})
 				job.Cancel()
 			}
 			_, _, err = job.Wait(testCtx(t))
