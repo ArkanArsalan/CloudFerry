@@ -308,6 +308,22 @@ begin
   end;
 end;
 
+// RemoveMarker removes update.pending, which alone blocks syncing. Another
+// program, such as a virus scanner, may hold it for a moment.
+procedure RemoveMarker();
+var
+  I: Integer;
+  Marker: String;
+begin
+  Marker := ExpandConstant('{app}\update.pending');
+  for I := 1 to 50 do begin
+    if DeleteFile(Marker) or not FileExists(Marker) then
+      exit;
+    Sleep(200);
+  end;
+  Log('cannot delete update.pending: nothing syncs until the setup has run again');
+end;
+
 // Forget removes what a replacement left, after the old set is back. After an
 // earlier one that was cut off, the marker and the waiting files stay: the set
 // is still mixed, and the app goes on saying so.
@@ -315,7 +331,7 @@ procedure Forget(Mixed: Boolean);
 begin
   if Mixed then
     exit;
-  DeleteFile(ExpandConstant('{app}\update.pending'));
+  RemoveMarker();
   DeleteStaging();
 end;
 
@@ -353,7 +369,7 @@ begin
       exit;
     end;
   end;
-  DeleteFile(App + '\update.pending');
+  RemoveMarker();
   DeleteStaging();
 end;
 
