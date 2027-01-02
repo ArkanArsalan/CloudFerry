@@ -60,7 +60,7 @@ func TestStartupSwitch(t *testing.T) {
 	if v, err := s.set(false); err != nil || v.StartAtLogin || v.Enabled || v.Note != "" {
 		t.Fatalf("off: %+v %v", v, err)
 	}
-	if fi, err := os.Stat(s.path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(s.path); err != nil || fi.Mode().Perm() != privateFile() {
 		t.Fatalf("file: %v", err)
 	}
 	svc.set = nil

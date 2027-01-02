@@ -38,6 +38,9 @@ func newTestEnv(t *testing.T) *testEnv {
 		}
 	}
 	t.Setenv("HOME", e.home)
+	// Windows takes the home folder and the base of its own folders from these.
+	t.Setenv("USERPROFILE", e.home)
+	t.Setenv("LOCALAPPDATA", filepath.Join(root, "la"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xc"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xs"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xd"))

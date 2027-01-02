@@ -81,7 +81,7 @@ func TestLoginStateMachine(t *testing.T) {
 	}
 	// Our own config: 0600, section written, other section untouched, no plaintext.
 	fi, err := os.Stat(cfgPath)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || fi.Mode().Perm() != privateFile() {
 		t.Fatalf("config mode %v, err %v", fi, err)
 	}
 	b, _ := os.ReadFile(cfgPath)

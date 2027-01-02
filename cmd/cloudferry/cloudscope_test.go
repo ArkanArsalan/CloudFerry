@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
@@ -26,7 +27,7 @@ func TestCloudScopeLocksAndLocalPaths(t *testing.T) {
 			t.Errorf("locked(%q, %v) = %q, want %q", c.rel, c.isDir, got, c.want)
 		}
 	}
-	for rel, want := range map[string]string{"Work/Link/Docs/a/b": "/h/Documents/a/b", "Work/Link/Off/a": "",
+	for rel, want := range map[string]string{"Work/Link/Docs/a/b": filepath.FromSlash("/h/Documents/a/b"), "Work/Link/Off/a": "",
 		"Work/Link/Docs/x.tmp": "", "Work/a": "", "Work/Link/a": ""} {
 		if got, _ := s.localPath(rel, false); got != want {
 			t.Errorf("localPath(%q) = %q, want %q", rel, got, want)

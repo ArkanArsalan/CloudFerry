@@ -165,7 +165,7 @@ func TestCloudOpenSyncedAndCached(t *testing.T) {
 	}
 	p := open()
 	fi, err := os.Stat(p)
-	if err != nil || fi.Mode().Perm() != 0o600 || content(p) != "bb" || !strings.HasPrefix(p, filepath.Join(e.root, "xd", "cloudferry", "open", "t")+"/") {
+	if err != nil || fi.Mode().Perm() != privateFile() || content(p) != "bb" || !strings.HasPrefix(p, filepath.Join(e.root, "xd", "cloudferry", "open", "t")+string(filepath.Separator)) {
 		t.Fatalf("cached copy %s %v %v", p, fi, err)
 	}
 	writeFile(t, filepath.Join(e.remote, "out", "b.txt"), "changed")

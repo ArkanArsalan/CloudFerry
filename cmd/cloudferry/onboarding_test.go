@@ -73,7 +73,7 @@ func TestDaemonWithoutConfigAddsAPair(t *testing.T) {
 	if fi, err := os.Stat(local); err != nil || !fi.IsDir() {
 		t.Fatalf("the folder was not created: %v", err)
 	}
-	if fi, err := os.Stat(e.cfg); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(e.cfg); err != nil || fi.Mode().Perm() != privateFile() {
 		t.Fatalf("config file: %v %v", fi, err)
 	}
 	env, _, err := platformEnv()

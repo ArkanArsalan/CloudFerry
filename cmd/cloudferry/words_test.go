@@ -21,6 +21,15 @@ func onWindows(linux, windows string) string {
 	return linux
 }
 
+// privateFile is the mode of a private file that can be written: Windows has no
+// mode bits, and Go shows only whether a file is read-only.
+func privateFile() os.FileMode {
+	if runtime.GOOS == "windows" {
+		return 0o666
+	}
+	return 0o600
+}
+
 func TestStartupWordsOfWindowsAndLinux(t *testing.T) {
 	when := onWindows("at login", "when you sign in")
 	svc := &loginSvc{managed: true}
