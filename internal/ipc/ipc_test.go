@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"sync"
 	"testing"
@@ -191,10 +192,14 @@ func TestSocketLifecycle(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
 	path := api.SocketPath(dir)
 	stop := start(t, path, newFake())
-	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+	// Windows has no mode bits: there the folder of the profile keeps others out.
+	private := func(fi os.FileInfo, err error, perm os.FileMode) bool {
+		return err == nil && (runtime.GOOS == "windows" || fi.Mode().Perm() == perm)
+	}
+	if fi, err := os.Stat(dir); !private(fi, err, 0o700) {
 		t.Errorf("dir: %v %v", fi, err)
 	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); !private(fi, err, 0o600) {
 		t.Errorf("socket: %v %v", fi, err)
 	}
 	if err := Serve(context.Background(), path, newFake()); err == nil {
