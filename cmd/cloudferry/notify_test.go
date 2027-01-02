@@ -131,7 +131,7 @@ func TestAuthExpiryWarning(t *testing.T) {
 	r.checkAuthAge("p", "icloud", ok, idle)
 	r.checkAuthAge("p", "icloud", ok, idle)
 	r.checkAuthAge("p", "rclone", ok, idle) // only iCloud
-	if f.count() != 1 || !contains(f.sent[0], "Your iCloud sign-in for p may expire in a few days. Run `cloudferry login p` to renew it.") {
+	if f.count() != 1 || !contains(f.sent[0], "Your iCloud sign-in for p may expire in a few days. "+onWindows("Run `cloudferry login p` to renew it.", "Open CloudFerry to see what to do.")) {
 		t.Fatalf("got %q", f.sent)
 	}
 	c.add(23 * time.Hour)
