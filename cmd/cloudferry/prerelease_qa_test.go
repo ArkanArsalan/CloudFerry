@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -243,10 +244,12 @@ func TestPreReleaseOddHomePath(t *testing.T) {
 	}
 	e.home = odd
 	t.Setenv("HOME", odd)
+	t.Setenv("USERPROFILE", odd)
+	testHome(t, odd)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(odd, "c", "cfg dir"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(odd, "s", "stäte"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(odd, "d", "dàta"))
-	body := "[daemon]\nrclone_config = " + `"` + e.rc + `"` + "\nauto_start = false\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n"
+	body := fmt.Sprintf("[daemon]\nrclone_config = %q", e.rc) + "\nauto_start = false\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n"
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

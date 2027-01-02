@@ -108,13 +108,13 @@ func TestStartupTrayIcon(t *testing.T) {
 
 	svc.trayErr = errors.New("denied")
 	v, err := s.set(false)
-	if err != nil || v.StartAtLogin || v.Enabled || v.Note != "Could not change the tray icon at login: denied" {
+	if err != nil || v.StartAtLogin || v.Enabled || v.Note != "Could not change the tray icon "+onWindows("at login", "when you sign in")+": denied" {
 		t.Errorf("tray fails: %+v %v", v, err)
 	}
 
 	svc.err, svc.calls = errors.New("boom"), nil
 	v, err = s.set(true)
-	if err != nil || v.Note != "Could not change the service: boom; Could not change the tray icon at login: denied" {
+	if err != nil || v.Note != "Could not change the service: boom; Could not change the tray icon "+onWindows("at login", "when you sign in")+": denied" {
 		t.Errorf("both fail: %+v %v", v, err)
 	}
 	if !reflect.DeepEqual(svc.calls, []string{"enabled true", "tray true"}) {

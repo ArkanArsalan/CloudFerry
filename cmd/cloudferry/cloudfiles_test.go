@@ -178,6 +178,22 @@ func TestCloudOpenSyncedAndCached(t *testing.T) {
 	}
 }
 
+// untouched reports whether dir still has the file under exactly this name, with
+// this content: Windows opens "b.txt" for it too.
+func untouched(dir, name, want string) bool {
+	entries, _ := os.ReadDir(dir)
+	found := false
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), name) {
+			found = e.Name() == name && content(filepath.Join(dir, name)) == want
+			if !found {
+				return false
+			}
+		}
+	}
+	return found
+}
+
 func TestCloudDownloadNeverOverwrites(t *testing.T) {
 	e, cl := cloudEnv(t)
 	dest := filepath.Join(e.root, "dl")
@@ -192,7 +208,7 @@ func TestCloudDownloadNeverOverwrites(t *testing.T) {
 	}
 	req.Conflict = api.ConflictSkip
 	j := runJob(t, cl, req)
-	if len(j.Results) != 1 || content(filepath.Join(dest, "sub", "c.txt")) != "c" || exists(filepath.Join(dest, "b.txt")) {
+	if len(j.Results) != 1 || content(filepath.Join(dest, "sub", "c.txt")) != "c" || !untouched(dest, "B.TXT", "mine") {
 		t.Fatalf("skip: %+v", j)
 	}
 	if exists(filepath.Join(dest, "sub", ".cloudferry-marker")) {

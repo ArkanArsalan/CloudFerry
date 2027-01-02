@@ -27,9 +27,25 @@ type testEnv struct {
 	logs                               *lockedBuf // the daemon's journal of the last startDaemon
 }
 
+// testRoot is the folder of a test's environment. On Windows it is a short one:
+// the daemon's socket path and rclone's state names may not be long, and
+// t.TempDir carries the name of the test.
+func testRoot(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return t.TempDir()
+	}
+	root, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	return root
+}
+
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	root := t.TempDir()
+	root := testRoot(t)
 	e := &testEnv{root: root, home: filepath.Join(root, "h"), local: filepath.Join(root, "loc"),
 		remote: filepath.Join(root, "rem"), rc: filepath.Join(root, "rc.conf"), cfg: filepath.Join(root, "c.toml")}
 	for _, d := range []string{e.home, e.local, filepath.Join(e.remote, "CF")} {
@@ -40,23 +56,14 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Setenv("HOME", e.home)
 	// Windows takes the home folder and the base of its own folders from these.
 	t.Setenv("USERPROFILE", e.home)
+	testHome(t, e.home)
 	t.Setenv("LOCALAPPDATA", filepath.Join(root, "la"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xc"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xs"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xd"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "xk"))
-	// A socket path may not be long, and Windows's temporary folders are.
-	run := filepath.Join(root, "xr")
-	if runtime.GOOS == "windows" {
-		short, err := os.MkdirTemp("", "cf")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.RemoveAll(short) })
-		run = short
-	}
-	e.run = filepath.Join(run, "cloudferry")
-	t.Setenv("XDG_RUNTIME_DIR", run)
+	e.run = filepath.Join(root, "xr", "cloudferry")
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "xr"))
 	for _, k := range []string{"RCLONE_CONFIG", "RCLONE_FORCE", "RCLONE_MAX_DELETE"} {
 		t.Setenv(k, "")
 	}
@@ -219,11 +226,19 @@ func TestUnsafeAndUnlinkedPairsAreRefused(t *testing.T) {
 	if err := os.Symlink(e.home, link); err != nil {
 		t.Fatal(err)
 	}
-	e.writeConfig(t, link)
-	for _, c := range [][]string{{"link", "--yes", "t"}, {"sync", "t"}} {
-		code, _, errs := e.cf(c...)
-		if code != 1 || !strings.Contains(errs, "must not be the home directory itself") {
-			t.Errorf("%v: code=%d stderr=%q", c, code, errs)
+	// Windows refuses the link itself, before it asks where it leads; so there
+	// the home folder is also given by its own name.
+	refused := map[string]string{link: onWindows("must not be the home directory itself", "is a junction, link or mounted folder")}
+	if runtime.GOOS == "windows" {
+		refused[e.home] = "must not be the home directory itself"
+	}
+	for local, want := range refused {
+		e.writeConfig(t, local)
+		for _, c := range [][]string{{"link", "--yes", "t"}, {"sync", "t"}} {
+			code, _, errs := e.cf(c...)
+			if code != 1 || !strings.Contains(errs, want) {
+				t.Errorf("%s %v: code=%d stderr=%q", local, c, code, errs)
+			}
 		}
 	}
 	e.writeConfig(t, e.local)

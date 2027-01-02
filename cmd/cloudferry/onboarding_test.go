@@ -43,7 +43,16 @@ func onboardingBackend(t *testing.T, env config.Env, cfgPath string, be *daemonB
 	sock := filepath.Join(sockDir, "d.sock")
 	done := make(chan error, 1)
 	go func() { done <- ipc.Serve(ctx, sock, be) }()
-	t.Cleanup(func() { cancel(); <-done; os.RemoveAll(sockDir) })
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		_ = os.RemoveAll(sockDir)
+		for _, d := range be.ds { // Windows cannot remove a folder with a held lock
+			if d.j != nil { // some rigs have bare pairs
+				d.close()
+			}
+		}
+	})
 	cl := &api.Client{SocketPath: sock}
 	waitCond(t, "the socket", func() bool { _, err := cl.Health(); return err == nil })
 	return cl, a

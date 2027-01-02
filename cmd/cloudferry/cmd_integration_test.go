@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -29,6 +30,9 @@ func (f *fakeFM) Status(platform.FileManagerExt) (platform.FileManagerStatus, er
 func TestIntegrationCommand(t *testing.T) {
 	e := newTestEnv(t)
 	e.linked(t)
+	// The menu reads the config at its place, not the one of --config.
+	def := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cloudferry", "config.toml")
+	writeFile(t, def, content(e.cfg))
 	f := &fakeFM{}
 	old := newFileManager
 	newFileManager = func() (platform.FileManager, error) { return f, nil }

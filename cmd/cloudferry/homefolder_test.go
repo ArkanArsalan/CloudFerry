@@ -269,8 +269,8 @@ func TestNameClashHomeFolder(t *testing.T) {
 }
 
 func TestHomemapPaths(t *testing.T) {
-	m := homemap.Mounts{"Documents": "/home/u/Documents"}
-	for abs, want := range map[string]string{"/home/u/Documents": "Documents", "/home/u/Documents/a/b.txt": "Documents/a/b.txt"} {
+	m := homemap.Mounts{"Documents": filepath.FromSlash("/home/u/Documents")}
+	for abs, want := range map[string]string{filepath.FromSlash("/home/u/Documents"): "Documents", filepath.FromSlash("/home/u/Documents/a/b.txt"): "Documents/a/b.txt"} {
 		if rel, ok := m.Rel(abs); !ok || rel != want {
 			t.Errorf("Rel(%s) = %q %v", abs, rel, ok)
 		}
@@ -278,7 +278,7 @@ func TestHomemapPaths(t *testing.T) {
 			t.Errorf("Abs(%s) = %q %v", want, back, ok)
 		}
 	}
-	for _, abs := range []string{"/home/u/Documentsx/a", "/home/u/a.txt", "/home/u"} {
+	for _, abs := range []string{filepath.FromSlash("/home/u/Documentsx/a"), filepath.FromSlash("/home/u/a.txt"), filepath.FromSlash("/home/u")} {
 		if _, ok := m.Rel(abs); ok {
 			t.Errorf("Rel(%s) is inside a home folder", abs)
 		}

@@ -259,20 +259,32 @@ func withoutSection(text, name string) string {
 	return out.String()
 }
 
-// lockConfig makes cfg a file that cannot be written again: by a folder that is
-// read-only, or on Windows, which has no such folder, by a file that is.
-// unlockConfig, for the end of the test, undoes it.
+// lockConfig makes cfg a file that cannot be written again, also after the
+// process that locks it has ended: by a folder that is read-only, or on Windows
+// by rules that deny to write it. unlockConfig, for the end of the test, undoes
+// it.
 func lockConfig(cfg string) {
 	if runtime.GOOS == "windows" {
-		_ = os.Chmod(cfg, 0o400)
+		icacls(filepath.Dir(cfg), "/deny", "*S-1-1-0:(WD,AD,DC)")
+		icacls(cfg, "/deny", "*S-1-1-0:(WD,AD,D)")
 		return
 	}
 	_ = os.Chmod(filepath.Dir(cfg), 0o500)
 }
 
 func unlockConfig(cfg string) {
+	if runtime.GOOS == "windows" {
+		icacls(filepath.Dir(cfg), "/remove:d", "*S-1-1-0")
+		icacls(cfg, "/remove:d", "*S-1-1-0")
+		return
+	}
 	_ = os.Chmod(filepath.Dir(cfg), 0o700)
-	_ = os.Chmod(cfg, 0o600)
+}
+
+// icacls changes the rules of a file of Windows. One that fails shows in the
+// test: the config is written all the same.
+func icacls(path string, args ...string) {
+	_ = exec.Command("icacls", append([]string{path}, args...)...).Run()
 }
 
 // deniedText is what the system says about a file that cannot be written.
