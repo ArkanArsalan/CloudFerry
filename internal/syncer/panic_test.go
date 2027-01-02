@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -65,6 +66,9 @@ func TestRunPanicShowsError(t *testing.T) {
 	waitFor(t, "error state", 2*time.Second, func() bool { return r.s.Status().State == StateError })
 	if st := r.s.Status(); st.Reason == "" || !reported.Load() {
 		t.Fatalf("status = %+v, reported = %v", st, reported.Load())
+	}
+	if want := "until CloudFerry is restarted" + restartWords() + "; please report it"; !strings.Contains(r.s.Status().Reason, want) {
+		t.Errorf("%q, want %q", r.s.Status().Reason, want)
 	}
 	r.cancel()
 	select {

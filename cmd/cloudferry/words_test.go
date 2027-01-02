@@ -161,6 +161,18 @@ func TestRemedyWordsOfWindowsAndLinux(t *testing.T) {
 	r.onStatus("p", syncer.Status{State: syncer.StateBlocked, Outcome: engine.DeleteGuard.String(), WouldDelete: []string{"a"}})
 	r.onStatus("q", syncer.Status{State: syncer.StateAuthRequired})
 	r.checkAuthAge("s", "icloud", c.t.Add(-26*24*time.Hour), syncer.Status{State: syncer.StateIdle})
+	a := &app{setup: &setup{cfg: &config.Config{Pairs: []config.Pair{{Name: "t", Provider: "icloud"}}}, env: config.Env{Dirs: config.Dirs{State: t.TempDir()}}}}
+	pp := a.paths("t")
+	if err := os.MkdirAll(filepath.Dir(pp.State), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeState(pp.State, pairState{CloudMove: &cloudMove{Old: "a", New: "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want, err := "restart CloudFerry"+onWindows("", " (sign out of Windows and in again)")+" to finish it", (homeGuard{a: a}).check(pp.WorkDir); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%v, want %q", err, want)
+	}
+
 	sent := strings.Join(f.sent, "\n")
 	for _, want := range []string{
 		onWindows("If that is intended, run `cloudferry sync --confirm-deletes p`.", "If that is intended, open CloudFerry to review and confirm it."),

@@ -224,11 +224,22 @@ func TestCloudFolderCrashBeforeMoveRollsBackAndAmbiguityPauses(t *testing.T) {
 	if err != nil || !p.Paused || !strings.Contains(p.CloudFolderNote, "Both") {
 		t.Fatalf("ambiguous pair: %+v %v", p, err)
 	}
+	restart := "then restart CloudFerry" + onWindows("", " (sign out of Windows and in again)") + ". Nothing syncs"
+	if !strings.Contains(p.CloudFolderNote, restart) {
+		t.Errorf("%q, want %q", p.CloudFolderNote, restart)
+	}
 	if _, err := cl.Resume("t"); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("resume with a pending rename: %v", err)
 	}
 	if !exists(filepath.Join(cloud, "Documents", "c.txt")) {
 		t.Error("cloud content changed")
+	}
+	stop()
+	setIntent(t, e, "Gone", "Lost")
+	stop, sock = e.startDaemon(t)
+	defer stop()
+	if p, err = (&api.Client{SocketPath: sock}).Pair("t"); err != nil || !strings.Contains(p.CloudFolderNote, "Neither") || !strings.Contains(p.CloudFolderNote, restart) {
+		t.Errorf("neither folder: %+v %v, want %q", p, err, restart)
 	}
 }
 

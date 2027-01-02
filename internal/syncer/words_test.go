@@ -30,3 +30,12 @@ func TestLinkWordsOfWindowsAndLinux(t *testing.T) {
 		t.Errorf("%q, want %q", got, relink)
 	}
 }
+
+// restartWords follows "restart CloudFerry": on Windows opening the app again
+// does not restart the daemon.
+func restartWords() string {
+	if runtime.GOOS == "windows" {
+		return " (sign out of Windows and in again)"
+	}
+	return ""
+}
