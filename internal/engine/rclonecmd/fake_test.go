@@ -78,7 +78,9 @@ func runRenaming(file string) {
 	}
 	args := os.Args[1:]
 	if err == nil && slices.Contains(args, "lsjson") && args[len(args)-1] == c.Listed {
-		err = os.Rename(c.From, c.To)
+		if err = os.Rename(c.From, c.To); err == nil {
+			err = os.WriteFile(file+".done", nil, 0o600) // for a test that cannot see it
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "renaming:", err)
