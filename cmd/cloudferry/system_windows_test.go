@@ -95,7 +95,10 @@ func TestWindowsStopHelper(t *testing.T) {
 	}
 	ctx, cancel := stopContext(context.Background())
 	defer cancel()
-	release := markDaemon(dir)
+	release, err := markDaemon(dir)
+	if err != nil {
+		os.Exit(2)
+	}
 	defer release()
 	fmt.Println("ready")
 	if os.Getenv("CF_STOP_HANG") != "" {
@@ -280,12 +283,17 @@ func TestWindowsStopWarnings(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	release := markDaemon(dir)
+	release, err := markDaemon(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, cancel := stopContext(context.Background())
 	cancel()
 	warned("all works", 0)
 
-	markDaemon(dir)() // another daemon holds the mark
+	if _, err := markDaemon(dir); err == nil { // another daemon holds the mark
+		t.Fatal("a held mark was taken again")
+	}
 	warned("mark held", 0)
 	release()
 
@@ -293,7 +301,11 @@ func TestWindowsStopWarnings(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	markDaemon(file)()
+	if r, err := markDaemon(file); err != nil {
+		t.Fatalf("a mark that cannot be made must not stop the daemon: %v", err)
+	} else {
+		r()
+	}
 	warned("mark cannot be made", 1)
 
 	// Something else has the name of the event.
