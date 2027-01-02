@@ -164,5 +164,5 @@ From Task 6: a daemon that ended with exit code 0 was stopped on purpose (`cloud
 - [x] Step 4: FAIL, implement, PASS; commit `feat(packaging): add the windows installer`.
 
 ### Task 11: Documents and report  tech lead
-- [ ] README (download, publisher warning, what differs, privacy, uninstall), CONTRIBUTING, `docs/ARCHITECTURE.md`, `docs/RELEASE.md`, `docs/reports/M-1.2.md` with test steps for a PC with folders that can be lost.
+- [x] README (download, publisher warning, what differs, privacy, uninstall), CONTRIBUTING, `docs/ARCHITECTURE.md`, `docs/RELEASE.md`, `docs/reports/M-1.2.md` with test steps for a PC with folders that can be lost.
 - [ ] All Linux checks and the full Windows job green on the final commit; whole-branch review; land on `dev` only after v1.1.0 is released.

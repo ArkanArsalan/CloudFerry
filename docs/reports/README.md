@@ -4,7 +4,7 @@ Every report is named after what it reports on. There are only two kinds:
 
 | Name | Kind | Example |
 |---|---|---|
-| `M-<version>.md` | **Milestone report:** what works now, how to test it on Fedora, known issues, questions for Arkan | `M-0.2.md` = the v0.2 milestone |
+| `M-<version>.md` | **Milestone report:** what works now, how to test it (Fedora, from v1.2 also Windows), known issues, questions for Arkan | `M-0.2.md` = the v0.2 milestone |
 | `T-<version>.<n>.md` | **Task report:** what one task changed and how it was checked | `T-0.2.13.md` = v0.2, task 13 |
 
 A few task reports cover several tasks done together; the file name shows the range (`T-0.4.2-4.md` = tasks 2 to 4 of v0.4).
@@ -20,6 +20,7 @@ From v1.0 there are no task report files any more: tasks are in `docs/CHANGELOG.
 | [M-0.2.md](M-0.2.md) | v0.2 foundation, in three parts: folder toggles; a QA round; v0.2 complete (ends with four questions for Arkan) |
 | [M-0.4.md](M-0.4.md) | v0.4 Nautilus: emblems, status column, right-click menu |
 | [M-0.5.md](M-0.5.md) | v0.5 desktop app and in-app iCloud sign-in; also covers v0.3 (the daemon API) |
+| [M-1.2.md](M-1.2.md) | v1.2.0: CloudFerry for Windows. Waits for v1.1.0. |
 | [M-1.1.md](M-1.1.md) | v1.1.0: start at login, OneDrive, sign in again. **The current one.** |
 | [M-1.0.md](M-1.0.md) | v1.0 public release: home mode, new app, background checks, self-test. |
 | [M-1.1.md](M-1.1.md) | v1.1 cloud explorer: browse the whole iCloud Drive read-only (Cloud tab, `cloud/list`, `cloudferry cloud ls`) |

@@ -67,6 +67,7 @@ flowchart TB
     GEN[provider/rclone]
     RCMD[engine/rclonecmd]
     LINUX[platform/linux]
+    WINP[platform/windows]
   end
 
   FS[(Local sync folder)]
@@ -84,7 +85,7 @@ flowchart TB
   RCLONE <--> CLOUD
   RCLONE <--> FS
   RCLONE --> TRASH
-  SYNCER --> PLAT --- LINUX
+  SYNCER --> PLAT --- LINUX & WINP
 ```
 
 | Component | Package | Job | Knows about |
@@ -120,7 +121,7 @@ flowchart LR
   SYNCER --> PL{{Platform}}
   PL --> LINUX[linux: systemd, D-Bus, libsecret, Nautilus]
   PL -.future.-> MAC[darwin: launchd, Keychain, Finder Sync]
-  PL -.future.-> WIN[windows: service, Cred Manager, Cloud Files]
+  PL --> WIN[windows: Run key, Credential Manager, Explorer menu]
 ```
 
 ```go
@@ -322,12 +323,14 @@ internal/provider/rclone/  generic rclone-remote provider
 internal/provider/icloud/  iCloud specifics (auth)
 internal/platform/         interfaces
 internal/platform/linux/   systemd, D-Bus notify, libsecret, XDG
+internal/platform/windows/ Run key, notifications, Credential Manager, volumes, Explorer menu (v1.2.0)
 internal/ipc/              API types, server, client
 extensions/nautilus/       cloudferry.py + icons
 app/                       Wails desktop app (v0.5)
 app/internal/bridge/       what the frontend can call; talks to the daemon
 app/internal/update/       finds, downloads and installs new versions (v1.1.0)
 packaging/                 systemd unit, RPM spec, Flatpak manifest
+packaging/windows/         Inno Setup script and its build (v1.2.0)
 docs/                      PRD, ARCHITECTURE, TASKS, DECISIONS, CHANGELOG, API, reports/, spikes/
 ```
 
@@ -343,3 +346,25 @@ docs/                      PRD, ARCHITECTURE, TASKS, DECISIONS, CHANGELOG, API, 
 | I6 journal cleared only after success | Entries carry a sequence number; acknowledgement is "up to the sequence at sync start" |
 | I7 no deletes outside own dirs | Trash purge and restore resolve and check paths against their root |
 | I8 conflicts keep both | `--conflict-resolve newer --conflict-loser num`; verified by end-to-end tests |
+
+## 11. Windows (v1.2.0, D-079 to D-085)
+
+The daemon, the engine and the app are the same programs. Only what the system does differently is separate, in files that end in `_windows.go`.
+
+| Topic | How |
+|---|---|
+| Who starts the daemon | The app, started at sign-in by the user's `Run` key with `--background`. It starts the daemon without a window and again if it ends unexpectedly (three times in ten minutes). There is no Windows service. |
+| One daemon | The daemon holds the lock `+daemon.lock` in the run folder. A second one ends with exit code 1 before it takes a pair lock. |
+| Locks | `LockFileEx` on a byte far behind the text, for pairs, the daemon and the journal (`<journal>.lock`). |
+| Stopping | `cloudferry service stop` sets an event of the daemon. rclone gets Ctrl+Break first and is ended after the usual time. A job object ends rclone if the daemon dies. |
+| Watching | One watch on the top folder, so that the folders in it can be renamed and deleted. |
+| API socket | The same unix socket, in `%LOCALAPPDATA%\CloudFerry\run`. |
+| Updates | The setup writes `update.pending`, replaces all programs, then removes it. While the file is there the app, `run`, `sync` and `link` refuse. |
+
+**Before every sync, first link and re-link** (`internal/engine/rclonecmd`), because Windows takes two spellings of a name for one file and rclone does not:
+
+1. List the cloud, and stop if two names fold together or the two sides spell a name differently (`names.go`).
+2. Rewrite bisync's records if both sides changed a spelling alike (`respell.go`), and wait if a changed file is held open (`held.go`).
+3. List the PC and write filter rules for what may appear after this check: short names and left-out items always; then either `--ignore-case-sync`, or, where names look alike to rclone, rules for other spellings (`gap.go`).
+4. Look for junctions again, then start bisync.
+5. Read bisync's list of changes and end rclone if a new spelling shows up there (`renamed.go`). This is a race with rclone's first write, an extra net and not a guarantee (D-084).

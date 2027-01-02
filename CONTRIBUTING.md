@@ -27,6 +27,13 @@ GOOS=windows go vet ./...      # the code outside platform packages must stay po
 go test ./...
 ```
 
+**Windows.** CI runs the tests of the daemon and the app on Windows for every push, with the real rclone and local folders as the cloud, and builds and tries the installer when packaging or the updater changes. Without a Windows PC, push your branch to your fork and read the result there. What to know:
+
+- A test stands in for rclone or another program with the test binary itself (`testutil.SelfAs`, `cmd/cloudferry/fakeprog_test.go`), not with a shell script. `testutil.NeedsShell` is only for tests that are about a shell.
+- The slow packages run in parts. `internal/archtest` fails if a package or a part has no Windows job.
+- Words that differ on Windows live in `words_windows.go` and `words_other.go`, in the app in `platform.ts`. Two file names must not differ only in capital letters.
+- To try the app itself, use a PC or a virtual machine with folders that can be lost.
+
 ## Safety rules
 
 - **Never test against a real cloud account.** Tests and scripts use temporary directories, a local folder as the "remote", or a fake rclone. Do not put your own rclone remote names in tests, scripts or docs.

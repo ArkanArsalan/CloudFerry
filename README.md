@@ -3,13 +3,13 @@
 [![CI](https://github.com/ArkanArsalan/CloudFerry/actions/workflows/ci.yml/badge.svg)](https://github.com/ArkanArsalan/CloudFerry/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**Carries your files between iCloud Drive, OneDrive or Google Drive and your Linux desktop, both ways.**
+**Carries your files between iCloud Drive, OneDrive or Google Drive and your Linux or Windows PC, both ways.**
 
 ![CloudFerry status window](docs/screenshots/10-status-ok-light.png)
 
 Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in your home folder (Documents, Pictures, ...) in step with iCloud Drive, in the background, and never loses a file quietly. It can use **OneDrive** (personal, work or school account; your own OneDrive, no SharePoint) or **Google Drive** (your own My Drive, no shared drives) instead: you pick one cloud at setup and can switch in Settings. Where this page says iCloud, the same holds for OneDrive and Google Drive unless noted.
 
-> **Version 1.0.0** ([download](#download)). Works on Fedora, Ubuntu, Debian, Linux Mint, Arch, openSUSE and other current distributions; tested most on Fedora with GNOME. Try it on a test folder first, and keep a backup of anything you cannot lose.
+> **Version 1.0.0** ([download](#download)). Works on Fedora, Ubuntu, Debian, Linux Mint, Arch, openSUSE and other current distributions; tested most on Fedora with GNOME. From version 1.2.0 on also on 64-bit Windows 10 and 11. Try it on a test folder first, and keep a backup of anything you cannot lose.
 
 ## What it does
 
@@ -17,8 +17,8 @@ Apple has no iCloud app for Linux. CloudFerry keeps the folders you choose in yo
 - **You choose the folders.** Switch on the folders you want (Documents, Pictures, ...). Everything inside syncs, in place. Folders you leave off never leave your computer.
 - **Checks first.** Before a folder syncs for the first time, CloudFerry compares it with iCloud in the background and shows you what would happen. Nothing moves until you press Start.
 - **Safe by design.** Older versions go to a trash you can restore from. Big deletions are stopped and you are asked first.
-- **Runs by itself.** A background service starts at login. The desktop app shows the status, the activity and anything that needs you. A command line is there too.
-- **Shows up in Files.** Small emblems on files and folders show if they are synced, and the right-click menu has CloudFerry actions (needs `nautilus-python`).
+- **Runs by itself.** Syncing starts when you log in. The desktop app shows the status, the activity and anything that needs you. A command line is there too.
+- **Shows up in Files.** Small emblems on files and folders show if they are synced, and the right-click menu has CloudFerry actions (needs `nautilus-python`). On Windows the right-click menu has the actions; there are no emblems yet.
 
 ## How it works in detail
 
@@ -73,9 +73,12 @@ Go to the [**latest release**](https://github.com/ArkanArsalan/CloudFerry/releas
 | **Fedora**, **openSUSE** Tumbleweed | `cloudferry-1.0.0-1.x86_64.rpm` | Fedora: `sudo dnf install ./cloudferry-*.rpm`<br>openSUSE: `sudo zypper install --allow-unsigned-rpm ./cloudferry-*.rpm` |
 | **Ubuntu** 24.04+, **Debian** 12+, **Linux Mint** 22+, **Pop!_OS**, Zorin, elementary | `cloudferry_1.0.0_amd64.deb` | `sudo apt install ./cloudferry_*.deb` |
 | **Arch**, **Manjaro**, EndeavourOS | `cloudferry-1.0.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./cloudferry-*.pkg.tar.zst` |
+| **Windows** 10 (1809 or later) and 11, 64-bit, from version 1.2.0 on | `CloudFerry-Setup-1.2.0.exe` | Open it. Windows warns about an unknown publisher, because the file is not signed yet: read [CloudFerry on Windows](docs/WINDOWS.md) first. |
 | **Any other distribution**, or no admin rights | `cloudferry-1.0.0-linux-x86_64.tar.gz` | `tar -xzf cloudferry-*.tar.gz && cd cloudferry-*/ && ./install.sh` (installs for your user only, no sudo) |
 
 Then open **CloudFerry** from your app menu (press **Super** and type "CloudFerry") and follow the [First start](#first-start).
+
+**On Windows** some things differ: which folders can sync, where settings and logs are, and a few limits. They are in [docs/WINDOWS.md](docs/WINDOWS.md). The notes below are about Linux.
 
 **Good to know**
 
@@ -170,7 +173,7 @@ These are tested and are not switched off by any setting:
 
 ## Limits and known issues
 
-- Fedora with GNOME only for now. One cloud at a time.
+- Made for GNOME first; on Windows see [its own limits](docs/WINDOWS.md#known-limits). One cloud at a time.
 - OneDrive refuses some names (for example `CON`, `desktop.ini`, `~$...`); they are not synced. OneDrive for work or school may rewrite Office files on upload.
 - Google Docs, Sheets and Slides stay in Google Drive: they are not synced, and the Cloud tab only offers to open Google Drive.
 - Google Drive allows two files with the same name in one folder. CloudFerry stops that folder until you rename one.
@@ -183,6 +186,8 @@ These are tested and are not switched off by any setting:
 - The tray icon needs the AppIndicator extension on GNOME.
 
 ## Uninstall
+
+On Windows: Settings → Apps → CloudFerry. On Linux:
 
 ```
 ./uninstall.sh                # in the unpacked download folder
@@ -206,6 +211,7 @@ It stops the service and removes the programs, menu entry and Nautilus extension
 - **Update check.** The app asks GitHub for the newest version shortly after it starts, about once a day while it runs, and when you press **Check for updates**. GitHub sees the computer's IP address, nothing else is sent.
 - Your Apple ID password goes only to Apple's servers. CloudFerry does not store it; only the session that Apple returns is kept.
 - CloudFerry keeps its own rclone configuration, encrypted, in `~/.config/cloudferry/`. The key is in the GNOME keyring (login keyring, entry "CloudFerry"). It never reads or writes your own rclone config.
+- On Windows the key is in Windows Credential Manager, and everything else is in `%LOCALAPPDATA%\CloudFerry`.
 - Settings: `~/.config/cloudferry/`. State and history: `~/.local/state/cloudferry/`. Trash: `~/.local/share/cloudferry/trash/`.
 - Your files go to the cloud you chose (iCloud, OneDrive or Google Drive) and nowhere else. This tool uses rclone's `iclouddrive`, `onedrive` and `drive` backends.
 
