@@ -910,7 +910,7 @@ func costOfTheCheck(e *winNames, files int, what string) {
 	var args, size int
 	for range n {
 		start := time.Now()
-		list, stop, err := e.r.listNames(context.Background(), e.dest, e.filters)
+		list, _, stop, err := e.r.listNames(context.Background(), e.dest, e.filters)
 		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}

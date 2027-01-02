@@ -29,7 +29,7 @@ import (
 // made from. done removes what they refer to. Where names look alike it sets
 // names.folds.
 func (r *Runner) gapArgs(ctx context.Context, local, filtersFile string, names *nameReport) (args []string, here []Entry, done func(), stop *engine.Result, err error) {
-	here, stop, err = r.listNames(ctx, local, filtersFile)
+	here, names.skipped, stop, err = r.listNames(ctx, local, filtersFile)
 	if stop != nil || err != nil {
 		return nil, nil, nil, stop, err
 	}
