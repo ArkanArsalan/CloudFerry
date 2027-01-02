@@ -97,3 +97,16 @@ func TestHomeFolderWordsOfWindowsAndLinux(t *testing.T) {
 		t.Errorf("preview: %v, want %q", err, want)
 	}
 }
+
+func TestUsageWordsOfWindowsAndLinux(t *testing.T) {
+	var help bytes.Buffer
+	run([]string{"help"}, &help, &help)
+	for _, want := range []string{
+		"(home: " + onWindows("~/Documents", `%USERPROFILE%\Documents`) + " etc.)",
+		"(default " + onWindows("~/.config/cloudferry/config.toml", `%LOCALAPPDATA%\CloudFerry\config\config.toml`) + ").",
+	} {
+		if !strings.Contains(help.String(), want) {
+			t.Errorf("want %q in %q", want, help.String())
+		}
+	}
+}

@@ -50,6 +50,8 @@ Logs: journalctl --user -u cloudferry -f
 
 	textAtLogin     = "at login"
 	usageHomeFolder = "~/<folder>" // units.HomeName in the help
+	usageDocuments  = "~/Documents"
+	usageConfigFile = "~/.config/cloudferry/config.toml"
 )
 
 func keyringLocked() error { return fmt.Errorf("%w: %s", api.ErrKeyringLocked, keyringLockedText) }

@@ -53,6 +53,8 @@ const (
 
 	textAtLogin     = "when you sign in"
 	usageHomeFolder = `%USERPROFILE%\<folder>` // units.HomeName in the help
+	usageDocuments  = `%USERPROFILE%\Documents`
+	usageConfigFile = `%LOCALAPPDATA%\CloudFerry\config\config.toml`
 )
 
 // lockedKey is api.ErrKeyringLocked without its words: Windows has no keyring,
