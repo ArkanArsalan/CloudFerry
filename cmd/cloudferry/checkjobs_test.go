@@ -157,7 +157,7 @@ func TestChecksOneAtATimeAndAlongsideALink(t *testing.T) {
 	}
 	started := func() (n int) {
 		for _, l := range strings.Split(logText(checkLog), "\n") {
-			if strings.Contains(l, "/h/Pictures ") || strings.Contains(l, "/h/Other ") {
+			if strings.Contains(l, filepath.FromSlash("/h/Pictures ")) || strings.Contains(l, filepath.FromSlash("/h/Other ")) {
 				n++
 			}
 		}

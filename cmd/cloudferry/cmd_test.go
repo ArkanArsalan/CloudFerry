@@ -285,7 +285,7 @@ func TestDaemonSyncsAndStopsCleanly(t *testing.T) {
 		t.Errorf("status while running: code=%d out=%q", code, out)
 	}
 	var out2, err2 bytes.Buffer
-	if code := runDaemon(ctx, []string{"--config", e.cfg}, &out2, &err2); code != 1 || !strings.Contains(err2.String()+out2.String(), "another CloudFerry process") {
+	if code := runDaemon(ctx, []string{"--config", e.cfg}, &out2, &err2); code != 1 || !strings.Contains(err2.String()+out2.String(), onWindows("another CloudFerry process", "CloudFerry is already running")) {
 		t.Errorf("second run: code=%d out=%q err=%q", code, out2.String(), err2.String())
 	}
 

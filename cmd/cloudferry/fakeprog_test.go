@@ -266,7 +266,7 @@ func withoutSection(text, name string) string {
 func lockConfig(cfg string) {
 	if runtime.GOOS == "windows" {
 		icacls(filepath.Dir(cfg), "/deny", "*S-1-1-0:(WD,AD,DC)")
-		icacls(cfg, "/deny", "*S-1-1-0:(WD,AD,D)")
+		icacls(cfg, "/deny", "*S-1-1-0:(WD,AD,DE)")
 		return
 	}
 	_ = os.Chmod(filepath.Dir(cfg), 0o500)
