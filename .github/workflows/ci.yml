@@ -49,7 +49,8 @@ jobs:
     env:
       # A slow package runs in two parts at the same time: one runs the tests
       # of the pattern (-run), the other all the others (-skip). internal/archtest
-      # fails if a part or a package is missing.
+      # fails if a part or a package is missing. Keep these steps in PowerShell:
+      # Git Bash gives the tests rights that open what a deny rule refuses.
       CF_RCLONECMD_SPLIT: "^TestWindows(Capitals|HeldFiles|OtherNames)"
       CF_DAEMON_SPLIT: "^Test(M01|Cloud|Link|Pre)"
     steps:
@@ -82,20 +83,16 @@ jobs:
       # The engine tries each bad name in every flow with the real rclone, which takes a while here.
       - name: rclone run tests, part 1
         if: matrix.group == 'rclone runs 1'
-        shell: bash
-        run: go test -count=1 -v -timeout 30m -run "$CF_RCLONECMD_SPLIT" ./internal/engine/rclonecmd
+        run: go test -count=1 -v -timeout 30m -run "$env:CF_RCLONECMD_SPLIT" ./internal/engine/rclonecmd
       - name: rclone run tests, part 2
         if: matrix.group == 'rclone runs 2'
-        shell: bash
-        run: go test -count=1 -v -timeout 30m -skip "$CF_RCLONECMD_SPLIT" ./internal/engine/rclonecmd
+        run: go test -count=1 -v -timeout 30m -skip "$env:CF_RCLONECMD_SPLIT" ./internal/engine/rclonecmd
       - name: Daemon command tests, part 1
         if: matrix.group == 'daemon 1'
-        shell: bash
-        run: go test -count=1 -v -timeout 30m -run "$CF_DAEMON_SPLIT" ./cmd/cloudferry
+        run: go test -count=1 -v -timeout 30m -run "$env:CF_DAEMON_SPLIT" ./cmd/cloudferry
       - name: Daemon command tests, part 2
         if: matrix.group == 'daemon 2'
-        shell: bash
-        run: go test -count=1 -v -timeout 30m -skip "$CF_DAEMON_SPLIT" ./cmd/cloudferry
+        run: go test -count=1 -v -timeout 30m -skip "$env:CF_DAEMON_SPLIT" ./cmd/cloudferry
       - name: Vet and build
         if: matrix.group == 'the rest'
         run: |
