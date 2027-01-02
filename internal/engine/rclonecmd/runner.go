@@ -252,8 +252,9 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 // checkBeforeRun looks at what Windows would make of a run before bisync
 // starts: names it cannot keep apart, and files that another program holds
 // open. stop is the result of a run that must not start, nil otherwise; args and
-// done are those of gapArgs, skipped its nameReport.skipped. checked, the spellings of both sides (listedAs), is
-// given where no rule of gapArgs leaves another spelling out.
+// done are those of gapArgs, skipped its nameReport.skipped. checked, the
+// spellings of both sides (listedAs), is given where no rule of gapArgs leaves
+// another spelling out.
 func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, checked map[string][]string, skipped []string, done func(), stop *engine.Result, err error) {
 	list, _, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
