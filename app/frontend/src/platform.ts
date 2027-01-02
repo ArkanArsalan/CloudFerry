@@ -49,6 +49,10 @@ export function words(system: System = current) {
         command: "",
         rest: " Your files are safe; this window updates by itself as soon as it starts.",
       }),
+    /** Under the settings that only the settings file changes. */
+    changeSetting: pick(
+      "These come from the settings file. To change one, open the file under Advanced and restart CloudFerry.",
+      "These come from the settings file. To change one, open the file under Advanced, then restart CloudFerry (sign out of Windows and in again)."),
     keyringRow: pick(
       "Keyring",
       "Windows Credential Manager"),

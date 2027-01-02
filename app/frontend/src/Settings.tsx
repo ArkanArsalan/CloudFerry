@@ -95,7 +95,7 @@ export default function Settings(props: { store: Store }) {
               {cp?.conflicts === "keep-both" ? "Keep both versions (side by side)" : "Keep the newer version (the older one goes to the trash)"}
             </Row>
             <Row label="Trash">{days ? `Kept for ${days} days` : "Kept until you remove it"}</Row>
-            <p className="muted">These come from the settings file. To change one, open the file under Advanced and restart CloudFerry.</p>
+            <p className="muted">{words().changeSetting}</p>
           </>
         )}
       </div>

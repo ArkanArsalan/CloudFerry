@@ -25,6 +25,13 @@ test("the background service is not running", () => {
     "CloudFerry's background service is not running. CloudFerry starts it by itself. Quit CloudFerry from its tray icon and open it again; if that does not help, sign out of Windows and in again. If CloudFerry said that its last update was interrupted, run the CloudFerry setup again. Your files are safe; this window updates by itself as soon as it starts.");
 });
 
+test("how to change a setting of the file", () => {
+  assert.equal(words("linux").changeSetting,
+    "These come from the settings file. To change one, open the file under Advanced and restart CloudFerry.");
+  assert.equal(words("windows").changeSetting,
+    "These come from the settings file. To change one, open the file under Advanced, then restart CloudFerry (sign out of Windows and in again).");
+});
+
 test("the keyring row in Settings", () => {
   assert.deepEqual([words("linux").keyringRow, words("linux").notEncrypted], ["Keyring", "Not encrypted (no keyring found)"]);
   assert.deepEqual([words("windows").keyringRow, words("windows").notEncrypted],
@@ -167,7 +174,7 @@ test("without a system given, the running one decides", () => {
 const LINUX_ONLY = [
   /when I log in/, /when you log in/, /logging out/, /systemctl --user/, /Log out and in again/,
   /["'>`]Keyring["'<`]/, /no keyring found/, /Unlock your keyring so/, /Unlock it, then try again\. CloudFerry also/,
-  /your computer may ask for your password/, /Show in Files/, /~\/(\$?\{|<)/,
+  /your computer may ask for your password/, /Show in Files/, /~\/(\$?\{|<)/, /and restart CloudFerry\./,
 ];
 
 test("no screen has a Linux-only text built in", () => {
@@ -184,6 +191,6 @@ test("no screen has a Linux-only text built in", () => {
 test("every guarded text is one of the Linux texts", () => {
   const l = words("linux");
   const texts = [l.startAtLogin, l.serviceDown.text, l.serviceDown.command, l.logInToFinish, `"${l.keyringRow}"`, l.notEncrypted,
-    l.keyLockedTitle("iCloud"), l.keyLockedDetail, l.passwordHint, l.showInFiles, "~/{name}"];
+    l.keyLockedTitle("iCloud"), l.keyLockedDetail, l.passwordHint, l.showInFiles, "~/{name}", l.changeSetting];
   for (const guard of LINUX_ONLY) assert.ok(texts.some((t) => guard.test(t)), guard.source);
 });
