@@ -183,3 +183,20 @@ func TestWindowsLongPathOpensNothingOnTheNetwork(t *testing.T) {
 		t.Errorf("LongPath(%q) = %q, opened %q", d, got, opened)
 	}
 }
+
+// Two pairs overlap also where one of them is written with the short name that
+// Windows gives a folder.
+func TestWindowsPairsOverlapUnderAShortName(t *testing.T) {
+	long := filepath.Join(t.TempDir(), "A long folder name")
+	if err := os.MkdirAll(filepath.Join(long, "inside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	short, inside := shortName(t, long), filepath.Join(long, "inside")
+	cfg := &Config{Pairs: []Pair{{Name: "other", Local: short}}}
+	if errs := CheckLocal(inside, testEnv(), cfg, ""); len(errs) != 1 || !strings.Contains(errs[0].Error(), `overlaps pair "other"`) {
+		t.Errorf("a folder inside another pair's: %v", errs)
+	}
+	if errs := checkOverlaps([]Pair{{Name: "a", Local: short}, {Name: "b", Local: inside}}); len(errs) != 1 {
+		t.Errorf("two pairs of one config: %v", errs)
+	}
+}
