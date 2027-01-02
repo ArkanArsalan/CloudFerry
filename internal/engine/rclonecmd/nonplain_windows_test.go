@@ -344,13 +344,15 @@ func TestWindowsCapitalsRenamedHereDuringALink(t *testing.T) {
 					}
 					e.bothVersionsKept("the link")
 					if err != nil || res.Outcome != engine.OK {
-						again, err := e.r.PreviewLink(context.Background(), e.linkReq())
-						if err != nil {
-							t.Fatalf("the next link: %v", err)
-						}
-						res = e.apply(again)
+						res = e.linkAfterTheStop()
 						t.Logf("linked again: %v %q", res.Outcome, res.Message)
 						e.bothVersionsKept("linked again")
+					}
+					// A link that reports names which look alike leaves the
+					// pair unlinked: no run follows it.
+					if res.Outcome != engine.OK {
+						e.ran(res, "linked again")
+						return
 					}
 					e.ran(e.sync(), "the next run")
 					e.bothVersionsKept("the next run")
@@ -358,6 +360,22 @@ func TestWindowsCapitalsRenamedHereDuringALink(t *testing.T) {
 			}
 		}
 	}
+}
+
+// linkAfterTheStop links again. Where the preview names the two spellings, the
+// user first gives both sides the same one.
+func (e *winNames) linkAfterTheStop() engine.Result {
+	e.t.Helper()
+	p, err := e.r.PreviewLink(context.Background(), e.linkReq())
+	if err != nil {
+		if !strings.Contains(err.Error(), `"Report.txt"`) || !strings.Contains(err.Error(), `"report.txt"`) {
+			e.t.Fatalf("the next link: %v", err)
+		}
+		spell(e.t, e.local, "Report.txt", "report.txt")
+		spell(e.t, e.cloud, "Report.txt", "report.txt")
+		p = e.preview()
+	}
+	return e.apply(p)
 }
 
 // renameAtListing gives the file from of this computer the name to when rclone

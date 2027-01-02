@@ -802,10 +802,18 @@ func TestWindowsSecondSpellingInTheGap(t *testing.T) {
 				if tooLate && !wrote {
 					t.Errorf("the late stop changed no file: %v", e.snapshot())
 				}
-				if _, err := e.r.PreviewLink(context.Background(), e.linkReq()); err == nil || !strings.Contains(err.Error(), "in the cloud: ") {
+				// rclone may have written the second spelling here already.
+				named := "in the cloud: "
+				if wrote {
+					named = "two items with the same name"
+				}
+				if _, err := e.r.PreviewLink(context.Background(), e.linkReq()); err == nil || !strings.Contains(err.Error(), named) {
 					t.Errorf("the next link: %v", err)
 				}
 				move(t, e.cloud, "A.txt", "b.txt")
+				if wrote {
+					spell(t, e.local, "A.txt", "a.txt")
+				}
 				e.linkNow()
 				if !wrote {
 					e.converged(slices.Concat([]string{"a.txt", "UPPER!"}, rest), nil)
