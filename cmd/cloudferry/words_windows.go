@@ -50,6 +50,11 @@ const (
 	logKeyMissing   = "the key of the rclone config is missing from Windows Credential Manager: the config was put aside"
 
 	unmanagedNote = "Applies when CloudFerry runs from its installed folder"
+
+	textAtLogin     = "when you sign in"
+	usageHomeFolder = `%USERPROFILE%\<folder>` // units.HomeName in the help
+	usageDocuments  = `%USERPROFILE%\Documents`
+	usageConfigFile = `%LOCALAPPDATA%\CloudFerry\config\config.toml`
 )
 
 // lockedKey is api.ErrKeyringLocked without its words: Windows has no keyring,

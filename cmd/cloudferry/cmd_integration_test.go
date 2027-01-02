@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -22,7 +25,14 @@ func (f *fakeFM) Status(platform.FileManagerExt) (platform.FileManagerStatus, er
 	return platform.FileManagerStatus{State: "outdated"}, nil
 }
 
+// The Nautilus extension of Linux is files; the menu of Windows is the list of
+// the synced folders.
 func TestIntegrationCommand(t *testing.T) {
+	e := newTestEnv(t)
+	e.linked(t)
+	// The menu reads the config at its place, not the one of --config.
+	def := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cloudferry", "config.toml")
+	writeFile(t, def, content(e.cfg))
 	f := &fakeFM{}
 	old := newFileManager
 	newFileManager = func() (platform.FileManager, error) { return f, nil }
@@ -35,8 +45,17 @@ func TestIntegrationCommand(t *testing.T) {
 	if code, out := run("install"); code != 0 || !strings.Contains(out, "1. do a") {
 		t.Errorf("install: %d %q", code, out)
 	}
-	if !bytes.HasPrefix(f.got.Script, []byte("# Managed by CloudFerry")) || len(f.got.Icons) != 5 {
-		t.Errorf("embedded ext: marker %q, %d icons", f.got.Script[:30], len(f.got.Icons))
+	if runtime.GOOS == "windows" {
+		var fi, want os.FileInfo
+		if len(f.got.Folders) == 1 {
+			fi, _ = os.Stat(f.got.Folders[0].Path)
+			want, _ = os.Stat(e.local)
+		}
+		if fi == nil || !os.SameFile(fi, want) {
+			t.Errorf("folders of the menu: %+v, want %s", f.got.Folders, e.local)
+		}
+	} else if !bytes.HasPrefix(f.got.Script, []byte("# Managed by CloudFerry")) || len(f.got.Icons) != 5 {
+		t.Errorf("embedded ext: marker %.30q, %d icons", f.got.Script, len(f.got.Icons))
 	}
 	for name, b := range nautilusext.Icons() {
 		if !bytes.Contains(b[:60], []byte("Managed by CloudFerry")) {

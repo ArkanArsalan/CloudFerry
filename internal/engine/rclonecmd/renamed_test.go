@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // A run on Windows stops when bisync's list of changes shows that it is about to
@@ -195,5 +196,69 @@ func TestRealStopLines(t *testing.T) {
 				t.Errorf("gap %v: %v %q", gapped, res.Outcome, res.Message)
 			}
 		})
+	}
+}
+
+// Only names that the two sides spell apart stop a run before it starts: not two
+// that one side alone holds, and not a name that the cloud lists twice.
+func TestSpelledApart(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		here, cloud []Entry
+		apart       bool
+	}{
+		{"alike", listed("docs/", "docs/a.txt"), listed("docs/", "docs/a.txt"), false},
+		{"a file", listed("A.txt"), listed("a.txt"), true},
+		{"a folder", listed("Docs/", "Docs/a.txt"), listed("docs/", "docs/a.txt"), true},
+		{"two here only", listed("a.txt", "A.txt"), nil, false},
+		{"two in the cloud only", nil, listed("a.txt", "A.txt"), false},
+		{"one side only", listed("a.txt"), listed("b.txt"), false},
+		{"listed twice in the cloud", listed("a.txt"), listed("a.txt", "a.txt"), false},
+		{"both on both", listed("a.txt", "A.txt"), listed("A.txt", "a.txt"), false},
+		{"a second spelling here", listed("a.txt", "A.txt"), listed("a.txt"), true},
+	} {
+		if got := spelledApart(c.here, c.cloud); got != c.apart {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// A file of this computer that is renamed by capitals after the cloud was listed
+// and before this computer is has both spellings among those of the check: no
+// line of bisync would stop the run, so it must not start.
+func TestRealRunStopsOnACapitalsChangeBetweenTheListings(t *testing.T) {
+	caseBlind(t)
+	e := newReal(t)
+	e.write(e.local, "a.txt", "old")
+	// A pair that looks alike to rclone keeps it from pairing two spellings, and
+	// on a cloud that takes any capitals no rule leaves a spelling out.
+	e.write(e.local, "\u0130.txt", "dotted")
+	e.write(e.local, "i.txt", "plain")
+	e.runner.FoldsCapitals = func(string) bool { return true }
+	e.link()
+	dir := t.TempDir()
+	b, err := json.Marshal(renaming{Rclone: e.rclone, Listed: e.local,
+		From: filepath.Join(e.local, "a.txt"), To: filepath.Join(e.local, "A.txt")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "renaming.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.runner.RclonePath = testutil.SelfAs(t, dir, "renaming")
+	res := e.sync(false)
+	if res.Outcome != engine.DuplicateNames || !res.Recheck || res.Message != appearedInSync {
+		t.Errorf("%v %q", res.Outcome, res.Message)
+	}
+	entries, err := os.ReadDir(e.remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, x := range entries {
+		names = append(names, x.Name())
+	}
+	if !slices.Contains(names, "a.txt") || slices.Contains(names, "A.txt") {
+		t.Errorf("the stopped run changed the cloud: %v", names)
 	}
 }

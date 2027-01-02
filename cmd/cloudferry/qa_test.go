@@ -15,9 +15,10 @@ import (
 // safe to signal) and reports when it exits.
 func startSleeper(t *testing.T) (pid int, exited <-chan struct{}) {
 	t.Helper()
-	cmd := exec.Command("sleep", "120")
+	sleep := []string{"sleep", ""}
+	cmd := exec.Command(fakeProgram(t, t.TempDir(), "sleeper", fakeSpec{Kind: "script", Steps: [][]string{sleep, sleep, sleep, sleep}}))
 	if err := cmd.Start(); err != nil {
-		t.Skip("no sleep binary")
+		t.Fatal(err)
 	}
 	ch := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(ch) }()
@@ -32,7 +33,7 @@ func TestStalePIDFileIsNeverSignalled(t *testing.T) {
 	e := newTestEnv(t)
 	e.linked(t)
 	pid, exited := startSleeper(t)
-	lp := lockPath(filepath.Join(e.root, "xr", "cloudferry"), "t")
+	lp := lockPath(e.run, "t")
 	if err := os.WriteFile(lp, []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

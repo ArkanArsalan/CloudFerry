@@ -11,14 +11,11 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 )
 
-// SAFETY: a fake home and a fake rclone script; no real rclone or remote.
+// SAFETY: a fake home and a fake rclone program; no real rclone or remote.
 
 func TestAddPairGoogleDrive(t *testing.T) {
 	root := t.TempDir()
-	fake := filepath.Join(root, "rclone")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fakeProgram(t, root, "rclone", fakeSpec{Kind: "script", Steps: [][]string{{"exit", "3"}}})
 	env, _, err := platformEnv()
 	if err != nil {
 		t.Fatal(err)

@@ -178,7 +178,9 @@ func TestConfigEndpointMatchesAndHasNoSecrets(t *testing.T) {
 		Providers:    []string{"icloud"},
 		CheckSyncDir: func(string) error { return nil },
 	}
-	cfg, err := config.Parse([]byte(`
+	// An absolute path of Windows has a drive.
+	abs := func(p string) string { return onWindows(p, "C:"+p) }
+	cfg, err := config.Parse([]byte(strings.NewReplacer("/home/x", abs("/home/x"), "/data", abs("/data")).Replace(`
 [daemon]
 notifications = false
 rclone_config = "/home/x/secret-rclone.conf"
@@ -199,7 +201,7 @@ provider = "icloud"
 remote = "icloud"
 remote_path = "Other"
 trash_retention = "7d"
-`), env)
+`)), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +220,7 @@ trash_retention = "7d"
 	}
 	a, b := got.Pairs[0], got.Pairs[1]
 	if got.ConfigPath != "/c/config.toml" || got.Daemon.Notifications || got.Daemon.RcloneMode != "advanced" || len(got.Pairs) != 2 ||
-		a.Name != "a" || a.Local != "/data/a" || a.Remote != "icloud:Docs" || a.Provider != "icloud" || a.Debounce != 3 ||
+		a.Name != "a" || a.Local != filepath.FromSlash(abs("/data/a")) || a.Remote != "icloud:Docs" || a.Provider != "icloud" || a.Debounce != 3 ||
 		a.MaxWait != 60 || a.PollInterval != 120 || a.MaxDeletePercent != 10 || a.TrashRetention != "forever" ||
 		a.Ignore[len(a.Ignore)-1] != "*.bak" || b.TrashRetention != "7d" || b.MaxDeletePercent != 25 {
 		t.Errorf("config answer does not match the parsed config: %+v", got)

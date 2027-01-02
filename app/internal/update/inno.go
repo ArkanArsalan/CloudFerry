@@ -6,6 +6,7 @@ package update
 
 import (
 	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -30,10 +31,11 @@ var errSetupSlow = errors.New("the setup did not run")
 var setupArgs = []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"}
 
 // Interrupted reports that the setup began to replace the programs in dir and
-// did not finish, so that they may be of two versions: its marker is still there.
+// did not finish, so that they may be of two versions: its marker is still there,
+// or cannot be looked for.
 func Interrupted(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, pendingName))
-	return err == nil
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func (u *Updater) expectedFile() string { return filepath.Join(u.o.CacheDir, expectedName) }

@@ -47,6 +47,11 @@ Logs: journalctl --user -u cloudferry -f
 	logKeyMissing   = "the key of the rclone config is missing from the keyring: the config was put aside"
 
 	unmanagedNote = "Applies when CloudFerry runs as the background service"
+
+	textAtLogin     = "at login"
+	usageHomeFolder = "~/<folder>" // units.HomeName in the help
+	usageDocuments  = "~/Documents"
+	usageConfigFile = "~/.config/cloudferry/config.toml"
 )
 
 func keyringLocked() error { return fmt.Errorf("%w: %s", api.ErrKeyringLocked, keyringLockedText) }

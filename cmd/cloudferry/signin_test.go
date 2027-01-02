@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -18,16 +17,12 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/watcher"
 )
 
-// SAFETY: a shell script stands in for rclone; no real rclone, no remotes.
-func signInRig(t *testing.T) (*daemonBackend, *pairDaemon, *fakeNotifier, func(body string)) {
+// SAFETY: a fake program stands in for rclone; no real rclone, no remotes.
+func signInRig(t *testing.T) (*daemonBackend, *pairDaemon, *fakeNotifier, func(steps ...[]string)) {
 	t.Helper()
 	dir := t.TempDir()
-	script := filepath.Join(dir, "rclone")
-	answer := func(body string) {
-		if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	script := fakeProgram(t, dir, "rclone", fakeSpec{Kind: "script"})
+	answer := func(steps ...[]string) { setFake(t, script, fakeSpec{Kind: "script", Steps: steps}) }
 	w, err := watcher.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -41,12 +36,12 @@ func signInRig(t *testing.T) (*daemonBackend, *pairDaemon, *fakeNotifier, func(b
 	return b, d, notes, answer
 }
 
-const authFails = "echo 'ERROR : invalid_grant' >&2; exit 1"
+var authFails = [][]string{says("ERROR : invalid_grant"), fails}
 
 func TestCloudCallFlagsPairOnceAndSuccessClears(t *testing.T) {
 	b, d, notes, answer := signInRig(t)
 	ctx := context.Background()
-	answer(authFails)
+	answer(authFails...)
 	for range 2 {
 		_, err := b.CloudList(ctx, "t", "")
 		if !errors.Is(err, api.ErrAuthRequired) || err.Error() != "sign in required: "+authRequiredText {
@@ -60,7 +55,7 @@ func TestCloudCallFlagsPairOnceAndSuccessClears(t *testing.T) {
 	if notes.count() != 1 {
 		t.Fatalf("%d notifications, want 1", notes.count())
 	}
-	answer("echo '[]'")
+	answer(prints("[]"))
 	if _, err := b.CloudList(ctx, "t", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +66,7 @@ func TestCloudCallFlagsPairOnceAndSuccessClears(t *testing.T) {
 
 func TestLockedKeyringSetsNoFlag(t *testing.T) {
 	b, d, notes, answer := signInRig(t)
-	answer("echo 'CRITICAL: Failed to load config file: unable to decrypt configuration' >&2; exit 1")
+	answer(says("CRITICAL: Failed to load config file: unable to decrypt configuration"), fails)
 	if _, err := b.CloudList(context.Background(), "t", ""); !errors.Is(err, api.ErrKeyringLocked) {
 		t.Fatalf("CloudList: %v", err)
 	}

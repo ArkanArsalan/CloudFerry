@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,45 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 )
+
+// fakeSlowRclone logs each bisync with its start and end. The first link waits
+// while the hold file is there, and says so when it is asked to stop.
+func fakeSlowRclone(f fakeRun) {
+	if f.arg(1) != "bisync" {
+		f.passOn()
+		return
+	}
+	stop := make(chan os.Signal, 1)
+	link := 0
+	if strings.Contains(" "+f.cmd()+" ", " --resync ") {
+		link = 1
+		// Before "start" is logged: a test stops the daemon as soon as it sees it.
+		signal.Notify(stop, stopSignal())
+	}
+	stopped := func() {
+		appendFile(f.P["log"], "term "+f.arg(2)+"\n")
+		os.Exit(143)
+	}
+	appendFile(f.P["log"], fmt.Sprintf("start %s link=%d\n", f.arg(2), link))
+	if link == 1 {
+		fmt.Fprintln(os.Stderr, `{"level":"info","msg":"stats","stats":{"bytes":50,"totalBytes":100,"transfers":1,"totalTransfers":2,"transferring":[{"name":"a.txt"}]}}`)
+		for exists(f.P["hold"]) {
+			select {
+			case <-stop:
+				stopped()
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	code := f.child()
+	select {
+	case <-stop:
+		stopped()
+	default:
+	}
+	appendFile(f.P["log"], "end "+f.arg(2)+"\n")
+	os.Exit(code)
+}
 
 // slowRclone puts a wrapper in front of the real rclone (never a real remote:
 // homeModeEnv uses a private alias remote on a temp dir). Every bisync is
@@ -27,27 +67,7 @@ func slowRclone(t *testing.T, e *testEnv) (hold, logf string) {
 	}
 	dir := t.TempDir()
 	hold, logf = filepath.Join(dir, "hold"), filepath.Join(dir, "log")
-	script := fmt.Sprintf(`#!/bin/sh
-if [ "$1" = bisync ]; then
-  link=0; case " $* " in *" --resync "*) link=1;; esac
-  # The TERM trap is set before "start" is logged: tests stop the daemon as soon
-  # as they see "start", and a TERM in between was not recorded (flaky on CI).
-  if [ $link = 1 ]; then trap 'echo "term $2" >> %[2]q; exit 143' TERM; fi
-  echo "start $2 link=$link" >> %[2]q
-  if [ $link = 1 ]; then
-    echo '{"level":"info","msg":"stats","stats":{"bytes":50,"totalBytes":100,"transfers":1,"totalTransfers":2,"transferring":[{"name":"a.txt"}]}}' >&2
-    while [ -e %[3]q ]; do sleep 0.05; done
-  fi
-  %[1]s "$@"; rc=$?
-  echo "end $2" >> %[2]q
-  exit $rc
-fi
-exec %[1]s "$@"
-`, real, logf, hold)
-	path := filepath.Join(dir, "rclone-wrapper")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	path := fakeProgram(t, dir, "rclone-wrapper", fakeSpec{Kind: "slow", P: map[string]string{"real": real, "log": logf, "hold": hold}})
 	b, err := os.ReadFile(e.cfg)
 	if err != nil {
 		t.Fatal(err)

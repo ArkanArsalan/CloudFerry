@@ -60,7 +60,7 @@ func TestStartupSwitch(t *testing.T) {
 	if v, err := s.set(false); err != nil || v.StartAtLogin || v.Enabled || v.Note != "" {
 		t.Fatalf("off: %+v %v", v, err)
 	}
-	if fi, err := os.Stat(s.path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(s.path); err != nil || fi.Mode().Perm() != privateFile() {
 		t.Fatalf("file: %v", err)
 	}
 	svc.set = nil
@@ -108,13 +108,13 @@ func TestStartupTrayIcon(t *testing.T) {
 
 	svc.trayErr = errors.New("denied")
 	v, err := s.set(false)
-	if err != nil || v.StartAtLogin || v.Enabled || v.Note != "Could not change the tray icon at login: denied" {
+	if err != nil || v.StartAtLogin || v.Enabled || v.Note != "Could not change the tray icon "+onWindows("at login", "when you sign in")+": denied" {
 		t.Errorf("tray fails: %+v %v", v, err)
 	}
 
 	svc.err, svc.calls = errors.New("boom"), nil
 	v, err = s.set(true)
-	if err != nil || v.Note != "Could not change the service: boom; Could not change the tray icon at login: denied" {
+	if err != nil || v.Note != "Could not change the service: boom; Could not change the tray icon "+onWindows("at login", "when you sign in")+": denied" {
 		t.Errorf("both fail: %+v %v", v, err)
 	}
 	if !reflect.DeepEqual(svc.calls, []string{"enabled true", "tray true"}) {

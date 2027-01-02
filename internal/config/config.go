@@ -931,9 +931,9 @@ func within(p, base string, sep string) bool {
 }
 
 // pathsOverlap reports whether two clean absolute local paths are equal or
-// one contains the other.
+// nested, under whichever of a folder's names they are written.
 func pathsOverlap(a, b string) bool {
-	return localWithin(a, b) || localWithin(b, a)
+	return LocalWithin(a, b) || LocalWithin(b, a)
 }
 
 // remoteOverlap reports whether two clean remote paths are equal or nested.

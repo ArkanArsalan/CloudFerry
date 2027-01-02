@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,6 +20,20 @@ import (
 // after the first `once` listings of the top of the drive. The files are a real
 // local folder behind an alias of the pair's remote name; a wrapper around the
 // real rclone answers that one listing.
+// fakeTwinRclone is the real rclone until the listing of the cloud's root has
+// been asked for more than P["once"] times: then there are two folders "CF".
+func fakeTwinRclone(f fakeRun) {
+	if c := f.cmd() + " "; strings.Contains(c, "lsf --dirs-only cf-t.drive: ") {
+		appendFile(f.P["count"], ".\n")
+		b, _ := os.ReadFile(f.P["count"])
+		if once, _ := strconv.Atoi(f.P["once"]); strings.Count(string(b), "\n") > once {
+			fmt.Println("CF/\nCF/")
+			return
+		}
+	}
+	f.passOn()
+}
+
 func twinCloud(t *testing.T, e *testEnv, once int) {
 	t.Helper()
 	real, err := exec.LookPath("rclone")
@@ -26,18 +41,8 @@ func twinCloud(t *testing.T, e *testEnv, once int) {
 		t.Skip("rclone is not installed")
 	}
 	e.asDrive(t)
-	wrapper, count := filepath.Join(e.root, "rclone-twin"), filepath.Join(e.root, "listings")
-	script := fmt.Sprintf(`#!/bin/sh
-case "$*" in
-*"lsf --dirs-only cf-t.drive:"|*"lsf --dirs-only cf-t.drive: "*)
-  echo . >> %q
-  if [ "$(wc -l < %q)" -gt %d ]; then printf 'CF/\nCF/\n'; exit 0; fi ;;
-esac
-exec %q "$@"
-`, count, count, once, real)
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	wrapper := fakeProgram(t, e.root, "rclone-twin", fakeSpec{Kind: "twin", P: map[string]string{
+		"real": real, "count": filepath.Join(e.root, "listings"), "once": strconv.Itoa(once)}})
 	writeFile(t, e.cfg, strings.Replace(content(e.cfg), "[daemon]\n", fmt.Sprintf("[daemon]\nrclone_path = %q\n", wrapper), 1))
 }
 

@@ -1,7 +1,7 @@
 package main
 
 // QA, phases 1 and 3 of docs/specs/8: an edited copy is never lost and a
-// download never replaces anything. SAFETY: rclone is a shell script (fakeCloud)
+// download never replaces anything. SAFETY: rclone is a fake program (fakeCloud)
 // or the real one on a private alias remote over a temp folder (cloudEnv).
 
 import (
@@ -18,10 +18,25 @@ import (
 
 const qaListing = `[{"Name":"a.txt","Size":3,"ModTime":"2026-01-01T00:00:00Z"}]`
 
-// qaCloud downloads "v1"; up runs for an upload ($2 = the snapshot).
-func qaCloud(t *testing.T, up string) *daemonBackend {
+// qaCloud downloads "v1"; up runs for an upload.
+func qaCloud(t *testing.T, up ...[]string) *daemonBackend {
 	t.Helper()
-	return fakeCloud(t, qaListing, `case "$3" in fake:*) `+up+`;; *) echo v1 > "$3";; esac`)
+	return fakeCloudOf(t, fakeSpec{Kind: "cloud", P: map[string]string{"listing": qaListing},
+		Steps: [][]string{writes("$3", "v1\n")}, Upload: up})
+}
+
+// fakeNextDownload does what the file mode says about the next download.
+func fakeNextDownload(f fakeRun, mode string) {
+	switch m, _ := os.ReadFile(mode); string(m) {
+	case "fail":
+		writeOrDie(f.arg(3), "half\n")
+		os.Exit(1)
+	case "":
+		writeOrDie(f.arg(3), "v1\n")
+	default: // the user saves meanwhile
+		writeOrDie(string(m), "mine")
+		writeOrDie(f.arg(3), "v2\n")
+	}
 }
 
 func qaEnd(t *testing.T, b *daemonBackend, j api.CloudJob, err error) api.CloudJob {
@@ -69,7 +84,7 @@ func age(t *testing.T, dir string) {
 }
 
 func TestQACloudEditSavedByRenameSurvivesRestartAndPrune(t *testing.T) {
-	b := qaCloud(t, "exit 1")
+	b := qaCloud(t, fails)
 	local := qaOpen(t, b).Results[0]
 	saveByRename(t, local, "mine")
 	age(t, filepath.Dir(local))
@@ -87,7 +102,7 @@ func TestQACloudEditSavedByRenameSurvivesRestartAndPrune(t *testing.T) {
 }
 
 func TestQACloudEditKeptWhenSignedOutOrSwitched(t *testing.T) {
-	b := qaCloud(t, "exit 1")
+	b := qaCloud(t, fails)
 	d := b.ds[0]
 	d.sw = &stateWriter{st: pairState{AccountID: "first"}}
 	local := qaOpen(t, b).Results[0]
@@ -128,11 +143,11 @@ func TestQACloudEditKeptWhenSignedOutOrSwitched(t *testing.T) {
 
 func TestQACloudEditFailedUploadKeepsTheChange(t *testing.T) {
 	for name, c := range map[string]struct{ fail, want string }{
-		"auth":    {`echo "401 Unauthorized: invalid_grant" >&2; exit 1`, "sign in"},
-		"offline": {`echo "dial tcp: lookup example: no such host" >&2; exit 1`, "no such host"},
+		"auth":    {"401 Unauthorized: invalid_grant", "sign in"},
+		"offline": {"dial tcp: lookup example: no such host", "no such host"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := qaCloud(t, c.fail)
+			b := qaCloud(t, says(c.fail), fails)
 			local := qaOpen(t, b).Results[0]
 			writeFile(t, local, "mine")
 			j, err := b.CloudUploadEdit(context.Background(), "t", qaEdit(t, b, api.EditModified).ID)
@@ -153,7 +168,7 @@ func TestQACloudEditFailedUploadKeepsTheChange(t *testing.T) {
 func TestQACloudEditSavedDuringUploadStaysModified(t *testing.T) {
 	dir := t.TempDir()
 	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "release")
-	b := qaCloud(t, `touch '`+started+`'; while [ ! -e '`+release+`' ]; do sleep 0.05; done`)
+	b := qaCloud(t, writes(started, ""), []string{"waitFor", release})
 	t.Cleanup(func() { writeFile(t, release, "") })
 	local := qaOpen(t, b).Results[0]
 	writeFile(t, local, "first save")
@@ -176,12 +191,8 @@ func TestQACloudEditSavedDuringUploadStaysModified(t *testing.T) {
 func TestQACloudReopenNeverLosesTheCopy(t *testing.T) {
 	dir := t.TempDir()
 	mode := filepath.Join(dir, "mode")
-	// "$m" says what the next download does.
-	b := fakeCloud(t, qaListing, `m=$(cat '`+mode+`' 2>/dev/null); case "$m" in
-fail) echo half > "$3"; exit 1;;
-"") echo v1 > "$3";;
-*) printf mine > "$m"; echo v2 > "$3";;
-esac`)
+	// mode says what the next download does.
+	b := fakeCloudOf(t, fakeSpec{Kind: "cloud", P: map[string]string{"listing": qaListing, "mode": mode}})
 	local := qaOpen(t, b).Results[0]
 
 	writeFile(t, mode, "fail")
@@ -218,13 +229,17 @@ func TestQACloudEditTwoConflictsKeepEveryVersion(t *testing.T) {
 }
 
 func TestQACloudDownloadKeepsWhatAppearsMeanwhile(t *testing.T) {
-	for name, c := range map[string]struct{ listing, onCopy, mine string }{
-		"file": {`[{"Name":"x","Size":3}]`, `echo new > "$3"; echo mine > "$(dirname "$3")/x"`, "x"},
+	for name, c := range map[string]struct {
+		listing string
+		onCopy  [][]string
+		mine    string
+	}{
+		"file": {`[{"Name":"x","Size":3}]`, [][]string{writes("$3", "new\n"), writes("$dir3/x", "mine\n")}, "x"},
 		"folder": {`[{"Name":"x","Size":-1,"IsDir":true}]`,
-			`echo new > "$3/f"; d=$(dirname "$3")/x; mkdir "$d"; echo mine > "$d/f"`, "x/f"},
+			[][]string{writes("$3/f", "new\n"), {"mkdir", "$dir3/x"}, writes("$dir3/x/f", "mine\n")}, "x/f"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := fakeCloud(t, c.listing, c.onCopy)
+			b := fakeCloud(t, c.listing, c.onCopy...)
 			dest := t.TempDir()
 			writeFile(t, filepath.Join(dest, "x.part"), "the user's own")
 			j, err := b.CloudStartJob(context.Background(), "t", api.CloudJobRequest{Kind: api.JobDownload, Paths: []string{"x"}, Dest: dest})
@@ -243,7 +258,7 @@ func TestQACloudDownloadKeepsWhatAppearsMeanwhile(t *testing.T) {
 
 func TestQACloudFolderDownloadCancelLeavesNothing(t *testing.T) {
 	b := fakeCloud(t, `[{"Name":"x","Size":-1,"IsDir":true}]`,
-		`mkdir "$3/sub"; echo half > "$3/sub/f"; echo '{"stats":{"bytes":0,"transferring":[{"name":"f"}]}}' >&2; exec sleep 30`)
+		[]string{"mkdir", "$3/sub"}, writes("$3/sub/f", "half\n"), says(`{"stats":{"bytes":0,"transferring":[{"name":"f"}]}}`), sleeps)
 	dest := t.TempDir()
 	j, err := b.CloudStartJob(context.Background(), "t", api.CloudJobRequest{Kind: api.JobDownload, Paths: []string{"x"}, Dest: dest})
 	if err != nil {

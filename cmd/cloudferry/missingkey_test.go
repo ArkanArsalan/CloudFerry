@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -28,18 +29,27 @@ import (
 //   - rcloneConfigPass is tested through cmdInternal with the args
 //     {"rclone-config-pass", "--rclone-config", path}.
 //
-// SAFETY: fake store, fake rclone script, temp dirs only. Never the real keyring.
+// SAFETY: fake store, fake rclone program, temp dirs only. Never the real keyring.
 
-// encFakeRclone fails `config encryption remove` like rclone does when its
-// password command fails, and "encrypts" on `config encryption set`.
-const encFakeRclone = `#!/bin/sh
-cfg=""; prev=""
-for a in "$@"; do [ "$prev" = "--config" ] && cfg="$a"; prev="$a"; done
-case "$*" in
-*"encryption remove"*) echo "Failed to load config file: password command failed: exit status 1" >&2; exit 1 ;;
-*"encryption set"*) printf '# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nZZZ\n' > "$cfg" ;;
-esac
-`
+// fakeEncryptedRclone fails "config encryption remove" like rclone does when its
+// password command fails, and "encrypts" on "config encryption set". With
+// P["obscure"] it answers that command too.
+func fakeEncryptedRclone(f fakeRun) {
+	cfg := ""
+	for i, a := range f.args {
+		if i > 0 && f.args[i-1] == "--config" {
+			cfg = a
+		}
+	}
+	switch {
+	case f.P["obscure"] != "" && f.has("obscure"):
+		fmt.Println("OBSCURED")
+	case f.has("encryption remove"):
+		die(1, "Failed to load config file: password command failed: exit status 1")
+	case f.has("encryption set"):
+		writeOrDie(cfg, encryptedHead+"ZZZ\n")
+	}
+}
 
 const encryptedBody = "# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nOLD-SECRET-BYTES\n"
 
@@ -52,10 +62,7 @@ type mkRig struct {
 func newMKRig(t *testing.T, store *testStore) *mkRig {
 	t.Helper()
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "rclone")
-	if err := os.WriteFile(fake, []byte(encFakeRclone), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fakeProgram(t, dir, "rclone", fakeSpec{Kind: "answerEncrypted"})
 	cfgDir := filepath.Join(dir, "conf")
 	if err := os.Mkdir(cfgDir, 0o700); err != nil {
 		t.Fatal(err)

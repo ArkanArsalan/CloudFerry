@@ -22,7 +22,9 @@ const hiddenOrSystem = windows.FILE_ATTRIBUTE_HIDDEN | windows.FILE_ATTRIBUTE_SY
 // at abs, is never synced, "" if it may be. It need not exist: a folder that is
 // only in the cloud is judged by its name and place. What cannot be checked is
 // refused.
-func HomeRefuse(name, abs string) string { return homeRefuse(name, abs, os.Environ(), KnownFolders) }
+func HomeRefuse(name, abs string) string {
+	return homeRefuse(name, abs, os.Environ(), KnownFolderLookup)
+}
 
 func homeRefuse(name, abs string, environ []string, known func() (map[string]string, error)) string {
 	// Windows opens such a name as another one: "AppData." is AppData.
@@ -105,7 +107,7 @@ var readLink = os.Readlink
 // directly in dir (Documents\My Music): hidden system junctions to the user's
 // own Music, Pictures or Videos folder. Windows translates their names, so only
 // where they lead tells them apart. One whose target cannot be read is none.
-func Shortcuts(dir string) ([]string, error) { return shortcuts(dir, os.Environ(), KnownFolders) }
+func Shortcuts(dir string) ([]string, error) { return shortcuts(dir, os.Environ(), KnownFolderLookup) }
 
 func shortcuts(dir string, environ []string, known func() (map[string]string, error)) ([]string, error) {
 	ents, err := os.ReadDir(dir)

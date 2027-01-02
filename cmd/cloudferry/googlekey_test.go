@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -257,8 +258,8 @@ func newCLIKey(t *testing.T, cloud, mode, lines string) cliKey {
 		_, dir = browserFixture(t, mode, "")
 	}
 	e := newTestEnv(t)
-	body := "[daemon]\nrclone_path = \"" + filepath.Join(dir, "rclone") + "\"\n\n[[pair]]\nname = \"x\"\nlocal = \"" +
-		e.local + "\"\nprovider = \"" + cloud + "\"\n"
+	body := fmt.Sprintf("[daemon]\nrclone_path = %q\n\n[[pair]]\nname = \"x\"\nlocal = %q\nprovider = %q\n",
+		filepath.Join(dir, "rclone"), e.local, cloud)
 	writeFile(t, e.cfg, body)
 	s, c := loadSetup("t", e.cfg, io.Discard)
 	if c != 0 {

@@ -2,33 +2,44 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// A fake rclone: the first call asks the 2FA question, the --continue call
-// with the right state and code reports success. It records its arguments
-// and its environment next to itself.
-const fakeRcloneScript = `#!/bin/sh
-d="${0%/*}"
-echo "$@" >> "$d/calls.log"
-env >> "$d/env.txt"
-case "$*" in
-"obscure -") cat > "$d/stdin.txt"; echo "OBSCURED-xyz" ;;
-*--continue*--state\ S1\ --result\ 123456*) echo '{"State":"","Option":null,"Error":""}' ;;
-*--continue*) echo "wrong continue: $*" >&2; exit 1 ;;
-*) echo '{"State":"S1","Option":{"Name":"config_2fa","Help":"Enter the 2FA code","Default":"","IsPassword":false},"Error":""}' ;;
-esac
-`
+// fake2FARclone: the first call asks the 2FA question, the --continue call with
+// the right state and code reports success. It records its arguments and its
+// environment next to itself.
+func fake2FARclone(f fakeRun) {
+	f.logCall(f.path("calls.log"))
+	appendFile(f.path("env.txt"), strings.Join(os.Environ(), "\n")+"\n")
+	_, after, continued := strings.Cut(f.cmd(), "--continue")
+	switch {
+	case f.cmd() == "obscure -":
+		in, _ := io.ReadAll(os.Stdin)
+		writeOrDie(f.path("stdin.txt"), string(in))
+		fmt.Println("OBSCURED-xyz")
+	case continued && strings.Contains(after, "--state S1 --result 123456"):
+		fmt.Println(`{"State":"","Option":null,"Error":""}`)
+	case continued:
+		die(1, "wrong continue: "+f.cmd())
+	default:
+		fmt.Println(`{"State":"S1","Option":{"Name":"config_2fa","Help":"Enter the 2FA code","Default":"","IsPassword":false},"Error":""}`)
+	}
+}
+
+// fake2FA puts fake2FARclone at dir/rclone and returns its path.
+func fake2FA(t *testing.T, dir string) string {
+	t.Helper()
+	return fakeProgram(t, dir, "rclone", fakeSpec{Kind: "answer2FA"})
+}
 
 func TestLoginStateMachine(t *testing.T) {
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "rclone")
-	if err := os.WriteFile(fake, []byte(fakeRcloneScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fake2FA(t, dir)
 	cfgPath := filepath.Join(t.TempDir(), "rclone.conf")
 	other := "[other]\ntype = local\nfoo = bar\n"
 	if err := os.WriteFile(cfgPath, []byte(other), 0o644); err != nil {
@@ -70,7 +81,7 @@ func TestLoginStateMachine(t *testing.T) {
 	}
 	// Our own config: 0600, section written, other section untouched, no plaintext.
 	fi, err := os.Stat(cfgPath)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || fi.Mode().Perm() != privateFile() {
 		t.Fatalf("config mode %v, err %v", fi, err)
 	}
 	b, _ := os.ReadFile(cfgPath)

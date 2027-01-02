@@ -47,27 +47,34 @@ var (
 )
 
 // listNames lists the folder dir of a side with the filters of a run, as bisync
-// will see it. stop is the result of a run whose listing failed: it is never
-// taken as empty.
-func (r *Runner) listNames(ctx context.Context, dir, filtersFile string) (list []Entry, stop *engine.Result, err error) {
+// will see it. skipped are the names that rclone says it passes over, such as a
+// link. stop is the result of a run whose listing failed: it is never taken as
+// empty.
+func (r *Runner) listNames(ctx context.Context, dir, filtersFile string) (list []Entry, skipped []string, stop *engine.Result, err error) {
 	out, errOut, exit, err := r.rcloneRun(ctx, "lsjson", "-R", "--no-mimetype", "--filter-from", filtersFile, "--use-json-log", dir)
 	if err != nil {
-		return nil, nil, startError(err)
+		return nil, nil, nil, startError(err)
 	}
 	if exit != 0 {
-		return nil, listStop(exit, errOut), nil
+		return nil, nil, listStop(exit, errOut), nil
 	}
 	list, err = decodeListing(out, true)
-	return list, nil, err
+	return list, logOf(errOut).skipped, nil, err
+}
+
+// logOf reads what rclone wrote in a call.
+func logOf(stderr string) *logState {
+	st := newLogState(nil)
+	for _, line := range strings.Split(stderr, "\n") {
+		st.add(line)
+	}
+	return st
 }
 
 // listStop is the result of a run whose listing of a side failed: what the
 // same failure of bisync would have made it.
 func listStop(exit int, stderr string) *engine.Result {
-	st := newLogState(nil)
-	for _, line := range strings.Split(stderr, "\n") {
-		st.add(line)
-	}
+	st := logOf(stderr)
 	res := &engine.Result{ExitCode: exit, Log: slices.Clone(st.log)}
 	res.Outcome, res.Message = classify(exit, false, st)
 	return res
@@ -80,6 +87,18 @@ type nameReport struct {
 	dest  string            // the cloud folder
 	folds bool              // it takes two spellings for one; set by gapArgs
 	cloud []Entry           // the listing of the cloud
+	// skipped are the names of this computer that rclone passes over; set by
+	// gapArgs, whose rules keep them from bisync, which would name them.
+	skipped []string
+}
+
+// addSkipped adds to res the names of skipped that it does not have.
+func addSkipped(res *engine.Result, skipped []string) {
+	for _, name := range skipped {
+		if !slices.Contains(res.Skipped, name) {
+			res.Skipped = append(res.Skipped, name)
+		}
+	}
 }
 
 // checkNames is the stop for the names of the cloud listing list, if any; then

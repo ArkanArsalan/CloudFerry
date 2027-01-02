@@ -42,7 +42,8 @@ func TestCheckHomeRefusals(t *testing.T) {
 	}}, resolvedCfg: cfg, rcloneConfig: filepath.Join(base, "rc.conf")}
 	wd := a.paths("a").WorkDir
 
-	if real, err := a.checkHome(wd, "Documents"); err != nil || real != filepath.Join(home, "Documents") {
+	// The answer is the long name; a temporary folder of Windows can be a short one.
+	if real, err := a.checkHome(wd, "Documents"); err != nil || !config.SamePath(config.LongPath(real), config.LongPath(filepath.Join(home, "Documents"))) {
 		t.Fatalf("a good folder was refused: %q %v", real, err)
 	}
 	for name, want := range map[string]string{

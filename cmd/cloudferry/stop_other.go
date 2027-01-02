@@ -17,7 +17,7 @@ func stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return ctx, func() {}
 }
 
-func markDaemon(string) (release func()) { return func() {} }
+func markDaemon(string) (release func(), err error) { return func() {}, nil }
 
 func systemService([]string, io.Writer, io.Writer) (code int, done bool) { return 0, false }
 

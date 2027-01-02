@@ -2,14 +2,17 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // SAFETY: fake HOME, private alias remote on a temp dir (homeModeEnv).
@@ -26,9 +29,7 @@ func TestPreReleaseOwnFilesArePrivate(t *testing.T) {
 	e, _ := homeModeEnv(t)
 	bad := filepath.Join(e.home, "Documents", "locked.txt")
 	e.put(t, filepath.Join(e.home, "Documents"), "locked.txt", "x")
-	if err := os.Chmod(bad, 0); err != nil {
-		t.Fatal(err)
-	}
+	restore := testutil.Unreadable(t, bad)
 	stop, sock := e.startDaemon(t)
 	cl := &api.Client{SocketPath: sock}
 	pv, err := cl.HomeFolderPreview("t", "Documents")
@@ -38,7 +39,7 @@ func TestPreReleaseOwnFilesArePrivate(t *testing.T) {
 	if note := applyHome(t, cl, "Documents", pv.Token); note == "" { // a failed link leaves failed-*/rclone.log
 		t.Fatal("link of an unreadable file succeeded")
 	}
-	os.Chmod(bad, 0o644)
+	restore()
 	pv, _ = cl.HomeFolderPreview("t", "Documents")
 	if note := applyHome(t, cl, "Documents", pv.Token); note != "" {
 		t.Fatal(note)
@@ -47,10 +48,15 @@ func TestPreReleaseOwnFilesArePrivate(t *testing.T) {
 	_ = cl.Sync("t")
 	time.Sleep(2 * time.Second)
 	stop()
-	for _, top := range []string{"xc", "xs", "xd", "xr"} {
+	for _, top := range []string{filepath.Join(e.root, "xc"), filepath.Join(e.root, "xs"), filepath.Join(e.root, "xd"), filepath.Dir(e.run)} {
 		trashDir := filepath.Join(e.root, "xd", "cloudferry", "trash")
-		filepath.WalkDir(filepath.Join(e.root, top), func(p string, d fs.DirEntry, err error) error {
-			if err != nil || p == filepath.Join(e.root, top) {
+		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || p == top {
+				return nil
+			}
+			// Windows has no mode bits (Go makes them up): there a file is
+			// private by the folder of the user's profile that holds it.
+			if runtime.GOOS == "windows" {
 				return nil
 			}
 			fi, _ := d.Info()
@@ -238,10 +244,12 @@ func TestPreReleaseOddHomePath(t *testing.T) {
 	}
 	e.home = odd
 	t.Setenv("HOME", odd)
+	t.Setenv("USERPROFILE", odd)
+	testHome(t, odd)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(odd, "c", "cfg dir"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(odd, "s", "stäte"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(odd, "d", "dàta"))
-	body := "[daemon]\nrclone_config = " + `"` + e.rc + `"` + "\nauto_start = false\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n"
+	body := fmt.Sprintf("[daemon]\nrclone_config = %q", e.rc) + "\nauto_start = false\n\n[[pair]]\nname = \"t\"\nhome_mode = true\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n"
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

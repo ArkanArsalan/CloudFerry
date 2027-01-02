@@ -43,7 +43,16 @@ func onboardingBackend(t *testing.T, env config.Env, cfgPath string, be *daemonB
 	sock := filepath.Join(sockDir, "d.sock")
 	done := make(chan error, 1)
 	go func() { done <- ipc.Serve(ctx, sock, be) }()
-	t.Cleanup(func() { cancel(); <-done; os.RemoveAll(sockDir) })
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		_ = os.RemoveAll(sockDir)
+		for _, d := range be.ds { // Windows cannot remove a folder with a held lock
+			if d.j != nil { // some rigs have bare pairs
+				d.close()
+			}
+		}
+	})
 	cl := &api.Client{SocketPath: sock}
 	waitCond(t, "the socket", func() bool { _, err := cl.Health(); return err == nil })
 	return cl, a
@@ -60,7 +69,7 @@ func TestDaemonWithoutConfigAddsAPair(t *testing.T) {
 	}
 	stop, _ := e.startDaemon(t)
 	defer stop()
-	cl := &api.Client{SocketPath: api.SocketPath(filepath.Join(e.root, "xr", "cloudferry"))}
+	cl := &api.Client{SocketPath: api.SocketPath(e.run)}
 	st, err := cl.Status()
 	if err != nil || !st.SetupNeeded || st.Pairs == nil || len(st.Pairs) != 0 {
 		t.Fatalf("status %+v err %v", st, err)
@@ -73,7 +82,7 @@ func TestDaemonWithoutConfigAddsAPair(t *testing.T) {
 	if fi, err := os.Stat(local); err != nil || !fi.IsDir() {
 		t.Fatalf("the folder was not created: %v", err)
 	}
-	if fi, err := os.Stat(e.cfg); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(e.cfg); err != nil || fi.Mode().Perm() != privateFile() {
 		t.Fatalf("config file: %v %v", fi, err)
 	}
 	env, _, err := platformEnv()
@@ -144,10 +153,7 @@ func TestAddPairValidation(t *testing.T) {
 // reaches only the stdin of "rclone obscure -" and is never echoed.
 func TestLoginThroughAPI(t *testing.T) {
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "rclone")
-	if err := os.WriteFile(fake, []byte(fakeRcloneScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fake2FA(t, dir)
 	root := t.TempDir()
 	env := config.Env{
 		Dirs:         config.Dirs{Home: filepath.Join(root, "h"), Config: filepath.Join(root, "c"), State: filepath.Join(root, "s"), Data: filepath.Join(root, "d"), Runtime: filepath.Join(root, "r")},

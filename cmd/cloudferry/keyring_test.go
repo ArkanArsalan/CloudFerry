@@ -46,6 +46,9 @@ func (s *testStore) Delete(context.Context, string) error { return nil }
 
 // TestMain keeps every test away from the real Secret Service and systemctl.
 func TestMain(m *testing.M) {
+	if runFake() {
+		return
+	}
 	if testutil.ProgramName() == "rclone-stop" {
 		rcloneToStop()
 		return
@@ -88,10 +91,7 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
-	script := filepath.Join(dir, "pass.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho KEYVALUE\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, dir, "pass", fakeSpec{Kind: "script", Steps: [][]string{prints("KEYVALUE")}})
 	cfg := filepath.Join(dir, "rclone.conf")
 	if err := os.WriteFile(cfg, []byte("[other]\ntype = local\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 		t.Fatalf("dump %v: %s (stderr: %s)", err, b, dumpErr.String())
 	}
 	// Status line and API field.
-	if l := encryptionLine(true, cfg); !strings.Contains(l, "encrypted (key in the Secret Service)") {
+	if l := encryptionLine(true, cfg); !strings.Contains(l, "encrypted (key in "+onWindows("the Secret Service", "Windows Credential Manager")+")") {
 		t.Fatalf("line %q", l)
 	}
 	ac := apiConfig(&config.Config{Daemon: config.Daemon{OwnConfig: true, RcloneConfig: cfg}}, "/c.toml")
@@ -131,7 +131,7 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 	if st, _ := nk.Ensure(context.Background()); st != rclonecmd.NoKeyring {
 		t.Fatalf("state %v", st)
 	}
-	if l := encryptionLine(true, plain); !strings.Contains(l, "not encrypted (no keyring)") || encryptionLine(false, plain) != "" {
+	if l := encryptionLine(true, plain); !strings.Contains(l, "not encrypted (no "+onWindows("keyring", "Windows Credential Manager")+")") || encryptionLine(false, plain) != "" {
 		t.Fatalf("line %q", l)
 	}
 	adv := apiConfig(&config.Config{Daemon: config.Daemon{RcloneConfig: plain}}, "/c.toml")

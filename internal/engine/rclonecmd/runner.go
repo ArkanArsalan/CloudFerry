@@ -204,15 +204,16 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 	_, _ = r.ClearStaleLock(req.WorkDir)
 	var more []string
 	var checked map[string][]string // see listedAs
+	var skipped []string            // see nameReport.skipped
 	if engine.CaseBlind {
-		args, listed, done, stop, err := r.checkBeforeRun(ctx, req)
+		args, listed, passed, done, stop, err := r.checkBeforeRun(ctx, req)
 		if err != nil {
 			return engine.Result{}, err
 		} else if stop != nil {
 			return *stop, nil
 		}
 		defer done()
-		more, checked = args, listed
+		more, checked, skipped = args, listed, passed
 		if r.afterCheck != nil {
 			r.afterCheck()
 		}
@@ -243,6 +244,7 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 			r.afterHeld(ctx, req.WorkDir, &res)
 		}
 	}
+	addSkipped(&res, skipped)
 	reportLeftOut(req.FiltersFile, &res)
 	return res, err
 }
@@ -250,33 +252,38 @@ func (r *Runner) Sync(ctx context.Context, req engine.Request) (engine.Result, e
 // checkBeforeRun looks at what Windows would make of a run before bisync
 // starts: names it cannot keep apart, and files that another program holds
 // open. stop is the result of a run that must not start, nil otherwise; args and
-// done are those of gapArgs. checked, the spellings of both sides (listedAs), is
-// given where no rule of gapArgs leaves another spelling out.
-func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, checked map[string][]string, done func(), stop *engine.Result, err error) {
-	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
+// done are those of gapArgs, skipped its nameReport.skipped. checked, the
+// spellings of both sides (listedAs), is given where no rule of gapArgs leaves
+// another spelling out.
+func (r *Runner) checkBeforeRun(ctx context.Context, req engine.Request) (args []string, checked map[string][]string, skipped []string, done func(), stop *engine.Result, err error) {
+	list, _, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
-		return nil, nil, nil, stop, err
+		return nil, nil, nil, nil, stop, err
 	}
 	names, stop, err := checkNames(req.Local, req.FiltersFile, list, engine.CarriesOn)
 	if stop != nil || err != nil {
-		return nil, nil, nil, stop, err
+		return nil, nil, nil, nil, stop, err
 	}
 	names.dest = req.Dest
 	if err := respell(req.WorkDir, names.both); err != nil {
 		slog.Warn("cannot rewrite the sync records after a change of capitals", "error", err)
-		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
+		return nil, nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: "cannot update the sync records after a change of capitals, so nothing was synced: " + err.Error()}, nil
 	}
 	if held := heldFiles(req.Local, req.WorkDir, list); len(held) > 0 {
-		return nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
+		return nil, nil, nil, nil, &engine.Result{Outcome: engine.Retryable, ExitCode: -1, Message: heldMessage(held, nothingSynced, triesAgain), InUse: true}, nil
 	}
 	args, here, done, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &names)
 	if stop != nil || err != nil {
-		return nil, nil, nil, stop, err
+		return nil, nil, nil, nil, stop, err
+	}
+	if spelledApart(here, names.cloud) {
+		done()
+		return nil, nil, nil, nil, &engine.Result{Outcome: engine.DuplicateNames, ExitCode: -1, Message: appearedInSync, Recheck: true}, nil
 	}
 	if names.folds {
 		checked = listedAs(here, names.cloud)
 	}
-	return args, checked, done, nil, nil
+	return args, checked, names.skipped, done, nil, nil
 }
 
 // foldsCapitals reports whether the cloud of dest takes two names that differ

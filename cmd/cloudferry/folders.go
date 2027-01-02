@@ -317,7 +317,7 @@ func (b *daemonBackend) HomeFolderPreview(ctx context.Context, name, folder stri
 		if errors.Is(err, api.ErrConflict) || errors.Is(err, api.ErrUnavailable) {
 			return api.LinkPreview{}, err
 		}
-		return api.LinkPreview{}, fmt.Errorf("could not preview switching ~/%s on: %w. Nothing was uploaded, downloaded, renamed or deleted", folder, err)
+		return api.LinkPreview{}, fmt.Errorf("could not preview switching %s on: %w. Nothing was uploaded, downloaded, renamed or deleted", units.HomeName(folder), err)
 	}
 	d.links.rememberToken(folder, pv.Token)
 	out := apiPreview(d.pairSnap(), filepath.Join(b.onb.a.env.Dirs.Home, folder), pv)

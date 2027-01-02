@@ -13,6 +13,11 @@ var knownFolders = map[string]*windows.KNOWNFOLDERID{
 	"Videos": windows.FOLDERID_Videos, "Downloads": windows.FOLDERID_Downloads,
 }
 
+// KnownFolderLookup is what HomeRefuse and Shortcuts ask. The daemon's tests
+// replace it: Windows answers a process once, with the folders of the real user,
+// also after a test has given it another home folder.
+var KnownFolderLookup = KnownFolders
+
 // KnownFolders returns where Windows keeps the user's usual folders, by their
 // English names. Windows lets the user move them, so they are not always
 // directly in the home folder. A folder that cannot be asked for is an error.

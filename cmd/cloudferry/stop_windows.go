@@ -64,22 +64,23 @@ func stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	}
 }
 
-// markDaemon takes the daemon's lock. A second daemon does not get it and
-// ends by itself at the API socket.
-func markDaemon(runtimeDir string) (release func()) {
-	var err error
+// markDaemon takes the daemon's lock. The error is that another daemon holds
+// it: this one must then end before it takes a pair lock, which would make the
+// other skip that pair.
+func markDaemon(runtimeDir string) (release func(), err error) {
 	for range 20 { // "service stop" looks at the lock for a moment
 		var l *pairLock
 		if l, err = lockPair(runtimeDir, daemonMark, "run"); err == nil {
-			return l.Release
+			return l.Release, nil
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	var held *lockedError
-	if !errors.As(err, &held) { // held: another daemon runs, and this one ends at the socket
-		slog.Warn(`"cloudferry service stop" may not find this CloudFerry while it starts: its lock cannot be taken`, "error", err.Error())
+	if errors.As(err, &held) {
+		return nil, errors.New("CloudFerry is already running; this second daemon ends")
 	}
-	return func() {}
+	slog.Warn(`"cloudferry service stop" may not find this CloudFerry while it starts: its lock cannot be taken`, "error", err.Error())
+	return func() {}, nil
 }
 
 // daemonPID is the PID of the running daemon, 0 if none runs: its API says it,

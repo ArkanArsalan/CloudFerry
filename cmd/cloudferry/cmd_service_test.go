@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,7 @@ func TestServiceArgs(t *testing.T) {
 		{[]string{"service", "bogus"}, 2, "", `unknown command "bogus"`},
 		{[]string{"service", "install", "extra"}, 2, "", "unexpected argument"},
 		{[]string{"service", "refresh", "extra"}, 2, "", "unexpected argument"},
-		{[]string{"service", "--help"}, 0, "journalctl --user -u cloudferry", ""},
+		{[]string{"service", "--help"}, 0, onWindows("journalctl --user -u cloudferry", "stop the running daemon"), ""},
 	} {
 		var o, e bytes.Buffer
 		if code := run(tc.args, &o, &e); code != tc.code {
@@ -93,7 +94,7 @@ func TestServiceInstallWithoutConfig(t *testing.T) {
 		t.Errorf("no config: code=%d calls=%d stdout=%q stderr=%q", code, f.calls, out, errs)
 	}
 
-	bad := "[[pair]]\nname = \"BAD NAME\"\nlocal = \"" + e.local + "\"\nprovider = \"nope\"\nremote = \"r\"\n"
+	bad := fmt.Sprintf("[[pair]]\nname = \"BAD NAME\"\nlocal = %q\nprovider = \"nope\"\nremote = \"r\"\n", e.local)
 	if err := os.MkdirAll(filepath.Dir(def), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // SAFETY: fake HOME and a local-directory "cloud" behind a private alias remote.
@@ -152,11 +153,10 @@ func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
 		t.Skip("root can read any file")
 	}
 	e, cloud := homeModeEnv(t)
+	denied := onWindows("permission denied", "used by another process")
 	bad := filepath.Join(e.home, "Documents", "locked.txt")
 	e.put(t, filepath.Join(e.home, "Documents"), "locked.txt", "secret")
-	if err := os.Chmod(bad, 0); err != nil {
-		t.Fatal(err)
-	}
+	restore := testutil.Unreadable(t, bad)
 	stop, sock := e.startDaemon(t)
 	defer stop()
 	cl := &api.Client{SocketPath: sock}
@@ -169,7 +169,7 @@ func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
 		t.Fatal("the link of a folder with an unreadable file succeeded")
 	}
 	err = errors.New(note)
-	for _, want := range []string{"rclone said", "permission denied", "locked.txt", "No file was deleted"} {
+	for _, want := range []string{"rclone said", denied, "locked.txt", "No file was deleted"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("message lacks %q: %v", want, err)
 		}
@@ -179,14 +179,14 @@ func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
 	if len(logs) != 1 {
 		t.Fatalf("rclone.log files: %v (err %v)", logs, err)
 	}
-	if b, _ := os.ReadFile(logs[0]); !strings.Contains(string(b), "permission denied") {
+	if b, _ := os.ReadFile(logs[0]); !strings.Contains(string(b), denied) {
 		t.Errorf("rclone.log: %s", b)
 	}
-	if j := e.logs.String(); !strings.Contains(j, "first link failed") || !strings.Contains(j, "permission denied") || !strings.Contains(j, "folder=Documents") {
+	if j := e.logs.String(); !strings.Contains(j, "first link failed") || !strings.Contains(j, denied) || !strings.Contains(j, "folder=Documents") {
 		t.Errorf("journal has no WARN with the rclone error:\n%s", j)
 	}
 	waitCond(t, "the failure in the history", func() bool {
-		es, _, _ := cl.History(api.HistoryFilter{Pair: "t", Kind: "error", Q: "permission denied"})
+		es, _, _ := cl.History(api.HistoryFilter{Pair: "t", Kind: "error", Q: denied})
 		return len(es) == 1 && es[0].Path == "Documents" && es[0].Op == "link"
 	})
 	// nothing was lost, the folder is still off, and a normal sync does not touch it
@@ -207,9 +207,7 @@ func TestHomeModeFailedLinkSaysWhy(t *testing.T) {
 		}
 	}
 	// after the file is readable, the same switch-on works from a fresh start
-	if err := os.Chmod(bad, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	pv, err = cl.HomeFolderPreview("t", "Documents")
 	if err != nil {
 		t.Fatal(err)

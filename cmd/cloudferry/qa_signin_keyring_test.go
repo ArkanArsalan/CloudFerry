@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
@@ -20,11 +19,7 @@ func TestQASignInLockedKeyringAtLoginChangesNothing(t *testing.T) {
 	for name, account := range map[string]string{"account unknown": "", "account known": appleIDHash("me@example.com")} {
 		t.Run(name, func(t *testing.T) {
 			r := newSignoutRig(t)
-			fake := filepath.Join(t.TempDir(), "rclone")
-			if err := os.WriteFile(fake, []byte(strings.Replace(encFakeRclone, `case "$*" in`, `case "$*" in
-*obscure*) echo OBSCURED ;;`, 1)), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			fake := fakeProgram(t, t.TempDir(), "rclone", fakeSpec{Kind: "answerEncrypted", P: map[string]string{"obscure": "yes"}})
 			root := t.TempDir()
 			env := config.Env{Dirs: config.Dirs{Home: filepath.Join(root, "h"), Config: filepath.Join(root, "c"), State: filepath.Join(root, "s"),
 				Data: filepath.Join(root, "d"), Runtime: filepath.Join(root, "r")}, Providers: provider.Names(), CheckSyncDir: func(string) error { return nil }}

@@ -18,6 +18,9 @@ import (
 )
 
 func TestDuplicatePlaceFollowsThePairsProvider(t *testing.T) {
+	old := engine.CaseBlind
+	t.Cleanup(func() { engine.CaseBlind = old })
+	engine.CaseBlind = false // as on a system that tells capitals apart
 	a := &app{resolvedCfg: &config.Config{Pairs: []config.Pair{
 		{Name: "i", Provider: "icloud", Remote: "cf-i"}, {Name: "o", Provider: "onedrive", Remote: "cf-o.onedrive"},
 		{Name: "g", Provider: "gdrive", Remote: "cf-g.drive"}, {Name: "r", Provider: "rclone", Remote: "mine"},
@@ -31,8 +34,6 @@ func TestDuplicatePlaceFollowsThePairsProvider(t *testing.T) {
 		}
 	}
 	// Where capitals do not tell names apart, these clouds have duplicates too.
-	old := engine.CaseBlind
-	t.Cleanup(func() { engine.CaseBlind = old })
 	engine.CaseBlind = true
 	for dest, want := range map[string]string{"cf-i:Folder": "iCloud Drive folder", "cf-o.onedrive:Folder/Sub": "OneDrive folder"} {
 		if got := a.duplicatePlace(dest); got != want {
@@ -215,7 +216,7 @@ func TestOneShotSyncPrintsWhatADuplicateRunDid(t *testing.T) {
 		t.Fatalf("stderr %q", errs)
 	}
 	if !strings.Contains(out, "conflict (both versions kept): a.txt") || !strings.Contains(out, "skipped: ln") {
-		t.Fatalf("stdout %q", out)
+		t.Fatalf("stdout %q\nstderr %q", out, errs)
 	}
 	st, err := readState(e.statePath())
 	if err != nil || st.Status == nil || len(st.Status.Conflicts) != 1 || len(st.Status.Skipped) != 1 {

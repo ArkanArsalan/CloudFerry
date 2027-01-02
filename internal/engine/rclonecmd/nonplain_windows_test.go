@@ -8,6 +8,8 @@ package rclonecmd
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -281,6 +283,123 @@ func TestWindowsCapitalsChangedInTheGapBesideNamesThatLookAlike(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A file of this computer that changes its capitals while a link works, after
+// the cloud was listed and before this computer is, keeps both versions: a link
+// writes no list before it copies, so it has no stop like that of a run. In a
+// folder with names that look alike rclone does not pair the spellings itself.
+// OneDrive refuses such a folder at the preview.
+func TestWindowsCapitalsRenamedHereDuringALink(t *testing.T) {
+	for _, c := range []struct {
+		cloud string
+		alike bool
+	}{{"drive", false}, {"drive", true}, {"icloud", false}, {"icloud", true}, {"onedrive", false}} {
+		for _, listing := range []bool{true, false} {
+			for _, newer := range []bool{true, false} {
+				moment := "after the copies"
+				if listing {
+					moment = "as this computer is listed"
+				}
+				t.Run(fmt.Sprintf("%s/alike %v/%s/cloud newer %v", c.cloud, c.alike, moment, newer), func(t *testing.T) {
+					var e *winNames
+					if c.cloud == "drive" {
+						e = newWinNames(t)
+						gapClouds["drive"](e)
+					} else {
+						e = foldingCloud(t, foldingClouds[c.cloud])
+					}
+					e.both("report.txt")
+					bothOthers(e, 8)
+					if c.alike {
+						e.both(alikePairs["dotted I and i"]...)
+					}
+					changed(t, e.local, "report.txt", "mine")
+					changed(t, e.cloud, "report.txt", "theirs") // both an hour from now
+					at := time.Now().Add(-2 * time.Hour)
+					if newer {
+						at = time.Now().Add(2 * time.Hour)
+					}
+					if err := os.Chtimes(filepath.Join(e.cloud, "report.txt"), at, at); err != nil {
+						t.Fatal(err)
+					}
+					p := e.preview()
+					renamed := func() bool { return exact(t, e.local, "Report.txt") }
+					if listing {
+						renamed = renameAtListing(e, "report.txt", "Report.txt")
+					} else {
+						gapped := false
+						e.r.afterCheck = func() { move(t, e.local, "report.txt", "Report.txt"); gapped = true }
+						renamed = func() bool { return gapped }
+					}
+					res, err := e.r.ApplyLink(context.Background(), e.linkReq(), p)
+					e.r.afterCheck, e.r.RclonePath = nil, e.exe
+					t.Logf("the link: %v %q %v", res.Outcome, res.Message, err)
+					if !renamed() {
+						t.Fatal("the link ended before the file was renamed")
+					}
+					if err != nil && !errors.Is(err, engine.ErrPreviewStale) {
+						t.Fatal(err)
+					}
+					e.bothVersionsKept("the link")
+					if err != nil || res.Outcome != engine.OK {
+						res = e.linkAfterTheStop()
+						t.Logf("linked again: %v %q", res.Outcome, res.Message)
+						e.bothVersionsKept("linked again")
+					}
+					// A link that reports names which look alike leaves the
+					// pair unlinked: no run follows it.
+					if res.Outcome != engine.OK {
+						e.ran(res, "linked again")
+						return
+					}
+					e.ran(e.sync(), "the next run")
+					e.bothVersionsKept("the next run")
+				})
+			}
+		}
+	}
+}
+
+// linkAfterTheStop links again. Where the preview names the two spellings, the
+// user first gives both sides the same one.
+func (e *winNames) linkAfterTheStop() engine.Result {
+	e.t.Helper()
+	p, err := e.r.PreviewLink(context.Background(), e.linkReq())
+	if err != nil {
+		if !strings.Contains(err.Error(), `"Report.txt"`) || !strings.Contains(err.Error(), `"report.txt"`) {
+			e.t.Fatalf("the next link: %v", err)
+		}
+		spell(e.t, e.local, "Report.txt", "report.txt")
+		spell(e.t, e.cloud, "Report.txt", "report.txt")
+		p = e.preview()
+	}
+	return e.apply(p)
+}
+
+// renameAtListing gives the file from of this computer the name to when rclone
+// is first asked for the listing of this computer. done reports whether it has.
+func renameAtListing(e *winNames, from, to string) (done func() bool) {
+	e.t.Helper()
+	dir, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	b, err := json.Marshal(renaming{Rclone: e.exe, Listed: e.local,
+		From: filepath.Join(e.local, from), To: filepath.Join(e.local, to)})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	file := filepath.Join(dir, "renaming.json")
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+	e.r.RclonePath = testutil.SelfAs(e.t, dir, "renaming")
+	return func() bool {
+		_, err := os.Stat(file + ".done")
+		return err == nil
 	}
 }
 

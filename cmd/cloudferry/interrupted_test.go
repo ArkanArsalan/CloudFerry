@@ -22,6 +22,12 @@ func cutOff(t *testing.T, dir string) {
 	t.Cleanup(func() { mayRun = old })
 }
 
+// fakeRecordingRclone is the real rclone that writes down every call.
+func fakeRecordingRclone(f fakeRun) {
+	f.logCall(f.P["log"])
+	f.passOn()
+}
+
 // recordRclone puts an rclone before the real one that writes down every call,
 // and returns where.
 func (e *testEnv) recordRclone(t *testing.T) (calls string) {
@@ -32,11 +38,7 @@ func (e *testEnv) recordRclone(t *testing.T) (calls string) {
 	}
 	dir := t.TempDir()
 	calls = filepath.Join(dir, "calls.log")
-	fake := filepath.Join(dir, "rclone")
-	script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> '%s'\nexec '%s' \"$@\"\n", calls, real)
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fakeProgram(t, dir, "rclone", fakeSpec{Kind: "record", P: map[string]string{"real": real, "log": calls}})
 	cfg, err := os.ReadFile(e.cfg)
 	if err != nil {
 		t.Fatal(err)

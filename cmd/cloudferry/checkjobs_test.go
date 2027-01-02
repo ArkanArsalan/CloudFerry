@@ -7,12 +7,32 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 )
+
+// fakeGatedRclone waits in a check while the hold file is there, and fails one
+// while the fail file is.
+func fakeGatedRclone(f fakeRun) {
+	if f.op() == "check" {
+		appendFile(f.P["log"], "check "+f.cmd()+"\n")
+		if exists(f.P["fail"]) {
+			die(7, "rclone: boom, cannot read the cloud")
+		}
+		if exists(f.P["hold"]) {
+			fmt.Println("= zz1\n= zz2")
+			fmt.Fprintln(os.Stderr, `{"level":"notice","msg":"stats","stats":{"checks":2,"totalChecks":4}}`)
+			for exists(f.P["hold"]) {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+	}
+	f.passOn()
+}
 
 // checkGate puts a wrapper in front of the rclone of the test (which is the
 // slowRclone wrapper over the real rclone on a temp dir, never a real remote).
@@ -25,36 +45,21 @@ func checkGate(t *testing.T, e *testEnv) (hold, fail, logf string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`rclone_path = "([^"]*)"`).FindStringSubmatch(string(b))
+	m := regexp.MustCompile(`rclone_path = (".*")`).FindStringSubmatch(string(b))
+	var real string
 	if m == nil { // no wrapper yet: the real rclone, with a private config
-		real, err := exec.LookPath("rclone")
-		if err != nil {
+		if real, err = exec.LookPath("rclone"); err != nil {
 			t.Skip("rclone is not installed")
 		}
-		m = []string{"[daemon]\n", real}
-		b = []byte(strings.Replace(string(b), "[daemon]\n", "[daemon]\nrclone_path = \"x\"\n", 1))
-		m[0] = `rclone_path = "x"`
+		m = []string{`rclone_path = "x"`}
+		b = []byte(strings.Replace(string(b), "[daemon]\n", "[daemon]\n"+m[0]+"\n", 1))
+	} else if real, err = strconv.Unquote(m[1]); err != nil {
+		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	hold, fail, logf = filepath.Join(dir, "hold"), filepath.Join(dir, "fail"), filepath.Join(dir, "log")
-	script := fmt.Sprintf(`#!/bin/sh
-# the first argument may be --config <file>
-a1=$1; [ "$1" = --config ] && a1=$3
-if [ "$a1" = check ]; then
-  echo "check $*" >> %[2]q
-  if [ -e %[4]q ]; then echo "rclone: boom, cannot read the cloud" >&2; exit 7; fi
-  if [ -e %[3]q ]; then
-    echo "= zz1"; echo "= zz2"
-    echo '{"level":"notice","msg":"stats","stats":{"checks":2,"totalChecks":4}}' >&2
-    while [ -e %[3]q ]; do sleep 0.05; done
-  fi
-fi
-exec %[1]s "$@"
-`, m[1], logf, hold, fail)
-	path := filepath.Join(dir, "gate")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	path := fakeProgram(t, dir, "rclone-gate", fakeSpec{Kind: "gate", P: map[string]string{
+		"real": real, "log": logf, "hold": hold, "fail": fail}})
 	if err := os.WriteFile(e.cfg, []byte(strings.Replace(string(b), m[0], fmt.Sprintf("rclone_path = %q", path), 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +157,7 @@ func TestChecksOneAtATimeAndAlongsideALink(t *testing.T) {
 	}
 	started := func() (n int) {
 		for _, l := range strings.Split(logText(checkLog), "\n") {
-			if strings.Contains(l, "/h/Pictures ") || strings.Contains(l, "/h/Other ") {
+			if strings.Contains(l, filepath.FromSlash("/h/Pictures ")) || strings.Contains(l, filepath.FromSlash("/h/Other ")) {
 				n++
 			}
 		}

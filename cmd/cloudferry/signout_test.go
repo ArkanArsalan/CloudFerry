@@ -52,10 +52,7 @@ type signoutRig struct {
 func newSignoutRig(t *testing.T) *signoutRig {
 	t.Helper()
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "rclone")
-	if err := os.WriteFile(fake, []byte(fakeRcloneScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fake2FA(t, dir)
 	root := t.TempDir()
 	env := config.Env{
 		Dirs:         config.Dirs{Home: filepath.Join(root, "h"), Config: filepath.Join(root, "c"), State: filepath.Join(root, "s"), Data: filepath.Join(root, "d"), Runtime: filepath.Join(root, "r")},

@@ -356,7 +356,7 @@ func TestRealRuledOutFolderDeletesNothing(t *testing.T) {
 		}
 		sync("linked")
 		if blind { // the rule is there
-			here, _, err := e.runner.listNames(context.Background(), e.local, e.filters)
+			here, _, _, err := e.runner.listNames(context.Background(), e.local, e.filters)
 			if err != nil {
 				t.Fatal(err)
 			}

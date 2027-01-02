@@ -250,14 +250,11 @@ func TestOwnKeyWriteFails(t *testing.T) {
 	r := newKeyRig(t, "ROOT-A")
 	r.setKey(t, testKeyID, testKeySecret)
 	before := readFile(t, r.conf)
-	dir := filepath.Dir(r.conf)
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	lockConfig(r.conf)
+	t.Cleanup(func() { unlockConfig(r.conf) })
 	_, err := r.cl.SetProviderKey("t", "other-id", "other-secret")
 	if readFile(t, r.conf) != before {
-		t.Skip("the config directory could be written although it is read-only (root?)")
+		wroteLocked(t)
 	}
 	if err == nil || strings.Contains(err.Error(), "other-") || strings.Contains(r.logs.String(), "other-") {
 		t.Fatalf("err = %v", err)

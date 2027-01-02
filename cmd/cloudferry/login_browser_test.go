@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,49 +19,58 @@ import (
 
 const testAuthURL = "http://127.0.0.1:53682/auth?state=Ab_c-123"
 
+// ask prints the next question of rclone's non-interactive sign-in.
+func ask(name, def string) {
+	fmt.Printf(`{"State":"S-%s","Option":{"Name":"%s","Default":%s},"Error":""}`+"\n", name, name, def)
+}
+
+const signInDone = `{"State":"","Option":null,"Error":""}`
+
 // fakeOneDriveRclone plays rclone's non-interactive OneDrive questions. The
 // file "mode" next to it chooses what happens while the browser is open.
-const fakeOneDriveRclone = `#!/bin/sh
-d="${0%/*}"
-echo "$@" >> "$d/calls.log"
-cfg="$2"
-mode=$(cat "$d/mode" 2>/dev/null)
-ask() { printf '{"State":"S-%s","Option":{"Name":"%s","Default":%s},"Error":""}\n' "$1" "$1" "$2"; }
-case "$*" in
-*"config create"*)
-  awk '/^\[/{skip=($0=="[cf-x.onedrive]")} !skip' "$cfg" 2>/dev/null > "$cfg.new"
-  printf '[cf-x.onedrive]\ntype = onedrive\n' >> "$cfg.new"; mv "$cfg.new" "$cfg"
-  ask config_is_local true ;;
-*"--state S-config_is_local --result true"*)
-  echo "NOTICE: link: http://evil.example/auth?state=x" >&2
-  echo "NOTICE: Please go to the following link: ` + testAuthURL + `" >&2
-  case "$mode" in
-  hang) exec sleep 30 ;;
-  busy) echo "failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use" >&2; exit 2 ;;
-  denied) echo "No code returned by remote server: access_denied: no" >&2; exit 2 ;;
-  esac
-  printf 'token = {"access_token":"SECRET-TOKEN"}\n' >> "$cfg"
-  ask config_type '"onedrive"' ;;
-*"--state S-config_type --result onedrive"*) ask config_driveid '"DRIVE1"' ;;
-*"--state S-config_driveid --result DRIVE1"*)
-  [ "$mode" = nodrive ] || printf 'drive_id = DRIVE1\n' >> "$cfg"
-  ask config_drive_ok true ;;
-*"--state S-config_drive_ok --result true"*) echo '{"State":"","Option":null,"Error":""}' ;;
-*) echo "unexpected: $*" >&2; exit 1 ;;
-esac
-`
+func fakeOneDriveRclone(f fakeRun) {
+	f.logCall(f.path("calls.log"))
+	cfg, mode := f.arg(2), strings.TrimSpace(f.read("mode"))
+	switch {
+	case f.has("config create"):
+		b, _ := os.ReadFile(cfg)
+		replaceText(cfg, withoutSection(string(b), "cf-x.onedrive")+"[cf-x.onedrive]\ntype = onedrive\n")
+		ask("config_is_local", "true")
+	case f.has("--state S-config_is_local --result true"):
+		fmt.Fprintln(os.Stderr, "NOTICE: link: http://evil.example/auth?state=x")
+		fmt.Fprintln(os.Stderr, "NOTICE: Please go to the following link: "+testAuthURL)
+		switch mode {
+		case "hang":
+			time.Sleep(30 * time.Second)
+			return
+		case "busy":
+			die(2, "failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use")
+		case "denied":
+			die(2, "No code returned by remote server: access_denied: no")
+		}
+		appendFile(cfg, `token = {"access_token":"SECRET-TOKEN"}`+"\n")
+		ask("config_type", `"onedrive"`)
+	case f.has("--state S-config_type --result onedrive"):
+		ask("config_driveid", `"DRIVE1"`)
+	case f.has("--state S-config_driveid --result DRIVE1"):
+		if mode != "nodrive" {
+			appendFile(cfg, "drive_id = DRIVE1\n")
+		}
+		ask("config_drive_ok", "true")
+	case f.has("--state S-config_drive_ok --result true"):
+		fmt.Println(signInDone)
+	default:
+		die(1, "unexpected: "+f.cmd())
+	}
+}
 
 const otherSection = "[other]\ntype = local\n"
 
 func browserFixture(t *testing.T, mode, conf string) (browserRequest, string) {
 	t.Helper()
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "rclone")
-	for path, content := range map[string]string{fake: fakeOneDriveRclone, filepath.Join(dir, "mode"): mode} {
-		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	fake := fakeProgram(t, dir, "rclone", fakeSpec{Kind: "oneDrive"})
+	qaWrite(t, filepath.Join(dir, "mode"), mode, 0o600)
 	cfg := filepath.Join(dir, "rclone.conf")
 	if err := os.WriteFile(cfg, []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
@@ -223,8 +233,8 @@ func TestScrubTokens(t *testing.T) {
 func TestCLILoginOneDrive(t *testing.T) {
 	_, dir := browserFixture(t, "", "")
 	e := newTestEnv(t)
-	body := "[daemon]\nrclone_path = \"" + filepath.Join(dir, "rclone") + "\"\n\n[[pair]]\nname = \"x\"\nlocal = \"" +
-		e.local + "\"\nprovider = \"onedrive\"\n"
+	body := fmt.Sprintf("[daemon]\nrclone_path = %q\n\n[[pair]]\nname = \"x\"\nlocal = %q\nprovider = %q\n",
+		filepath.Join(dir, "rclone"), e.local, "onedrive")
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +258,7 @@ func TestRemoteNamesAndFilters(t *testing.T) {
 	env.Dirs = config.Dirs{Home: home, Config: home + "/c", State: home + "/s", Data: home + "/d", Runtime: home + "/r"}
 	env.CheckSyncDir = func(string) error { return nil }
 	parse := func(prov string) config.Pair {
-		c, err := config.Parse([]byte("[[pair]]\nname = \"x\"\nlocal = \""+home+"/sync\"\nprovider = \""+prov+"\"\n"), env)
+		c, err := config.Parse(fmt.Appendf(nil, "[[pair]]\nname = \"x\"\nlocal = %q\nprovider = %q\n", home+"/sync", prov), env)
 		if err != nil {
 			t.Fatal(err)
 		}

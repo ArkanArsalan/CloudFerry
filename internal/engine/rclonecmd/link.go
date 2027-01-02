@@ -316,6 +316,7 @@ func (r *Runner) ApplyLink(ctx context.Context, req engine.LinkRequest, p engine
 // copies of saveReplaced that keepLocal asks for and it was made without.
 func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, names nameReport, keepLocal bool) (res engine.Result, ran bool, err error) {
 	var more []string
+	defer func() { addSkipped(&res, names.skipped) }()
 	if engine.CaseBlind {
 		args, _, remove, stop, err := r.gapArgs(ctx, req.Local, req.FiltersFile, &names)
 		if err != nil {
@@ -341,7 +342,7 @@ func (r *Runner) resyncGuarded(ctx context.Context, req engine.LinkRequest, name
 
 // checkLink is the stop for the names of a first link or re-link, if any.
 func (r *Runner) checkLink(ctx context.Context, req engine.LinkRequest) (names nameReport, stop *engine.Result, err error) {
-	list, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
+	list, _, stop, err := r.listNames(ctx, req.Dest, req.FiltersFile)
 	if stop != nil || err != nil {
 		return nameReport{}, stop, err
 	}

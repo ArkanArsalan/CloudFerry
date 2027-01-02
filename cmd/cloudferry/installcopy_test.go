@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // openedCopy makes the folder of an opened cloud file: a read-only copy holding
@@ -219,5 +221,85 @@ func TestInstallCopyWhoseRecordCannotBeWritten(t *testing.T) {
 	}
 	if (&daemonBackend{}).keepsCopy(dir, final) {
 		t.Error("the copy passes for edited")
+	}
+}
+
+// A copy that cannot be read is not a changed one: the open must say so, not
+// hand out the old copy as if it were the new one.
+func TestInstallCopyOfAnUnreadableCopyFails(t *testing.T) {
+	if os.Geteuid() == 0 { // -1 on Windows
+		t.Skip("root can read any file")
+	}
+	dir, final, rec := openedCopy(t, "old")
+	part := final + ".part"
+	putFile(t, part, "new", 0o600)
+	t.Cleanup(func() { _ = os.Chmod(part, 0o600) })
+	restore := testutil.Unreadable(t, final)
+	err := (&daemonBackend{}).installCopy(part, dir, final, rec)
+	restore()
+	if err == nil {
+		t.Error("no error")
+	}
+	if got := readFile(t, final); got != "old" {
+		t.Errorf("copy holds %q", got)
+	}
+	if got, ok := readEdit(dir); !ok || got != rec {
+		t.Errorf("record %+v %v", got, ok)
+	}
+}
+
+// A copy that cannot be read just before its rename is an error too, not one
+// that counts as saved meanwhile.
+func TestInstallCopyOfACopyUnreadableAtTheRenameFails(t *testing.T) {
+	if os.Geteuid() == 0 { // -1 on Windows
+		t.Skip("root can read any file")
+	}
+	dir, final, rec := openedCopy(t, "old")
+	var restore func()
+	replace := replaceCopy
+	fakeReplace(t, func(from, to string, check func() error) error {
+		restore = testutil.Unreadable(t, to)
+		return replace(from, to, check)
+	})
+	err := installNew(t, dir, final, rec)
+	if restore == nil {
+		t.Fatalf("the rename was not tried: %v", err)
+	}
+	restore()
+	if err == nil {
+		t.Error("no error")
+	}
+	if got := readFile(t, final); got != "old" {
+		t.Errorf("copy holds %q", got)
+	}
+	if got, ok := readEdit(dir); !ok || got != rec {
+		t.Errorf("record %+v %v", got, ok)
+	}
+}
+
+// A copy without a record is disposable only while it is read-only, also when
+// its hash is taken: an edit made just before would pass for the baseline.
+func TestInstallCopyKeepsAnEditMadeBeforeTheHashWithoutARecord(t *testing.T) {
+	dir, final, rec := openedCopy(t, "old")
+	if err := os.Remove(dir + ".json"); err != nil {
+		t.Fatal(err)
+	}
+	part := final + ".part"
+	putFile(t, part, "new", 0o600)
+	t.Cleanup(func() { _ = os.Chmod(part, 0o600) })
+	real := hashCopy
+	hashCopy = func(path string) (string, error) {
+		putFile(t, path, "my edit", 0o600)
+		return real(path)
+	}
+	t.Cleanup(func() { hashCopy = real })
+	if err := (&daemonBackend{}).installCopy(part, dir, final, rec); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, final); got != "my edit" {
+		t.Errorf("copy holds %q", got)
+	}
+	if !writable(t, final) {
+		t.Error("the edited copy is left read-only: it would pass for disposable")
 	}
 }

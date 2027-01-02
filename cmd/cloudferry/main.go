@@ -32,7 +32,7 @@ Commands:
                                    show what was synced, deleted, in conflict or failed
   watch                            print live events (for testing)
   folders <pair> | enable | on | off | home
-                                   choose which folders sync (home: ~/Documents etc.)
+                                   choose which folders sync (home: ` + usageDocuments + ` etc.)
   cloud-folder rename|switch <pair> <name>
                                    rename the cloud folder, or use another one
   cloud ls|get|put|mkdir|mv|cp|rm  list and manage files of your whole cloud drive
@@ -43,12 +43,12 @@ Commands:
   version                          print the version
   help                             show this help
 
-Every command takes --config <file> (default ~/.config/cloudferry/config.toml).
+Every command takes --config <file> (default ` + usageConfigFile + `).
 Run "cloudferry <command> --help" for details.
 `
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, usageText)
+	_, _ = io.WriteString(w, usageText) // not Fprint: vet reads %U of the Windows words as a verb
 }
 
 func cmdVersion(args []string, stdout, stderr io.Writer) int {

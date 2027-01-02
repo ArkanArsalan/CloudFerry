@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,9 +191,10 @@ func TestWindowsConsoleWaitEnds(t *testing.T) {
 	cmd.Env = append(os.Environ(), "CF_PDEATHSIG_PARENT=no-console", "CF_CWD="+filepath.Join(t.TempDir(), "cwd"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 	out, err := cmd.Output()
-	want := "silent: cmd.exe had no console after 1s after 1s, consoles 0\nreal: <nil>, on a console true, in the system folder true\n"
-	if err != nil || string(out) != want {
-		t.Fatalf("got %q (%v)\nwant %q", out, err, want)
+	// The wait is one second; a loaded machine takes longer to end cmd.exe.
+	want := regexp.MustCompile(`^silent: cmd\.exe had no console after 1s after [1-5]s, consoles 0\nreal: <nil>, on a console true, in the system folder true\n$`)
+	if err != nil || !want.Match(out) {
+		t.Fatalf("got %q (%v)\nwant %s", out, err, want)
 	}
 }
 

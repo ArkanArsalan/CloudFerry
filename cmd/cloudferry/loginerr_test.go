@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -66,21 +68,22 @@ func TestClassifyLogin(t *testing.T) {
 	}
 }
 
+// fake503Rclone answers a sign-in as rclone does when Apple answers 503.
+func fake503Rclone(f fakeRun) {
+	if f.cmd() == "obscure -" {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		fmt.Println("OBSCURED-xyz")
+		return
+	}
+	die(2, `Error: authSRPInit: HTTP error 503 (503 Service Temporarily Unavailable) returned body: "<html>Apple s3cret-pw-Z9</html>"`+
+		"\nUsage:\n  rclone config update name [key value]+ [flags]\nFlags:")
+}
+
 // TestLoginFailureThroughAPI: Apple answers 503; the API message is plain,
 // the raw text (without the password) is only in the journal.
 func TestLoginFailureThroughAPI(t *testing.T) {
 	dir := t.TempDir()
-	script := `#!/bin/sh
-case "$*" in
-"obscure -") cat >/dev/null; echo "OBSCURED-xyz" ;;
-*) echo 'Error: authSRPInit: HTTP error 503 (503 Service Temporarily Unavailable) returned body: "<html>Apple s3cret-pw-Z9</html>"' >&2
-echo 'Usage:' >&2; echo '  rclone config update name [key value]+ [flags]' >&2; echo 'Flags:' >&2; exit 2 ;;
-esac
-`
-	fake := filepath.Join(dir, "rclone")
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fakeProgram(t, dir, "rclone", fakeSpec{Kind: "loginFails"})
 	root := t.TempDir()
 	env := config.Env{
 		Dirs:         config.Dirs{Home: filepath.Join(root, "h"), Config: filepath.Join(root, "c"), State: filepath.Join(root, "s"), Data: filepath.Join(root, "d"), Runtime: filepath.Join(root, "r")},

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -680,10 +681,37 @@ func others(e *winNames, n int) []string {
 	return names
 }
 
+// stoppedLate wants a stopped link to have left all as it was at before, a
+// snapshot, or to have come too late for a.txt: its old version then lies in the
+// trash in full, and here the file is gone or has the version of the cloud. The
+// cloud is not written either way. It reports whether the stop came too late.
+func (e *winNames) stoppedLate(before []string) bool {
+	e.t.Helper()
+	after := e.snapshot()
+	if slices.Equal(after, before) {
+		return false
+	}
+	untouched := func(list []string) []string {
+		return slices.DeleteFunc(slices.Clone(list), func(p string) bool {
+			return strings.HasPrefix(p, "2:") || p == "0:a.txt=a.txt" || p == "0:a.txt=UPPER!" || p == "0:A.txt=UPPER!"
+		})
+	}
+	var trashed []string
+	for _, p := range after {
+		if strings.HasPrefix(p, "2:") && !strings.HasSuffix(p, "/") {
+			trashed = append(trashed, path.Base(p))
+		}
+	}
+	if !slices.Equal(untouched(after), untouched(before)) || !slices.Equal(trashed, []string{"a.txt=a.txt"}) {
+		e.t.Errorf("the stopped link changed files:\n%v\nwas\n%v", after, before)
+	}
+	return true
+}
+
 // A second spelling that arrives in the cloud after the check and before bisync
 // stops the run or the link with nothing touched, on either side and with any
-// change of this computer still waiting. The folder then heals as at any other
-// time.
+// change of this computer still waiting; only the stop of a first link can come
+// too late (stoppedLate). The folder then heals as at any other time.
 func TestWindowsSecondSpellingInTheGap(t *testing.T) {
 	twin := func(e *winNames) { changed(e.t, e.cloud, "A.txt", "UPPER!") }
 	rename := func(from, to string) func(*winNames) { return func(e *winNames) { move(e.t, e.cloud, from, to) } }
@@ -740,30 +768,64 @@ func TestWindowsSecondSpellingInTheGap(t *testing.T) {
 			}
 		}
 	}
+	// A first link writes no list before it copies, so its stop can come after
+	// rclone has moved a file here out of the way. Both are right; the second is
+	// also made to happen for certain, by a stop that cannot reach rclone.
 	for cloud, set := range gapClouds {
-		t.Run("first link/"+cloud, func(t *testing.T) {
-			e := newWinNames(t)
-			set(e)
-			put(t, e.local, "a.txt")
-			rest := others(e, 8)
-			e.mirror()
-			p := e.preview()
-			var seen []string
-			e.r.afterCheck = func() { twin(e); seen = e.snapshot() }
-			res := e.apply(p)
-			e.r.afterCheck = nil
-			e.want(res, engine.DuplicateNames, "the link")
-			if res.Message != appearedInLink {
-				t.Errorf("%q", res.Message)
+		for _, tooLate := range []bool{false, true} {
+			name := "first link/" + cloud
+			if tooLate {
+				name = "first link, stopped too late/" + cloud
 			}
-			e.unchanged(seen, "the stopped link")
-			if _, err := e.r.PreviewLink(context.Background(), e.linkReq()); err == nil || !strings.Contains(err.Error(), "in the cloud: ") {
-				t.Errorf("the next link: %v", err)
-			}
-			move(t, e.cloud, "A.txt", "b.txt")
-			e.linkNow()
-			e.converged(slices.Concat([]string{"a.txt", "UPPER!"}, rest), nil)
-		})
+			t.Run(name, func(t *testing.T) {
+				e := newWinNames(t)
+				set(e)
+				put(t, e.local, "a.txt")
+				rest := others(e, 8)
+				e.mirror()
+				p := e.preview()
+				var seen []string
+				e.r.afterCheck = func() {
+					twin(e)
+					seen = e.snapshot()
+					if tooLate {
+						late(e)
+					}
+				}
+				res := e.apply(p)
+				e.r.afterCheck, e.r.RclonePath = nil, e.exe
+				e.want(res, engine.DuplicateNames, "the link")
+				if res.Message != appearedInLink {
+					t.Errorf("%q", res.Message)
+				}
+				wrote := e.stoppedLate(seen)
+				if tooLate && !wrote {
+					t.Errorf("the late stop changed no file: %v", e.snapshot())
+				}
+				// rclone may have written the second spelling here already.
+				named := "in the cloud: "
+				if wrote {
+					named = "two items with the same name"
+				}
+				if _, err := e.r.PreviewLink(context.Background(), e.linkReq()); err == nil || !strings.Contains(err.Error(), named) {
+					t.Errorf("the next link: %v", err)
+				}
+				move(t, e.cloud, "A.txt", "b.txt")
+				if wrote {
+					spell(t, e.local, "A.txt", "a.txt")
+				}
+				e.linkNow()
+				if !wrote {
+					e.converged(slices.Concat([]string{"a.txt", "UPPER!"}, rest), nil)
+					return
+				}
+				for _, v := range []string{"a.txt", "UPPER!"} {
+					if !holdsContent(t, v, e.local, e.cloud, e.trash) {
+						t.Errorf("linked again: %q is gone: %v", v, e.snapshot())
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -910,7 +972,7 @@ func costOfTheCheck(e *winNames, files int, what string) {
 	var args, size int
 	for range n {
 		start := time.Now()
-		list, stop, err := e.r.listNames(context.Background(), e.dest, e.filters)
+		list, _, stop, err := e.r.listNames(context.Background(), e.dest, e.filters)
 		if err != nil || stop != nil {
 			t.Fatal(stop, err)
 		}

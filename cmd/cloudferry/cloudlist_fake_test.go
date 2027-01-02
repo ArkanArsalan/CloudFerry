@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
@@ -12,22 +12,27 @@ import (
 	"github.com/ArkanArsalan/CloudFerry/internal/engine/rclonecmd"
 )
 
-// SAFETY: a shell script stands in for rclone and answers from canned JSON; no
+// SAFETY: a fake program stands in for rclone and answers from canned JSON; no
 // real rclone, no remotes, no config.
 func fakeListBackend(t *testing.T, remotePath string) *daemonBackend {
 	t.Helper()
-	dir := t.TempDir()
-	script := filepath.Join(dir, "rclone")
-	body := "#!/bin/sh\nfor a; do last=\"$a\"; done\ncase \"$last\" in\n" +
-		"'fake:Work')  echo '[{\"Name\":\"fedora link 2\",\"IsDir\":true},{\"Name\":\"Fedora Link\",\"IsDir\":true},{\"Name\":\"Fedora Linked\",\"IsDir\":true},{\"Name\":\"b.txt\",\"Size\":3,\"IsDir\":false},{\"Name\":\"Ünï café\",\"IsDir\":true}]';;\n" +
-		"'fake:Work/Fedora Link 2'|'fake:Work/Fedora Linked'|'fake:Work/Fedora Link/Sub') echo '[{\"Name\":\"x\",\"IsDir\":true}]';;\n" +
-		"'fake:Work/gone') exit 3;;\n*) exit 1;;\nesac\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, t.TempDir(), "rclone", fakeSpec{Kind: "list"})
 	d := &pairDaemon{pair: config.Pair{Name: "t", Remote: "fake", RemotePath: remotePath}}
 	a := &app{runner: &rclonecmd.Runner{RclonePath: script}}
 	return &daemonBackend{ds: []*pairDaemon{d}, onb: &onboarder{a: a}}
+}
+
+func fakeListRclone(f fakeRun) {
+	switch f.arg(len(f.args)) {
+	case "fake:Work":
+		fmt.Println(`[{"Name":"fedora link 2","IsDir":true},{"Name":"Fedora Link","IsDir":true},{"Name":"Fedora Linked","IsDir":true},{"Name":"b.txt","Size":3,"IsDir":false},{"Name":"Ünï café","IsDir":true}]`)
+	case "fake:Work/Fedora Link 2", "fake:Work/Fedora Linked", "fake:Work/Fedora Link/Sub":
+		fmt.Println(`[{"Name":"x","IsDir":true}]`)
+	case "fake:Work/gone":
+		os.Exit(3)
+	default:
+		os.Exit(1)
+	}
 }
 
 func TestCloudListNestedCloudFolderMarksAndSiblings(t *testing.T) {
