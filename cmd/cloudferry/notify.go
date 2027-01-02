@@ -132,10 +132,10 @@ func (r *notifyRules) onStatus(pair string, st syncer.Status) {
 		switch kind {
 		case "guard":
 			r.send(pair, kind, notifyInterval, "CloudFerry: sync stopped to protect your files",
-				fmt.Sprintf("Pair %s would delete %d file(s). Nothing was deleted. If that is intended, run `cloudferry sync --confirm-deletes %s`.", pair, len(st.WouldDelete), pair),
+				fmt.Sprintf("Pair %s would delete %d file(s). Nothing was deleted. If that is intended, %s.", pair, len(st.WouldDelete), textConfirmDeletes(pair)),
 				platform.UrgencyCritical)
 		case "auth":
-			body := fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. See `cloudferry status %s`.", pair, pair)
+			body := fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. %s.", pair, textSeeStatus(pair))
 			if r.ownConfig {
 				body = fmt.Sprintf("Pair %s needs you to sign in to the cloud again. Syncing is stopped; nothing was deleted. Open CloudFerry to sign in again.", pair)
 			}
@@ -192,7 +192,7 @@ func (r *notifyRules) checkAuthAge(pair, providerName string, authOK time.Time, 
 	}
 	if p, expiring := authExpiring(providerName, authOK, r.now()); expiring {
 		name := strings.TrimSuffix(p.Label(), " Drive")
-		body := fmt.Sprintf("Your %s sign-in for %s may expire in a few days. Run `cloudferry login %s` to renew it.", name, pair, pair)
+		body := fmt.Sprintf("Your %s sign-in for %s may expire in a few days. %s.", name, pair, textRenewSignIn(pair))
 		if r.ownConfig {
 			body = fmt.Sprintf("Your %s sign-in for %s may expire in a few days. Open CloudFerry to sign in again.", name, pair)
 		}

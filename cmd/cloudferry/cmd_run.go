@@ -406,7 +406,7 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	var watchersLeft atomic.Int32
 	watchersLeft.Store(int32(len(ds)))
 	var allGone atomic.Bool
-	const gone = "local folder %s for pair %s is gone or cannot be watched: syncing for this pair is unreliable; fix the folder and restart \"cloudferry run\""
+	const gone = "local folder %s for pair %s is gone or cannot be watched: syncing for this pair is unreliable; fix the folder and " + textRestartRun
 	// launch starts one pair's watcher and syncer. A pair added while the daemon
 	// runs calls it from an API handler; the server goroutine keeps wg above zero until then.
 	launch := func(d *pairDaemon) {

@@ -474,7 +474,7 @@ func TestJournalAppendFailureIsSticky(t *testing.T) {
 	waitFor(t, "first sync", 2*time.Second, func() bool { return eng.count() >= 1 })
 	ev <- watcher.Event{Op: watcher.OpWrite, Path: "a", Time: time.Now()}
 	waitFor(t, "error state", 2*time.Second, func() bool { return s.Status().State == StateError })
-	if r := s.Status().Reason; r != "the change journal cannot be written: disk full; restart cloudferry" {
+	if r := s.Status().Reason; r != "the change journal cannot be written: disk full; restart cloudferry"+restartWords() {
 		t.Fatalf("reason %q", r)
 	}
 	s.SyncNow()

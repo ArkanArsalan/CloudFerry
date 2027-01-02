@@ -56,7 +56,7 @@ func TestDamagedPairStateRecovery(t *testing.T) {
 	}
 	code, _, errs := e.cf("sync", "t")
 	work := filepath.Join(e.root, "xs", "cloudferry", "engine", "t")
-	if code == 0 || !strings.Contains(errs, work) || !strings.Contains(errs, "cloudferry link t") {
+	if code == 0 || !strings.Contains(errs, work) || !strings.Contains(errs, onWindows("cloudferry link t", `cloudferry.exe" link t`)) {
 		t.Fatalf("code %d, message:\n%s", code, errs)
 	}
 	if err := os.Rename(e.statePath(), e.statePath()+".bad"); err != nil {

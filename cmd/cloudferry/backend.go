@@ -155,7 +155,7 @@ func (b *daemonBackend) SyncNow(name string) error {
 	case st.Paused:
 		return fmt.Errorf("%w: pair %q is paused; resume it first", api.ErrConflict, name)
 	case st.State == syncer.StateUnlinked:
-		return fmt.Errorf("%w: pair %q is not linked yet (run cloudferry link %s)", api.ErrConflict, name, name)
+		return fmt.Errorf("%w: pair %q is not linked yet (%s)", api.ErrConflict, name, textLinkFromApp(name))
 	}
 	d.s.SyncNow()
 	return nil

@@ -121,7 +121,7 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 	if len(daemons) > 0 {
 		// A daemon holds the lock but its API did not answer above: an older
 		// cloudferry, or one that is just starting or stopping.
-		fmt.Fprintf(stderr, "cloudferry sync: a running CloudFerry (PID %d) is using this pair but does not answer on its socket; try again in a moment, or restart it\n", daemons[0])
+		fmt.Fprintf(stderr, "cloudferry sync: a running CloudFerry (PID %d) is using this pair but does not answer on its socket; try again in a moment, or restart it"+restartHow+"\n", daemons[0])
 		return 1
 	}
 	for _, p := range free {

@@ -8,8 +8,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
+	"github.com/ArkanArsalan/CloudFerry/internal/syncer"
 )
 
 // onWindows picks the literal that this system must show: Windows has neither
@@ -107,6 +111,76 @@ func TestUsageWordsOfWindowsAndLinux(t *testing.T) {
 	} {
 		if !strings.Contains(help.String(), want) {
 			t.Errorf("want %q in %q", want, help.String())
+		}
+	}
+}
+
+// What the app and the notifications say must be something a Windows user can
+// follow: no "cloudferry" on the PATH and no Unix command.
+func TestRemedyWordsOfWindowsAndLinux(t *testing.T) {
+	const exe = `& "$env:LOCALAPPDATA\Programs\CloudFerry\cloudferry.exe"`
+	same := func(got, linux, windows string) {
+		t.Helper()
+		if want := onWindows(linux, windows); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	gone := filepath.Join(t.TempDir(), "no")
+	_, probs := (&app{}).checkPair(config.Pair{Local: gone})
+	same(strings.Join(probs, ";"),
+		"the local folder "+gone+" does not exist: create it first (for example \"mkdir -p "+gone+"\")",
+		"the local folder "+gone+" does not exist: create it first (for example in File Explorer)")
+	same(authHelp(config.Pair{Name: "p", OwnRemote: true}),
+		`Open CloudFerry and choose "Sign in again" (or run "cloudferry login p").`,
+		`Open CloudFerry and choose "Sign in again".`)
+	same(homeModeLinkMsg("p"),
+		"pair \"p\" syncs your home folder; use `cloudferry folders home on p <folder>`",
+		`pair "p" syncs your home folder; switch its folders on in the CloudFerry app`)
+
+	state := filepath.Join(t.TempDir(), "state", "p.json")
+	if err := os.MkdirAll(filepath.Dir(state), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := readState(state)
+	if want := onWindows(`(rename them, do not delete), then run "cloudferry link p": the link compares`,
+		"(rename them, do not delete), then type in PowerShell: "+exe+" link p. The link compares"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%v, want %q", err, want)
+	}
+
+	var stderr bytes.Buffer
+	newTestEnv(t)
+	loadSetup("status", filepath.Join(t.TempDir(), "none.toml"), &stderr)
+	if want := "  local       = " + onWindows(`"~/Fedora Link"`, `'~\Fedora Link'`) + "\n"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("%q, want %q", stderr.String(), want)
+	}
+
+	r, f, c := newRules()
+	r.onStatus("p", syncer.Status{State: syncer.StateBlocked, Outcome: engine.DeleteGuard.String(), WouldDelete: []string{"a"}})
+	r.onStatus("q", syncer.Status{State: syncer.StateAuthRequired})
+	r.checkAuthAge("s", "icloud", c.t.Add(-26*24*time.Hour), syncer.Status{State: syncer.StateIdle})
+	a := &app{setup: &setup{cfg: &config.Config{Pairs: []config.Pair{{Name: "t", Provider: "icloud"}}}, env: config.Env{Dirs: config.Dirs{State: t.TempDir()}}}}
+	pp := a.paths("t")
+	if err := os.MkdirAll(filepath.Dir(pp.State), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeState(pp.State, pairState{CloudMove: &cloudMove{Old: "a", New: "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want, err := "restart CloudFerry"+onWindows("", " (sign out of Windows and in again)")+" to finish it", (homeGuard{a: a}).check(pp.WorkDir); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%v, want %q", err, want)
+	}
+
+	sent := strings.Join(f.sent, "\n")
+	for _, want := range []string{
+		onWindows("If that is intended, run `cloudferry sync --confirm-deletes p`.", "If that is intended, open CloudFerry to review and confirm it."),
+		onWindows("nothing was deleted. See `cloudferry status q`.", "nothing was deleted. Open CloudFerry to see what to do."),
+		onWindows("Run `cloudferry login s` to renew it.", "Open CloudFerry to see what to do."),
+	} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("want %q in %q", want, sent)
 		}
 	}
 }

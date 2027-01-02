@@ -86,7 +86,7 @@ func readState(path string) (pairState, error) {
 	if err := json.Unmarshal(b, &st); err != nil {
 		pair := strings.TrimSuffix(filepath.Base(path), ".json")
 		work := filepath.Join(filepath.Dir(filepath.Dir(path)), "engine", pair)
-		return pairState{}, fmt.Errorf("the state file %s is damaged (%v). To start over, move that file and the folder %s aside (rename them, do not delete), then run \"cloudferry link %s\": the link compares both sides again and keeps both versions of any file that differs", path, err, work, pair)
+		return pairState{}, fmt.Errorf("the state file %s is damaged (%v). To start over, move that file and the folder %s aside (rename them, do not delete), then %s both sides again and keeps both versions of any file that differs", path, err, work, textLinkCompares(pair))
 	}
 	return st, nil
 }

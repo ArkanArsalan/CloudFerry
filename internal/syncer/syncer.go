@@ -212,7 +212,7 @@ func New(cfg Config, eng Engine, j Journal, events <-chan watcher.Event) (*Synce
 	}
 	if !cfg.Linked {
 		s.st.State = StateUnlinked
-		s.st.Reason = "not linked yet: run `cloudferry link`"
+		s.st.Reason = textUnlinked
 	}
 	return s, nil
 }
@@ -247,7 +247,7 @@ func (s *Syncer) SetUnlinked() error {
 	}
 	s.unlinked, s.confirm = true, false
 	s.mu.Unlock()
-	s.update(func(st *Status) { st.State, st.Reason = StateUnlinked, "not linked yet: run `cloudferry link`" })
+	s.update(func(st *Status) { st.State, st.Reason = StateUnlinked, textUnlinked })
 	return nil
 }
 
@@ -541,7 +541,7 @@ func (s *Syncer) intake(ctx context.Context) {
 		}
 		if err != nil {
 			s.mu.Lock()
-			s.journalErr = "the change journal cannot be written: " + err.Error() + "; restart cloudferry"
+			s.journalErr = "the change journal cannot be written: " + err.Error() + "; restart cloudferry" + restartHow
 			s.mu.Unlock()
 			s.update(func(*Status) {})
 		}
@@ -634,7 +634,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 func (s *Syncer) crash(where string, v any, stack []byte) {
 	s.mu.Lock()
 	if s.crashed == "" {
-		s.crashed = fmt.Sprintf("internal error in the %s (%v): this folder is stopped until CloudFerry is restarted; please report it", where, v)
+		s.crashed = fmt.Sprintf("internal error in the %s (%v): this folder is stopped until CloudFerry is restarted"+restartHow+"; please report it", where, v)
 	}
 	s.active = false
 	s.mu.Unlock()
@@ -932,7 +932,7 @@ func (s *Syncer) handleResult(ctx context.Context, r syncResult) {
 // state was left in backoff for a retry, and false when the pair was blocked.
 // At most maxRepairs repairs happen in a row; an OK resets the count.
 func (s *Syncer) tryRepair(ctx context.Context) bool {
-	const relink = "rclone's state could not be repaired automatically: the pair needs to be linked again (cloudferry link)"
+	relink := "rclone's state could not be repaired automatically: the pair needs to be linked again (" + textLinkAgain(s.cfg.Name) + ")"
 	if s.cfg.Repair == nil {
 		s.setState(StateBlocked, "rclone needs repair after an interrupted run and automatic repair is not available: "+relink)
 		return false
