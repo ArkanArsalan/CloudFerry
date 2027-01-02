@@ -119,6 +119,73 @@ func (i *install) cli(args ...string) string {
 	return out
 }
 
+// heldSetup runs a setup of version while another program holds its marker,
+// update.pending, from the moment the setup has written it: for good, or until
+// shortly after the last file is in place. Such a handle, as of a virus scanner,
+// lets the file be read and written but not deleted.
+func (i *install) heldSetup(setup, version string, moment bool) (int, string) {
+	i.t.Helper()
+	marker := filepath.Join(i.dir, "update.pending")
+	if err := os.WriteFile(marker, []byte("cut off"), 0o600); err != nil {
+		i.t.Fatal(err)
+	}
+	// A held program file keeps the setup trying to replace it until the marker is held.
+	releaseProgram := i.hold(filepath.Join(i.dir, "rclone.exe"))
+	ended, released := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(released)
+		until := func(ok func() bool) bool {
+			for limit := time.Now().Add(2 * time.Minute); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+				if ok() {
+					return true
+				}
+				select {
+				case <-ended:
+					return false
+				default:
+				}
+			}
+			return false
+		}
+		written := until(func() bool { b, err := os.ReadFile(marker); return err == nil && string(b) == version })
+		release := func() {}
+		if written {
+			release = i.hold(marker)
+		} else {
+			i.t.Error("the setup did not write its marker")
+		}
+		defer release()
+		releaseProgram()
+		if !moment {
+			<-ended
+		} else if until(func() bool {
+			left, err := os.ReadDir(filepath.Join(i.dir, "new"))
+			return err == nil && len(left) == 0
+		}) {
+			time.Sleep(2 * time.Second)
+		}
+	}()
+	code, log := i.silent(setup)
+	close(ended)
+	<-released
+	return code, log
+}
+
+// hold opens path so that others can read and write it but not delete or
+// replace it, until release.
+func (i *install) hold(path string) (release func()) {
+	p, err := windows.UTF16PtrFromString(path)
+	var h windows.Handle
+	if err == nil {
+		h, err = windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	}
+	if err != nil {
+		i.t.Errorf("cannot hold %s: %v", path, err)
+		return func() {}
+	}
+	return func() { _ = windows.CloseHandle(h) }
+}
+
 // processes lists the running programs of the install folder: name, then PIDs.
 func (i *install) processes() map[string][]uint32 {
 	found := map[string][]uint32{}
@@ -630,8 +697,15 @@ func TestInstall(t *testing.T) {
 	if p := i.processes(); appPID == 0 || len(p["cloudferry.exe"]) != 0 || i.daemonPID() != 0 {
 		t.Errorf("cut off: %v, daemon %d; want the app and no daemon", p, i.daemonPID())
 	}
-	// With the message of the app still open.
-	if code, log := i.silent(newSetup); code != 0 {
+	// With the message of the app still open. A program that holds the marker for
+	// good: the setup ends, says so in its log, and nothing syncs.
+	marker := filepath.Join(i.dir, "update.pending")
+	code, log = i.heldSetup(newSetup, newVersion, false)
+	if _, err := os.Stat(marker); code != 0 || err != nil || !strings.Contains(log, "cannot delete update.pending") {
+		t.Fatalf("the setup while the marker is held: exit %d, marker %v\n%s", code, err, log)
+	}
+	// One that holds it for a moment: the setup tries again and removes it.
+	if code, log := i.heldSetup(newSetup, newVersion, true); code != 0 {
 		t.Fatalf("the setup again: exit %d\n%s", code, log)
 	}
 	if got := i.hashes(); !maps.Equal(got, good) {

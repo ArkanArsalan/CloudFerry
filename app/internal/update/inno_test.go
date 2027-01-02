@@ -276,6 +276,14 @@ func TestRemoveLaterTriesAgain(t *testing.T) {
 	}
 }
 
+// A marker that cannot be looked for counts as there, as for "cloudferry run"
+// (cmd/cloudferry/interrupted.go).
+func TestInterruptedWhenTheMarkerCannotBeLookedFor(t *testing.T) {
+	if !Interrupted(t.TempDir() + "\x00") {
+		t.Error("a folder that cannot be read: not seen as interrupted")
+	}
+}
+
 // A replacement of the programs that did not reach its end is seen at the next
 // start: the marker is there and new files still wait.
 func TestInterrupted(t *testing.T) {
