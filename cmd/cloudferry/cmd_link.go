@@ -148,7 +148,7 @@ func cmdLink(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "Linked pair %q. Next step: run \"cloudferry run\" to keep it in sync (or \"cloudferry sync\" for one sync).\n", p.Name)
-	fmt.Fprintln(stdout, "If cloudferry is already running (terminal or service), restart it so it picks up this pair.")
+	fmt.Fprintln(stdout, "If cloudferry is already running (terminal or service), restart it"+restartHow+" so it picks up this pair.")
 	return 0
 }
 

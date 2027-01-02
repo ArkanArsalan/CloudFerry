@@ -541,7 +541,7 @@ func (s *Syncer) intake(ctx context.Context) {
 		}
 		if err != nil {
 			s.mu.Lock()
-			s.journalErr = "the change journal cannot be written: " + err.Error() + "; restart cloudferry"
+			s.journalErr = "the change journal cannot be written: " + err.Error() + "; restart cloudferry" + restartHow
 			s.mu.Unlock()
 			s.update(func(*Status) {})
 		}
@@ -634,7 +634,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 func (s *Syncer) crash(where string, v any, stack []byte) {
 	s.mu.Lock()
 	if s.crashed == "" {
-		s.crashed = fmt.Sprintf("internal error in the %s (%v): this folder is stopped until CloudFerry is restarted; please report it", where, v)
+		s.crashed = fmt.Sprintf("internal error in the %s (%v): this folder is stopped until CloudFerry is restarted"+restartHow+"; please report it", where, v)
 	}
 	s.active = false
 	s.mu.Unlock()

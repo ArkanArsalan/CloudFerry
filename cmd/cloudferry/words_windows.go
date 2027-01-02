@@ -57,8 +57,11 @@ const (
 	usageDocuments  = `%USERPROFILE%\Documents`
 	usageConfigFile = `%LOCALAPPDATA%\CloudFerry\config\config.toml`
 
-	exampleLocal   = `'~\Fedora Link'` // in the example config, as TOML: a backslash needs single quotes
-	textRestartRun = "type in PowerShell: " + engine.Program + " service stop, then open CloudFerry"
+	exampleLocal = `'~\Fedora Link'` // in the example config, as TOML: a backslash needs single quotes
+	// restartHow follows "restart CloudFerry": opening the app again does not
+	// restart the background program.
+	restartHow     = " (sign out of Windows and in again)"
+	textRestartRun = "restart CloudFerry" + restartHow
 )
 
 // What the app and the notifications say: their reader has no terminal open.

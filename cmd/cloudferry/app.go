@@ -676,7 +676,7 @@ func (g homeGuard) check(workDir string) error {
 				return fmt.Errorf("%w: pair %q is signed out of %s (or its state cannot be read); sign in first", engine.ErrCannotRun, pr.Name, cloudName(pr.Provider))
 			}
 			if st.CloudMove != nil { // D-054: never sync while a rename is unresolved
-				return fmt.Errorf("%w: pair %q has an unfinished %s folder rename; restart CloudFerry to finish it", engine.ErrCannotRun, pr.Name, cloudName(pr.Provider))
+				return fmt.Errorf("%w: pair %q has an unfinished %s folder rename; restart CloudFerry"+restartHow+" to finish it", engine.ErrCannotRun, pr.Name, cloudName(pr.Provider))
 			}
 		}
 	}

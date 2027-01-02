@@ -55,6 +55,7 @@ Logs: journalctl --user -u cloudferry -f
 
 	exampleLocal   = `"~/Fedora Link"` // in the example config, as TOML
 	textRestartRun = `restart "cloudferry run"`
+	restartHow     = "" // follows "restart CloudFerry"
 )
 
 func textMakeFolder(path string) string { return "for example \"mkdir -p " + path + "\"" }

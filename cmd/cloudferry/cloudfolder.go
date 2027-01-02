@@ -311,9 +311,9 @@ func (a *app) resolveCloudMove(p config.Pair, st pairState, log *slog.Logger) (c
 	case oldThere && !newThere && p.RemotePath == mv.Old:
 		log.Info("rolled back an unfinished rename of the "+cl+" folder: nothing had moved", "pair", p.Name, "old", mv.Old, "new", mv.New)
 	case oldThere && newThere:
-		return needsYou(fmt.Sprintf("Both %q and %q exist in "+cl+", so CloudFerry cannot tell how far the rename got. Look at both folders in "+cl+", then restart CloudFerry. Nothing syncs and nothing is deleted.", mv.Old, mv.New))
+		return needsYou(fmt.Sprintf("Both %q and %q exist in "+cl+", so CloudFerry cannot tell how far the rename got. Look at both folders in "+cl+", then restart CloudFerry"+restartHow+". Nothing syncs and nothing is deleted.", mv.Old, mv.New))
 	default:
-		return needsYou(fmt.Sprintf("Neither %q nor %q was found in "+cl+" (or the config does not name the old one). Look in "+cl+", then restart CloudFerry. Nothing syncs and nothing is deleted.", mv.Old, mv.New))
+		return needsYou(fmt.Sprintf("Neither %q nor %q was found in "+cl+" (or the config does not name the old one). Look in "+cl+", then restart CloudFerry"+restartHow+". Nothing syncs and nothing is deleted.", mv.Old, mv.New))
 	}
 	st.CloudMove = nil
 	_ = writeState(pp.State, st)
@@ -539,7 +539,7 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 	switch {
 	case e1 != nil || e2 != nil:
 		_ = b.signInError(d, errors.Join(e1, e2)) // flag only: the message below matters more
-		return false, res, fmt.Errorf(cl+" was asked to rename the folder but CloudFerry could not check the result (%v). Nothing syncs until you restart CloudFerry, which looks again; nothing was deleted", errors.Join(e1, e2))
+		return false, res, fmt.Errorf(cl+" was asked to rename the folder but CloudFerry could not check the result (%v). Nothing syncs until you restart CloudFerry"+restartHow+", which looks again; nothing was deleted", errors.Join(e1, e2))
 	case oldThere && !newThere:
 		reason := cl + " did not do it"
 		if mvErr != nil {
@@ -551,7 +551,7 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 		}
 		return true, res, fmt.Errorf("the folder could not be renamed in "+cl+": %s. Nothing was changed", reason)
 	case oldThere || !newThere:
-		return false, res, fmt.Errorf("after the rename both or neither of %q and %q exist in "+cl+". Nothing syncs and nothing was deleted; look at both folders in "+cl+", then restart CloudFerry", old, newPath)
+		return false, res, fmt.Errorf("after the rename both or neither of %q and %q exist in "+cl+". Nothing syncs and nothing was deleted; look at both folders in "+cl+", then restart CloudFerry"+restartHow, old, newPath)
 	}
 	// verified: the new folder is there and the old one is gone
 	if err := d.setMove(&cloudMove{Old: old, New: newPath, Step: "moved"}); err != nil {
@@ -559,7 +559,7 @@ func (b *daemonBackend) doRename(ctx context.Context, d *pairDaemon, old, newPat
 	}
 	res, err = a.finishCloudMove(d.pair.Name, d.workDir, old, newPath)
 	if err != nil {
-		return false, res, fmt.Errorf("the folder was renamed in "+cl+" but CloudFerry could not finish (%v). Nothing syncs until you restart CloudFerry, which finishes it", err)
+		return false, res, fmt.Errorf("the folder was renamed in "+cl+" but CloudFerry could not finish (%v). Nothing syncs until you restart CloudFerry"+restartHow+", which finishes it", err)
 	}
 	if err := b.useNewPath(d, newPath); err != nil {
 		return false, res, err

@@ -364,7 +364,7 @@ func (b *daemonBackend) LinkApply(ctx context.Context, name, token string) (_ ap
 	}); err != nil {
 		if applied {
 			// ApplyLink worked but the state file could not be written.
-			return api.Pair{}, fmt.Errorf("the link worked but its state could not be saved: %v. Restart CloudFerry and check the folder before linking again", err)
+			return api.Pair{}, fmt.Errorf("the link worked but its state could not be saved: %v. Restart CloudFerry"+restartHow+" and check the folder before linking again", err)
 		}
 		return api.Pair{}, fmt.Errorf("%w: waited too long for a running sync: %v", api.ErrUnavailable, err)
 	}
