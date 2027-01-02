@@ -26,6 +26,15 @@ const (
 	qaLocked  = "CRITICAL: Failed to load config file: unable to decrypt configuration"
 )
 
+// fakeFailingRclone fails a command while the file fail-<command> is beside it.
+func fakeFailingRclone(f fakeRun) {
+	if msg, err := os.ReadFile(f.path("fail-" + f.op())); err == nil {
+		_, _ = os.Stderr.Write(msg)
+		os.Exit(1)
+	}
+	f.passOn()
+}
+
 // qaGate wraps the daemon's rclone: while fail-<command> exists, that command
 // prints the file to stderr and exits 1. Returns the setter ("" removes it).
 func qaGate(t *testing.T, e *testEnv) func(cmd, msg string) {
@@ -35,15 +44,7 @@ func qaGate(t *testing.T, e *testEnv) func(cmd, msg string) {
 		t.Skip("rclone is not installed")
 	}
 	dir := t.TempDir()
-	script := fmt.Sprintf(`#!/bin/sh
-a1=$1; [ "$1" = --config ] && a1=$3
-if [ -e %[2]q/fail-$a1 ]; then cat %[2]q/fail-$a1 >&2; exit 1; fi
-exec %[1]s "$@"
-`, real, dir)
-	path := filepath.Join(dir, "rclone-qa")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	path := fakeProgram(t, dir, "rclone-qa", fakeSpec{Kind: "failWhen", P: map[string]string{"real": real}})
 	b, err := os.ReadFile(e.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -156,12 +157,12 @@ func TestQASignInClearedFlagIsPublished(t *testing.T) {
 	b.hub = ipc.NewHub()
 	_, live, cancel := b.hub.Subscribe(-1)
 	defer cancel()
-	answer(authFails)
+	answer(authFails...)
 	_, _ = b.CloudList(context.Background(), "t", "")
 	for len(live) > 0 {
 		<-live
 	}
-	answer("echo '[]'")
+	answer(prints("[]"))
 	if _, err := b.CloudList(context.Background(), "t", ""); err != nil {
 		t.Fatal(err)
 	}

@@ -6,16 +6,16 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
-	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 func openCopy(t *testing.T, cl *api.Client, rel string) string {
@@ -99,7 +99,7 @@ func TestCloudEditUploadConflictDiscard(t *testing.T) {
 }
 
 func TestCloudPruneKeepsChangedCopies(t *testing.T) {
-	b := fakeCloud(t, `[{"Name":"a","Size":3},{"Name":"b","Size":3},{"Name":"c","Size":3}]`, `echo old > "$3"`)
+	b := fakeCloud(t, `[{"Name":"a","Size":3},{"Name":"b","Size":3},{"Name":"c","Size":3}]`, writes("$3", "old\n"))
 	open := func(rel string) string {
 		j, err := b.CloudStartJob(t.Context(), "t", api.CloudJobRequest{Kind: api.JobOpen, Paths: []string{rel}})
 		if err != nil {
@@ -132,8 +132,7 @@ func TestCloudPruneKeepsChangedCopies(t *testing.T) {
 // A folder name with "[" in it, as a Windows user name may have, is a name and
 // not a pattern: copies there are listed, pruned and cleaned up.
 func TestCloudCopiesInAFolderWithGlobCharacters(t *testing.T) {
-	testutil.NeedsShell(t) // the fake rclone
-	b := fakeCloud(t, `[{"Name":"a","Size":3}]`, `echo old > "$3"`)
+	b := fakeCloud(t, `[{"Name":"a","Size":3}]`, writes("$3", "old\n"))
 	b.openDir = filepath.Join(t.TempDir(), "open [1]")
 	j, err := b.CloudStartJob(t.Context(), "t", api.CloudJobRequest{Kind: api.JobOpen, Paths: []string{"a"}})
 	if err != nil {
@@ -156,7 +155,7 @@ func TestCloudCopiesInAFolderWithGlobCharacters(t *testing.T) {
 }
 
 func TestCloudDeleteNeedsTheRealRemoteType(t *testing.T) {
-	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, "exit 1")
+	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, fails)
 	list := func() string {
 		l, err := b.CloudList(t.Context(), "t", "")
 		if err != nil {
@@ -174,18 +173,15 @@ func TestCloudDeleteNeedsTheRealRemoteType(t *testing.T) {
 	}
 	b2, cl := cloudEnv(t)
 	// A remote of another type than the setting says.
-	script := filepath.Join(b2.root, "rclone-icloud")
-	// The daemon runs the script meanwhile: writing it in place, or a fork while
-	// the new one is open for writing, ends in "text file busy".
-	syscall.ForkLock.RLock()
-	err := os.WriteFile(script+".new", []byte(strings.Replace(content(script), "iclouddrive", "s3", 1)), 0o700)
-	syscall.ForkLock.RUnlock()
-	if err == nil {
-		err = os.Rename(script+".new", script)
-	}
+	real, err := exec.LookPath("rclone")
 	if err != nil {
 		t.Fatal(err)
 	}
+	script := filepath.Join(b2.root, "rclone-icloud")
+	if runtime.GOOS == "windows" {
+		script += ".exe"
+	}
+	setFake(t, script, icloudTypeFake(real, "s3"))
 	if _, err := cl.CloudDeletePreview("t", []string{"out"}); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("wrong type: %v", err)
 	}

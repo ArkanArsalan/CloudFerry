@@ -52,6 +52,20 @@ func cloudEnv(t *testing.T) (*testEnv, *api.Client) {
 	return e, &api.Client{SocketPath: sock}
 }
 
+func icloudTypeFake(real, kind string) fakeSpec {
+	return fakeSpec{Kind: "icloudType", P: map[string]string{"real": real, "type": kind}}
+}
+
+// fakeICloudTypeRclone is the real rclone, except for the type it says the
+// remote has.
+func fakeICloudTypeRclone(f fakeRun) {
+	if strings.Contains(" "+f.cmd()+" ", " listremotes --long ") {
+		fmt.Println("testremote: " + f.P["type"])
+		return
+	}
+	f.passOn()
+}
+
 // reportAsICloud runs the daemon with the real rclone, except that it names the
 // private alias remote an iCloud one, as a delete needs (binProvider).
 func reportAsICloud(t *testing.T, e *testEnv) {
@@ -60,11 +74,7 @@ func reportAsICloud(t *testing.T, e *testEnv) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := filepath.Join(e.root, "rclone-icloud")
-	body := "#!/bin/sh\ncase \" $* \" in *' listremotes --long '*) echo 'testremote: iclouddrive'; exit;; esac\nexec " + real + " \"$@\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, e.root, "rclone-icloud", icloudTypeFake(real, "iclouddrive"))
 	cfg := strings.Replace(content(e.cfg), "[daemon]\n", fmt.Sprintf("[daemon]\nrclone_path = %q\n", script), 1)
 	if err := os.WriteFile(e.cfg, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
@@ -232,21 +242,49 @@ func TestCloudJobRefusesBadPaths(t *testing.T) {
 	}
 }
 
-// fakeCloud is a backend whose rclone is a shell script: lsjson answers
-// listing, copy commands run onCopy ($1 = command, $2 = source, $3 = target).
-func fakeCloud(t *testing.T, listing, onCopy string) *daemonBackend {
+// fakeCloud is a backend whose rclone answers lsjson with listing; a copy does
+// copy, whose "$3" is the target.
+func fakeCloud(t *testing.T, listing string, copy ...[]string) *daemonBackend {
+	t.Helper()
+	return fakeCloudOf(t, fakeSpec{Kind: "cloud", P: map[string]string{"listing": listing}, Steps: copy})
+}
+
+func fakeCloudOf(t *testing.T, spec fakeSpec) *daemonBackend {
 	t.Helper()
 	dir := t.TempDir()
-	script := filepath.Join(dir, "rclone")
-	body := "#!/bin/sh\ncase \"$1\" in\nlsjson) echo '" + listing + "';;\ncopy|copyto) " + onCopy + ";;\n*) exit 1;;\nesac\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, dir, "rclone", spec)
 	d := &pairDaemon{pair: config.Pair{Name: "t", Remote: "fake", Provider: "icloud"}, workDir: filepath.Join(dir, "work")}
 	a := &app{runner: &rclonecmd.Runner{RclonePath: script}}
 	return &daemonBackend{ds: []*pairDaemon{d}, onb: &onboarder{a: a, ctx: context.Background()},
 		partsDir: filepath.Join(dir, "parts"), openDir: filepath.Join(dir, "open")}
 }
+
+func fakeCloudRclone(f fakeRun) {
+	switch f.arg(1) {
+	case "lsjson":
+		fmt.Println(f.P["listing"])
+	case "copy", "copyto":
+		if f.Upload != nil && strings.HasPrefix(f.arg(3), "fake:") {
+			f.run(f.Upload)
+		} else if m := f.P["mode"]; m != "" {
+			fakeNextDownload(f, m)
+		} else {
+			f.run(f.Steps)
+		}
+	default:
+		os.Exit(1)
+	}
+}
+
+// The steps that fake copies are made of.
+func writes(path, text string) []string { return []string{"write", path, text} }
+func says(line string) []string         { return []string{"err", line} }
+func prints(line string) []string       { return []string{"out", line} }
+
+var (
+	fails  = []string{"exit", "1"}
+	sleeps = []string{"sleep", ""}
+)
 
 func jobState(b *daemonBackend, id string) api.CloudJob {
 	l, _ := b.CloudJobs("t")
@@ -260,7 +298,7 @@ func jobState(b *daemonBackend, id string) api.CloudJob {
 
 func TestCloudDownloadCancelLeavesNothing(t *testing.T) {
 	b := fakeCloud(t, `[{"Name":"big","Size":100,"IsDir":false}]`,
-		`echo half > "$3"; echo '{"stats":{"bytes":40,"transferring":[{"name":"big"}]}}' >&2; exec sleep 30`)
+		writes("$3", "half\n"), says(`{"stats":{"bytes":40,"transferring":[{"name":"big"}]}}`), sleeps)
 	dest := t.TempDir()
 	req := api.CloudJobRequest{Kind: api.JobDownload, Paths: []string{"big"}, Dest: dest}
 	j, err := b.CloudStartJob(context.Background(), "t", req)
@@ -288,7 +326,7 @@ func TestCloudDownloadCancelLeavesNothing(t *testing.T) {
 }
 
 func TestCloudJobAuthFailure(t *testing.T) {
-	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, `echo "Failed to create file system: 401 Unauthorized: invalid_grant" >&2; exit 1`)
+	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, says("Failed to create file system: 401 Unauthorized: invalid_grant"), fails)
 	j, err := b.CloudStartJob(context.Background(), "t", api.CloudJobRequest{Kind: api.JobDownload, Paths: []string{"f"}, Dest: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

@@ -23,10 +23,7 @@ import (
 // sizes that go from -1 to known, and the top-level files; hidden folders never.
 func TestHomeModeAddPairAndList(t *testing.T) {
 	root := t.TempDir()
-	fake := filepath.Join(root, "rclone")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fakeProgram(t, root, "rclone", fakeSpec{Kind: "script", Steps: [][]string{{"exit", "3"}}})
 	env := config.Env{
 		Dirs:         config.Dirs{Home: filepath.Join(root, "h"), Config: filepath.Join(root, "c"), State: filepath.Join(root, "s"), Data: filepath.Join(root, "d"), Runtime: filepath.Join(root, "r")},
 		Providers:    provider.Names(),

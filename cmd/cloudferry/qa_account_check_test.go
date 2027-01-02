@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
@@ -69,10 +68,7 @@ func TestQAAccountCLIUnknownRecordsStayUnknownAfterAbandonedSignIn(t *testing.T)
 	if err := os.WriteFile(r.conf, []byte(qaNoSectionConf), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fake := filepath.Join(t.TempDir(), "rclone")
-	if err := os.WriteFile(fake, []byte(fakeRcloneScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fake := fake2FA(t, t.TempDir())
 	pr, _ := provider.Get("icloud")
 	try := func(answer func(loginQuestion) (string, error)) error {
 		st, err := readState(r.state)
@@ -148,9 +144,7 @@ func TestQAAccountSwitchBackBeforeSignInKeepsFolders(t *testing.T) {
 	if err := r.b.SyncNow("x"); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("sync while signed out: %v", err)
 	}
-	if err := os.WriteFile(r.rclone, []byte(fakeRcloneScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	setFake(t, r.rclone, fakeSpec{Kind: "answer2FA"})
 	st, err := r.b.LoginStart(ctx, "x", api.LoginStartRequest{AppleID: "me@example.com", Password: "pw"})
 	if err == nil && !st.Done {
 		st, err = r.b.LoginContinue(ctx, "x", api.LoginContinueRequest{State: st.State, Answer: "123456"})

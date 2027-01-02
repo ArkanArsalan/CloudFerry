@@ -121,7 +121,7 @@ func TestCloudDeleteNeedsAFreshTokenOnce(t *testing.T) {
 }
 
 func TestCloudDeleteNotOfferedWithoutBin(t *testing.T) {
-	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, "exit 1")
+	b := fakeCloud(t, `[{"Name":"f","Size":1,"IsDir":false}]`, fails)
 	b.ds[0].pair.Provider = "rclone"
 	if _, err := b.CloudDeletePreview(t.Context(), "t", api.CloudDeletePreviewRequest{Paths: []string{"f"}}); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("%v", err)
@@ -129,7 +129,7 @@ func TestCloudDeleteNotOfferedWithoutBin(t *testing.T) {
 }
 
 func TestCloudWriteWaitsForSync(t *testing.T) {
-	b := fakeCloud(t, `[]`, "exit 1")
+	b := fakeCloud(t, `[]`, fails)
 	d := b.ds[0]
 	sd, _ := stubDaemon(t, "t", engine.Result{Outcome: engine.OK})
 	d.s = sd.s

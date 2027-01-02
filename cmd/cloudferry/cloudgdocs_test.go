@@ -72,26 +72,34 @@ func (f *gdriveFake) changes() []string {
 	})
 }
 
+// fakeGdriveListRclone lists what the test put beside it, and logs every call.
+func fakeGdriveListRclone(f fakeRun) {
+	f.logCall(f.P["log"])
+	switch f.arg(1) {
+	case "lsjson":
+		suf := ""
+		if strings.Contains(" "+f.cmd()+" ", " -R ") {
+			suf = "_R"
+		}
+		b, err := os.ReadFile(f.path(strings.NewReplacer(":", ".", "/", ".").Replace(f.arg(3)) + suf))
+		if err != nil {
+			os.Exit(3)
+		}
+		_, _ = os.Stdout.Write(b)
+	case "backend":
+		fmt.Println(`{"Features":{"DirMove":true}}`)
+	case "copyto":
+		if filepath.IsAbs(f.arg(3)) {
+			writeOrDie(f.arg(3), "data\n")
+		}
+	}
+}
+
 func newGdriveFake(t *testing.T, provider string) *gdriveFake {
 	t.Helper()
 	dir := t.TempDir()
 	f := &gdriveFake{t: t, dir: dir, logf: filepath.Join(dir, "log")}
-	script := filepath.Join(dir, "rclone")
-	body := fmt.Sprintf(`#!/bin/sh
-echo "$@" >> %q
-case "$1" in
-lsjson)
-  suf=; case " $* " in *" -R "*) suf=_R;; esac
-  f=%q/$(echo "$3" | tr ':/' '..')$suf
-  [ -f "$f" ] || exit 3
-  cat "$f";;
-backend) echo '{"Features":{"DirMove":true}}';;
-copyto) case "$3" in /*) echo data > "$3";; esac;;
-esac
-`, f.logf, dir)
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, dir, "rclone", fakeSpec{Kind: "gdrive", P: map[string]string{"log": f.logf}})
 	d := &pairDaemon{pair: config.Pair{Name: "t", Remote: "fake", OwnRemote: true, Provider: provider, RemotePath: "CF"},
 		workDir: filepath.Join(dir, "work")}
 	a := &app{runner: &rclonecmd.Runner{RclonePath: script}}
@@ -346,10 +354,8 @@ func TestGoogleDriveSyncNeverAsksForDocuments(t *testing.T) {
 		t.Skip("rclone is not installed")
 	}
 	e := newTestEnv(t)
-	log, wrapper := filepath.Join(e.root, "calls.log"), filepath.Join(e.root, "rclone-wrapper")
-	if err := os.WriteFile(wrapper, fmt.Appendf(nil, "#!/bin/sh\necho \"$@\" >> %q\nexec %q \"$@\"\n", log, real), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	log := filepath.Join(e.root, "calls.log")
+	wrapper := fakeProgram(t, e.root, "rclone-wrapper", fakeSpec{Kind: "record", P: map[string]string{"real": real, "log": log}})
 	writeFile(t, e.cfg, fmt.Sprintf("[daemon]\nrclone_path = %q\n\n[[pair]]\nname = \"t\"\nlocal = %q\nprovider = \"gdrive\"\nremote_path = \"CF\"\n", wrapper, e.local))
 	s, code := loadSetup("t", e.cfg, os.Stderr)
 	if code != 0 {
@@ -448,6 +454,16 @@ func TestCloudEditNeverReplacesGoogleDoc(t *testing.T) {
 	}
 }
 
+// fakeDocListRclone is the real rclone, except that a listing with documents
+// shows one.
+func fakeDocListRclone(f fakeRun) {
+	if strings.Contains(" "+f.cmd()+" ", " "+f.P["flag"]+" ") {
+		fmt.Println(`[{"Name":"Plan.docx","Size":-1,"IsDir":false}]`)
+		return
+	}
+	f.passOn()
+}
+
 // Renaming or switching the cloud folder does not take the name of a document.
 func TestCloudFolderNameHeldByGoogleDoc(t *testing.T) {
 	e, cloud := homeModeEnv(t)
@@ -456,11 +472,7 @@ func TestCloudFolderNameHeldByGoogleDoc(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The real rclone, except that listings with documents show one, "Plan".
-	script := filepath.Join(e.root, "rclone-gdocs")
-	writeFile(t, script, "#!/bin/sh\ncase \" $* \" in *' "+docFlag+" '*) echo '[{\"Name\":\"Plan.docx\",\"Size\":-1,\"IsDir\":false}]'; exit;; esac\nexec "+real+" \"$@\"\n")
-	if err := os.Chmod(script, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, e.root, "rclone-gdocs", fakeSpec{Kind: "docList", P: map[string]string{"real": real, "flag": docFlag}})
 	writeFile(t, e.cfg, strings.Replace(content(e.cfg), "[daemon]\n", fmt.Sprintf("[daemon]\nrclone_path = %q\n", script), 1))
 	e.asDrive(t)
 	stop, sock := e.startDaemon(t)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"testing"
 	"time"
@@ -26,11 +27,7 @@ func TestM01DaemonStopsWithinSystemdTimeoutWhenRcloneIgnoresSIGTERM(t *testing.T
 		t.Skip("no rclone")
 	}
 	flag := filepath.Join(e.root, "bisync-started")
-	wrapper := filepath.Join(e.root, "rclone-wrapper.sh")
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = bisync ]; then\n  : > %q\n  trap '' TERM\n  exec sleep 300\nfi\nexec %q \"$@\"\n", flag, real)
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	wrapper := fakeProgram(t, e.root, "rclone-wrapper", fakeSpec{Kind: "stuck", P: map[string]string{"real": real, "flag": flag}})
 	body := fmt.Sprintf("[daemon]\nrclone_config = %q\nrclone_path = %q\n\n[[pair]]\nname = \"t\"\nlocal = %q\nprovider = \"icloud\"\nremote = \"testremote\"\nremote_path = \"CF\"\ndebounce = \"1s\"\nmax_wait = \"2s\"\n", e.rc, wrapper, e.local)
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -62,4 +59,16 @@ func TestM01DaemonStopsWithinSystemdTimeoutWhenRcloneIgnoresSIGTERM(t *testing.T
 	case <-time.After(50 * time.Second):
 		t.Fatal("run did not stop within 50 s")
 	}
+}
+
+// fakeStuckRclone is the real rclone, except that a bisync says so in the flag
+// file and then does not end when asked to.
+func fakeStuckRclone(f fakeRun) {
+	if f.arg(1) != "bisync" {
+		f.passOn()
+		return
+	}
+	signal.Notify(make(chan os.Signal, 1), stopSignal()) // taken and never read
+	writeOrDie(f.P["flag"], "")
+	time.Sleep(5 * time.Minute)
 }

@@ -46,6 +46,9 @@ func (s *testStore) Delete(context.Context, string) error { return nil }
 
 // TestMain keeps every test away from the real Secret Service and systemctl.
 func TestMain(m *testing.M) {
+	if runFake() {
+		return
+	}
 	if testutil.ProgramName() == "rclone-stop" {
 		rcloneToStop()
 		return
@@ -88,10 +91,7 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
-	script := filepath.Join(dir, "pass.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho KEYVALUE\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeProgram(t, dir, "pass", fakeSpec{Kind: "script", Steps: [][]string{prints("KEYVALUE")}})
 	cfg := filepath.Join(dir, "rclone.conf")
 	if err := os.WriteFile(cfg, []byte("[other]\ntype = local\n"), 0o600); err != nil {
 		t.Fatal(err)

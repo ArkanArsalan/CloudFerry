@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -29,51 +30,69 @@ import (
 
 const qaODToken = "QA-SECRET-ACCESS-TOKEN"
 
-// qaODRclone plays the OneDrive questions for any remote name, and rclone's
-// "config encryption" with a reversible base64 body. "mode" beside the script
+// fakeQAOneDriveRclone plays the OneDrive questions for any remote name, and
+// rclone's "config encryption" with a reversible base64 body. "mode" beside it
 // chooses what happens while the browser is open.
-const qaODRclone = `#!/bin/sh
-d="${0%/*}"
-echo "$@" >> "$d/calls.log"
-cfg="$2"
-mode=$(cat "$d/mode" 2>/dev/null)
-enc() { { printf '# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\n'; base64 "$cfg"; } > "$cfg.enc" && mv "$cfg.enc" "$cfg"; }
-dec() { tail -n +4 "$cfg" | base64 -d > "$cfg.plain" && mv "$cfg.plain" "$cfg"; }
-# Like rclone, keep an encrypted config encrypted while changing it.
-case "$*" in
-*"config encryption"*) ;;
-*"config create"*|*"config update"*)
-  if grep -q RCLONE_ENCRYPT_V0 "$cfg" 2>/dev/null; then : > "$d/encrypted"; dec; trap enc EXIT; fi ;;
-esac
-ask() { printf '{"State":"S-%s","Option":{"Name":"%s","Default":%s},"Error":""}\n' "$1" "$1" "$2"; }
-case "$*" in
-*"config encryption remove"*)
-  dec ;;
-*"config encryption set"*)
-  enc ;;
-*"config create"*)
-  name=$(echo "$*" | sed 's/.*config create \([^ ]*\) .*/\1/')
-  echo "$name" > "$d/name"
-  [ -f "$cfg" ] || : > "$cfg"
-  awk -v s="[$name]" '/^\[/{skip=($0==s)} !skip' "$cfg" > "$cfg.new"
-  printf '[%s]\ntype = onedrive\n' "$name" >> "$cfg.new"; mv "$cfg.new" "$cfg"
-  ask config_is_local true ;;
-*"--state S-config_is_local --result true"*)
-  echo "NOTICE: Please go to the following link: http://127.0.0.1:53682/auth?state=QaState_1" >&2
-  case "$mode" in
-  hang) trap - EXIT; grep -q RCLONE_ENCRYPT_V0 "$cfg" || { [ -f "$d/encrypted" ] && enc; }; exec sleep 30 ;;
-  busy) echo "failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use" >&2; exit 2 ;;
-  denied) echo "No code returned by remote server: access_denied: {\"refresh_token\": \"` + qaODToken + `\"}" >&2; exit 2 ;;
-  esac
-  printf 'token = {"access_token":"` + qaODToken + `"}\n' >> "$cfg"
-  ask config_type '"onedrive"' ;;
-*"--state S-config_type"*) ask config_driveid '"DRIVE-QA"' ;;
-*"--state S-config_driveid"*) printf 'drive_id = DRIVE-QA\n' >> "$cfg"; ask config_drive_ok true ;;
-*"--state S-config_drive_ok"*) echo '{"State":"","Option":null,"Error":""}' ;;
-*lsjson*|*lsd*) echo '[]' ;;
-*) : ;;
-esac
-`
+func fakeQAOneDriveRclone(f fakeRun) {
+	f.logCall(f.path("calls.log"))
+	cfg, mode := f.arg(2), strings.TrimSpace(f.read("mode"))
+	// Like rclone, keep an encrypted config encrypted while changing it.
+	encryptAgain := false
+	defer func() {
+		if encryptAgain {
+			encryptFake(cfg)
+		}
+	}()
+	if !f.has("config encryption") && f.has("config create", "config update") && isEncrypted(cfg) {
+		writeOrDie(f.path("encrypted"), "")
+		decryptFake(cfg)
+		encryptAgain = true
+	}
+	switch {
+	case f.has("config encryption remove"):
+		decryptFake(cfg)
+	case f.has("config encryption set"):
+		encryptFake(cfg)
+	case f.has("config create"):
+		_, after, _ := strings.Cut(f.cmd(), "config create ")
+		name, _, _ := strings.Cut(after, " ")
+		writeOrDie(f.path("name"), name+"\n")
+		b, _ := os.ReadFile(cfg)
+		replaceText(cfg, withoutSection(string(b), name)+"["+name+"]\ntype = onedrive\n")
+		ask("config_is_local", "true")
+	case f.has("--state S-config_is_local --result true"):
+		fmt.Fprintln(os.Stderr, "NOTICE: Please go to the following link: http://127.0.0.1:53682/auth?state=QaState_1")
+		switch mode {
+		case "hang":
+			if !isEncrypted(cfg) && exists(f.path("encrypted")) {
+				encryptFake(cfg)
+			}
+			encryptAgain = false
+			time.Sleep(30 * time.Second)
+		case "busy", "denied":
+			msg := "failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use"
+			if mode == "denied" {
+				msg = `No code returned by remote server: access_denied: {"refresh_token": "` + qaODToken + `"}`
+			}
+			if encryptAgain {
+				encryptFake(cfg)
+			}
+			die(2, msg)
+		default:
+			appendFile(cfg, `token = {"access_token":"`+qaODToken+`"}`+"\n")
+			ask("config_type", `"onedrive"`)
+		}
+	case f.has("--state S-config_type"):
+		ask("config_driveid", `"DRIVE-QA"`)
+	case f.has("--state S-config_driveid"):
+		appendFile(cfg, "drive_id = DRIVE-QA\n")
+		ask("config_drive_ok", "true")
+	case f.has("--state S-config_drive_ok"):
+		fmt.Println(signInDone)
+	case f.has("lsjson", "lsd"):
+		fmt.Println("[]")
+	}
+}
 
 // qaODRig is a daemon serving one linked home pair "t" with folder Docs on.
 type qaODRig struct {
@@ -82,6 +101,7 @@ type qaODRig struct {
 	a                                 *app
 	d                                 *pairDaemon
 	fakeDir, conf, state, cfgPath     string
+	fake                              string // the fake rclone in fakeDir
 	workDir, record, filters, journal string
 	logs                              *lockedBuf
 }
@@ -121,8 +141,8 @@ func newQAODRig(t *testing.T, cloud, conf string) *qaODRig {
 	}
 	r := &qaODRig{fakeDir: t.TempDir(), cfgPath: filepath.Join(root, "config.toml"),
 		conf: filepath.Join(root, "own", "rclone.conf"), logs: &lockedBuf{}}
-	fake := filepath.Join(r.fakeDir, "rclone")
-	qaWrite(t, fake, qaODRclone, 0o755)
+	fake := fakeProgram(t, r.fakeDir, "rclone", fakeSpec{Kind: "oneDriveQA"})
+	r.fake = fake
 	qaWrite(t, r.conf, conf, 0o600)
 	pr, _ := provider.Get(cloud)
 	pair := config.Pair{Name: "t", Provider: cloud, Remote: remote, RemotePath: "Fedora Link", OwnRemote: true, HomeMode: true,

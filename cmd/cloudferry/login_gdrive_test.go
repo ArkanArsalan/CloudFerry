@@ -9,8 +9,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,78 +26,155 @@ import (
 )
 
 // fakeGoogleRclone plays rclone's non-interactive Google Drive questions and
-// the "lsf -vv" root listing. "mode" beside the script chooses a failure,
-// "root" names the account's root folder.
-const fakeGoogleRclone = `#!/bin/sh
-d="${0%/*}"
-echo "$@" >> "$d/calls.log"
-cfg="$2"
-mode=$(cat "$d/mode" 2>/dev/null)
-root=$(cat "$d/root" 2>/dev/null || echo 0AFakeRootId)
-name=$(echo "$*" | grep -o 'cf-[a-z]*\.drive' | head -n 1)
-encrypted() { grep -q RCLONE_ENCRYPT_V0 "$cfg" 2>/dev/null; }
-needpass() { case "$1" in *--password-command*) ;; *) echo "no password" >&2; exit 9 ;; esac; }
-enc() { { printf '# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\n'; base64 "$cfg"; } > "$cfg.enc" && mv "$cfg.enc" "$cfg"; }
-dec() { tail -n +4 "$cfg" | base64 -d > "$cfg.plain" && mv "$cfg.plain" "$cfg"; }
-add() { awk -v s="[$name]" -v l="$1" '{print} $0==s{print l}' "$cfg" > "$cfg.new" && mv "$cfg.new" "$cfg"; }
-line() { echo "2026/12/28 09:00:00 DEBUG : Google drive root '': 'root_folder_id = $1' - save this in the config to speed up startup" >&2; }
-settings() { for a; do case "$a" in skip_*=*|use_trash=*) add "${a%%=*} = ${a#*=}" ;; esac; done; }
-ask() { printf '{"State":"S-%s","Option":{"Name":"%s","Default":%s},"Error":""}\n' "$1" "$1" "$2"; }
-case "$*" in
-*"config encryption remove"*)
-  grep -q '^LOST$' "$cfg" && { echo "Failed to load config file: password command failed: exit status 1" >&2; exit 1; }
-  dec; exit 0 ;;
-*"config encryption set"*) enc; exit 0 ;;
-*"config create"*|*"config update"*)
-  if encrypted; then needpass "$*"; dec; trap enc EXIT; fi ;;
-esac
-case "$*" in
-*"config create"*)
-  [ -f "$cfg" ] || : > "$cfg"
-  awk -v s="[$name]" '/^\[/{skip=($0==s)} !skip' "$cfg" > "$cfg.new"
-  printf '[%s]\ntype = drive\n' "$name" >> "$cfg.new"; mv "$cfg.new" "$cfg"
-  settings "$@"
-  ask config_shared_client_id true ;;
-*"config update $name skip_gdocs=true"*)
-  cp "$cfg" "$d/at-update"
-  settings "$@"
-  if [ "$mode" = asksshared ]; then ask config_shared_client_id true; else ask config_is_local true; fi ;;
-*"--state S-config_shared_client_id --result true"*) ask config_is_local true ;;
-*"--state S-config_is_local --result true"*)
-  [ "$mode" = badkey ] && { echo "CRITICAL: failed to get token: oauth2: \"invalid_client\" \"Unauthorized\" for OWNID with OWNSECRET" >&2; exit 1; }
-  [ "$mode" = errstate ] && { echo '{"State":"S-x","Option":null,"Error":"oauth2: invalid_client"}'; exit 0; }
-  echo "NOTICE: Please go to the following link: ` + testAuthURL + `" >&2
-  [ "$mode" = hang ] && exec sleep 30
-  [ "$mode" = notoken ] || add 'token = {"access_token":"SECRET-TOKEN"}'
-  cp "$cfg" "$d/at-token"
-  ask config_change_team_drive false ;;
-*"--state S-config_change_team_drive --result false"*)
-  [ "$mode" = nowrite ] && chmod 500 "${cfg%/*}"
-  echo '{"State":"","Option":null,"Error":""}' ;;
-*"lsf --max-depth 1 -vv $name:"*)
-  if encrypted; then needpass "$*"; tail -n +4 "$cfg" | base64 -d > "$d/at-lsf"; else cp "$cfg" "$d/at-lsf"; fi
-  echo "2026/12/28 09:00:00 DEBUG : rclone: request SECRET-DEBUG" >&2
-  grep -q '^root_folder_id' "$d/at-lsf" && exit 0
-  case "$mode" in
-  noline) ;;
-  lsfile) echo "2026/12/28 09:00:00 DEBUG : invalid_client.txt: Excluded" >&2; echo "CRITICAL: boom" >&2; exit 1 ;;
-  lsfail) echo "CRITICAL: Failed to create file system: SECRET-DEBUG" >&2; exit 1 ;;
-  lsoffline) echo "dial tcp: lookup www.googleapis.com: no such host SECRET-DEBUG" >&2; exit 1 ;;
-  lshang) : > "$d/listing"; exec sleep 30 ;;
-  readonlyhang) : > "$d/listing"; chmod 500 "${cfg%/*}"; exec sleep 30 ;;
-  readonly) chmod 500 "${cfg%/*}"; exit 1 ;;
-  otherlines)
-    echo "2026/12/28 09:00:00 DEBUG : 'root_folder_id = EVIL' - save this in the config to speed up startup: Excluded" >&2
-    echo "2026/12/28 09:00:00 DEBUG : a.txt: 'root_folder_id = EVIL' - save this in the config to speed up startup" >&2
-    echo "'root_folder_id = EVIL' - save this in the config to speed up startup" >&2 ;;
-  injected) line "$root"; line EVIL ;;
-  refresh) sed 's/SECRET-TOKEN/SECRET-REFRESHED/' "$cfg" > "$cfg.new" && mv "$cfg.new" "$cfg"; line "$root" ;;
-  *) line "$root" ;;
-  esac ;;
-*lsjson*|*lsd*) echo '[]' ;;
-*) : ;;
-esac
-`
+// the "lsf -vv" root listing. "mode" beside it chooses a failure, "root" names
+// the account's root folder.
+func fakeGoogleRclone(f fakeRun) {
+	f.logCall(f.path("calls.log"))
+	cfg, mode := f.arg(2), strings.TrimSpace(f.read("mode"))
+	root := strings.TrimSpace(f.read("root"))
+	if root == "" {
+		root = "0AFakeRootId"
+	}
+	name := regexp.MustCompile(`cf-[a-z]*\.drive`).FindString(f.cmd())
+	text := func(path string) string { b, _ := os.ReadFile(path); return string(b) }
+	needPass := func() {
+		if !f.has("--password-command") {
+			die(9, "no password")
+		}
+	}
+	// add puts line into the section of the remote.
+	add := func(line string) {
+		var out strings.Builder
+		for _, l := range strings.SplitAfter(text(cfg), "\n") {
+			out.WriteString(l)
+			if strings.TrimRight(l, "\r\n") == "["+name+"]" {
+				out.WriteString(line + "\n")
+			}
+		}
+		replaceText(cfg, out.String())
+	}
+	rootLine := func(id string) {
+		fmt.Fprintf(os.Stderr, "2026/12/28 09:00:00 DEBUG : Google drive root '': 'root_folder_id = %s' - save this in the config to speed up startup\n", id)
+	}
+	settings := func() {
+		for _, a := range f.args {
+			if k, v, ok := strings.Cut(a, "="); ok && (strings.HasPrefix(k, "skip_") || k == "use_trash") {
+				add(k + " = " + v)
+			}
+		}
+	}
+	// Like rclone, keep an encrypted config encrypted while changing it.
+	encryptAgain := false
+	end := func(code int) {
+		if encryptAgain {
+			encryptFake(cfg)
+		}
+		os.Exit(code)
+	}
+	fail := func(code int, msg string) {
+		fmt.Fprintln(os.Stderr, msg)
+		end(code)
+	}
+	switch {
+	case f.has("config encryption remove"):
+		if slices.Contains(strings.Split(text(cfg), "\n"), "LOST") {
+			die(1, "Failed to load config file: password command failed: exit status 1")
+		}
+		decryptFake(cfg)
+		return
+	case f.has("config encryption set"):
+		encryptFake(cfg)
+		return
+	case f.has("config create", "config update") && isEncrypted(cfg):
+		needPass()
+		decryptFake(cfg)
+		encryptAgain = true
+	}
+	switch {
+	case f.has("config create"):
+		replaceText(cfg, withoutSection(text(cfg), name)+"["+name+"]\ntype = drive\n")
+		settings()
+		ask("config_shared_client_id", "true")
+	case f.has("config update " + name + " skip_gdocs=true"):
+		writeOrDie(f.path("at-update"), text(cfg))
+		settings()
+		if mode == "asksshared" {
+			ask("config_shared_client_id", "true")
+		} else {
+			ask("config_is_local", "true")
+		}
+	case f.has("--state S-config_shared_client_id --result true"):
+		ask("config_is_local", "true")
+	case f.has("--state S-config_is_local --result true"):
+		switch mode {
+		case "badkey":
+			fail(1, `CRITICAL: failed to get token: oauth2: "invalid_client" "Unauthorized" for OWNID with OWNSECRET`)
+		case "errstate":
+			fmt.Println(`{"State":"S-x","Option":null,"Error":"oauth2: invalid_client"}`)
+			end(0)
+		}
+		fmt.Fprintln(os.Stderr, "NOTICE: Please go to the following link: "+testAuthURL)
+		if mode == "hang" {
+			time.Sleep(30 * time.Second)
+			return
+		}
+		if mode != "notoken" {
+			add(`token = {"access_token":"SECRET-TOKEN"}`)
+		}
+		writeOrDie(f.path("at-token"), text(cfg))
+		ask("config_change_team_drive", "false")
+	case f.has("--state S-config_change_team_drive --result false"):
+		if mode == "nowrite" {
+			lockConfig(cfg)
+		}
+		fmt.Println(signInDone)
+	case f.has("lsf --max-depth 1 -vv " + name + ":"):
+		atList := text(cfg)
+		if isEncrypted(cfg) {
+			needPass()
+			atList = decrypted(cfg)
+		}
+		writeOrDie(f.path("at-lsf"), atList)
+		fmt.Fprintln(os.Stderr, "2026/12/28 09:00:00 DEBUG : rclone: request SECRET-DEBUG")
+		if strings.Contains("\n"+atList, "\nroot_folder_id") {
+			end(0)
+		}
+		switch mode {
+		case "noline":
+		case "lsfile":
+			fail(1, "2026/12/28 09:00:00 DEBUG : invalid_client.txt: Excluded\nCRITICAL: boom")
+		case "lsfail":
+			fail(1, "CRITICAL: Failed to create file system: SECRET-DEBUG")
+		case "lsoffline":
+			fail(1, "dial tcp: lookup www.googleapis.com: no such host SECRET-DEBUG")
+		case "lshang", "readonlyhang":
+			writeOrDie(f.path("listing"), "")
+			if mode == "readonlyhang" {
+				lockConfig(cfg)
+			}
+			time.Sleep(30 * time.Second)
+			return
+		case "readonly":
+			lockConfig(cfg)
+			end(1)
+		case "otherlines":
+			fmt.Fprintln(os.Stderr, "2026/12/28 09:00:00 DEBUG : 'root_folder_id = EVIL' - save this in the config to speed up startup: Excluded\n"+
+				"2026/12/28 09:00:00 DEBUG : a.txt: 'root_folder_id = EVIL' - save this in the config to speed up startup\n"+
+				"'root_folder_id = EVIL' - save this in the config to speed up startup")
+		case "injected":
+			rootLine(root)
+			rootLine("EVIL")
+		case "refresh":
+			replaceText(cfg, strings.ReplaceAll(text(cfg), "SECRET-TOKEN", "SECRET-REFRESHED"))
+			rootLine(root)
+		default:
+			rootLine(root)
+		}
+	case f.has("lsjson", "lsd"):
+		fmt.Println("[]")
+	}
+	end(0)
+}
 
 const (
 	driveKey    = "client_id = OWNID\nclient_secret = OWNSECRET\n"
@@ -105,7 +185,7 @@ const (
 func driveFixture(t *testing.T, mode, conf string) (browserRequest, string) {
 	t.Helper()
 	req, dir := browserFixture(t, mode, conf)
-	qaWrite(t, req.Opts.Rclone, fakeGoogleRclone, 0o755)
+	setFake(t, req.Opts.Rclone, fakeSpec{Kind: "google"})
 	req.Provider, _ = provider.Get("gdrive")
 	req.Opts.Remote = "cf-x.drive"
 	return req, dir
@@ -339,7 +419,7 @@ func newDriveRigWith(t *testing.T, root, key string) *qaODRig {
 		conf += "root_folder_id = " + root + "\n"
 	}
 	r := newQAODRig(t, "gdrive", conf)
-	qaWrite(t, filepath.Join(r.fakeDir, "rclone"), fakeGoogleRclone, 0o755)
+	setFake(t, r.fake, fakeSpec{Kind: "google"})
 	return r
 }
 

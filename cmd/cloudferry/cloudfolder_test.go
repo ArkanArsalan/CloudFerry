@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,6 +134,16 @@ func TestCloudFolderRenameRefusals(t *testing.T) {
 	}
 }
 
+// fakeNoDirMoveRclone is the real rclone for a cloud that cannot move a folder
+// in one step.
+func fakeNoDirMoveRclone(f fakeRun) {
+	if slices.Contains(f.args, "features") {
+		fmt.Println(`{"Features":{"DirMove":false}}`)
+		return
+	}
+	f.passOn()
+}
+
 // Without a one-step server-side directory move, rename is refused with its own code.
 func TestCloudFolderRenameUnsupported(t *testing.T) {
 	e, cloud := homeModeEnv(t)
@@ -140,10 +152,7 @@ func TestCloudFolderRenameUnsupported(t *testing.T) {
 		t.Skip("rclone is not installed")
 	}
 	bin := t.TempDir()
-	script := "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = features ]; then echo '{\"Features\":{\"DirMove\":false}}'; exit 0; fi; done\nexec " + rc + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "rclone"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fakeProgram(t, bin, "rclone", fakeSpec{Kind: "noDirMove", P: map[string]string{"real": rc}})
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	stop, sock := e.startDaemon(t)
 	defer stop()
