@@ -168,6 +168,16 @@ var replaceCopy = fsutil.ReplaceReadOnly
 
 var errCopyChanged = errors.New("the copy changed")
 
+// hashCopy hashes a copy without a record; tests change the copy first.
+var hashCopy = func(p string) (string, error) { return hashFile(p, io.Discard) }
+
+// changedCopy is what installCopy returns for a copy that is not disposable:
+// nil, for the changes it holds are kept, or why it cannot be read.
+func changedCopy(final string) error {
+	_, err := hashFile(final, io.Discard)
+	return err
+}
+
 // installCopy puts the downloaded part in place as a tracked, writable copy,
 // unless the copy there holds changes. The new file stays read-only until its
 // record is written, so a crash never leaves a writable file with a wrong one.
@@ -190,19 +200,25 @@ func (b *daemonBackend) installCopy(part, dir, final string, rec editRecord) err
 		old = &r
 	}
 	if !disposable(final, old) {
-		return nil // changed while we downloaded
+		return changedCopy(final) // changed while we downloaded
 	}
 	seen, release, err := holdCopy(final, old)
+	if errors.Is(err, errCopyChanged) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	// A save between a check and its rename, through a handle opened before
 	// holdCopy or by renaming a file over the copy, cannot be seen.
 	err = replaceCopy(part, final, func() error {
-		if !disposable(final, seen) {
-			return errCopyChanged
+		if disposable(final, seen) {
+			return nil
 		}
-		return nil
+		if err := changedCopy(final); err != nil {
+			return err
+		}
+		return errCopyChanged
 	})
 	if errors.Is(err, errCopyChanged) {
 		return release() // saved while we waited for the file: keep that
@@ -232,9 +248,14 @@ func holdCopy(final string, old *editRecord) (seen *editRecord, release func() e
 	}
 	seen = old
 	if seen == nil {
-		sum, err := hashFile(final, io.Discard)
+		sum, err := hashCopy(final)
 		if err != nil {
 			return nil, nil, err
+		}
+		// Read-only after the hash too, or an edit made meanwhile would be
+		// taken for what the copy held before.
+		if !disposable(final, nil) {
+			return nil, nil, errCopyChanged
 		}
 		seen = &editRecord{SHA256: sum}
 	}
