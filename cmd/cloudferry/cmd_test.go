@@ -148,7 +148,7 @@ func TestMissingAndInvalidConfig(t *testing.T) {
 			t.Errorf("%v: code=%d stderr=%q", args, code, errs)
 		}
 	}
-	bad := "[[pair]]\nname = \"BAD NAME\"\nlocal = \"" + e.local + "\"\nprovider = \"nope\"\nremote = \"r\"\n"
+	bad := fmt.Sprintf("[[pair]]\nname = \"BAD NAME\"\nlocal = %q\nprovider = \"nope\"\nremote = \"r\"\n", e.local)
 	if err := os.WriteFile(e.cfg, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -233,8 +233,8 @@ func TestScrubTokens(t *testing.T) {
 func TestCLILoginOneDrive(t *testing.T) {
 	_, dir := browserFixture(t, "", "")
 	e := newTestEnv(t)
-	body := "[daemon]\nrclone_path = \"" + filepath.Join(dir, "rclone") + "\"\n\n[[pair]]\nname = \"x\"\nlocal = \"" +
-		e.local + "\"\nprovider = \"onedrive\"\n"
+	body := fmt.Sprintf("[daemon]\nrclone_path = %q\n\n[[pair]]\nname = \"x\"\nlocal = %q\nprovider = %q\n",
+		filepath.Join(dir, "rclone"), e.local, "onedrive")
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestRemoteNamesAndFilters(t *testing.T) {
 	env.Dirs = config.Dirs{Home: home, Config: home + "/c", State: home + "/s", Data: home + "/d", Runtime: home + "/r"}
 	env.CheckSyncDir = func(string) error { return nil }
 	parse := func(prov string) config.Pair {
-		c, err := config.Parse([]byte("[[pair]]\nname = \"x\"\nlocal = \""+home+"/sync\"\nprovider = \""+prov+"\"\n"), env)
+		c, err := config.Parse(fmt.Appendf(nil, "[[pair]]\nname = \"x\"\nlocal = %q\nprovider = %q\n", home+"/sync", prov), env)
 		if err != nil {
 			t.Fatal(err)
 		}

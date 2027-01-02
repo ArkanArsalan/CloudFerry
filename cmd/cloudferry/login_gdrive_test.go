@@ -532,7 +532,7 @@ func TestGoogleSignInNotPutBackKeepsTheCode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			req, dir := driveFixture(t, c.mode, driveOld)
-			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			t.Cleanup(func() { unlockConfig(req.Opts.Config) })
 			logins := browserLogins{timeout: c.timeout}
 			job, err := logins.Start(context.Background(), req)
 			if err != nil {
@@ -544,7 +544,7 @@ func TestGoogleSignInNotPutBackKeepsTheCode(t *testing.T) {
 			}
 			_, _, err = job.Wait(testCtx(t))
 			if !strings.Contains(readFile(t, req.Opts.Config), "SECRET-TOKEN") {
-				t.Skip("the config directory could be written although it is read-only (root?)")
+				wroteLocked(t)
 			}
 			wantCode(t, err, c.code)
 			if !errors.Is(err, errNotPutBack) {
@@ -553,7 +553,7 @@ func TestGoogleSignInNotPutBackKeepsTheCode(t *testing.T) {
 			wantNotPutBack(t, err.Error())
 			var lf *loginFailure
 			errors.As(err, &lf)
-			if !strings.Contains(lf.Raw, "permission denied") || strings.Contains(lf.Raw, "SECRET") {
+			if !strings.Contains(lf.Raw, deniedText()) || strings.Contains(lf.Raw, "SECRET") {
 				t.Errorf("raw: %s", lf.Raw)
 			}
 		})
@@ -562,17 +562,15 @@ func TestGoogleSignInNotPutBackKeepsTheCode(t *testing.T) {
 
 // A refused account keeps its explanation; only "nothing was changed" goes.
 func TestGoogleSignInNotPutBackKeepsTheRefusal(t *testing.T) {
-	req, dir := driveFixture(t, "", driveOld)
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	req, _ := driveFixture(t, "", driveOld)
+	t.Cleanup(func() { unlockConfig(req.Opts.Config) })
 	req.Check = func(browserResult) error {
-		if err := os.Chmod(dir, 0o500); err != nil {
-			return err
-		}
+		lockConfig(req.Opts.Config)
 		return &loginFailure{Code: codeAccount, Msg: wholeOtherAccount + ". Nothing was changed."}
 	}
 	_, err := signInDrive(t, req)
 	if !strings.Contains(readFile(t, req.Opts.Config), "SECRET-TOKEN") {
-		t.Skip("the config directory could be written although it is read-only (root?)")
+		wroteLocked(t)
 	}
 	wantCode(t, err, codeAccount)
 	if !errors.Is(err, errNotPutBack) || !strings.HasPrefix(err.Error(), wholeOtherAccount+". ") {
@@ -586,8 +584,7 @@ func TestGoogleSignInNotPutBackKeepsTheRefusal(t *testing.T) {
 func TestGoogleSignInNotPutBackKeepsThePairStopped(t *testing.T) {
 	r := newDriveRig(t, "")
 	r.mode(t, "readonly")
-	dir := filepath.Dir(r.conf)
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { unlockConfig(r.conf) })
 	st, err := r.cl.LoginStart("t", api.LoginStartRequest{})
 	if err == nil && !st.Done {
 		_, err = r.finish()
@@ -596,7 +593,7 @@ func TestGoogleSignInNotPutBackKeepsThePairStopped(t *testing.T) {
 		t.Fatal("no error")
 	}
 	if !strings.Contains(readFile(t, r.conf), "SECRET-TOKEN") {
-		t.Skip("the config directory could be written although it is read-only (root?)")
+		wroteLocked(t)
 	}
 	if s, _ := readState(r.state); !s.Unchecked {
 		t.Fatalf("the pair may sync with the new sign-in: %+v", s)
@@ -605,7 +602,7 @@ func TestGoogleSignInNotPutBackKeepsThePairStopped(t *testing.T) {
 	if !strings.Contains(err.Error(), "The sign-in with Google did not finish.") {
 		t.Errorf("the cause is not explained: %v", err)
 	}
-	if log := r.logs.String(); !strings.Contains(log, "permission denied") || strings.Contains(log, "SECRET") {
+	if log := r.logs.String(); !strings.Contains(log, deniedText()) || strings.Contains(log, "SECRET") {
 		t.Errorf("log:\n%s", log)
 	}
 }
@@ -632,6 +629,16 @@ func TestGoogleSignInWithAnEncryptedConfig(t *testing.T) {
 	}
 }
 
+// wroteLocked ends a test whose locked config was written all the same; only
+// root can do that.
+func wroteLocked(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can write a read-only folder")
+	}
+	t.Fatal("the config was written although it is read-only")
+}
+
 // cliDriveLogin runs "cloudferry login" for a linked Google Drive pair whose
 // account is unknown, and returns its state afterwards.
 func cliDriveLogin(t *testing.T, mode string) (code int, output, conf string, st pairState) {
@@ -639,8 +646,8 @@ func cliDriveLogin(t *testing.T, mode string) (code int, output, conf string, st
 	withStore(t, &testStore{err: platform.ErrSecretsUnavailable})
 	_, dir := driveFixture(t, mode, "")
 	e := newTestEnv(t)
-	body := "[daemon]\nrclone_path = \"" + filepath.Join(dir, "rclone") + "\"\n\n[[pair]]\nname = \"x\"\nlocal = \"" +
-		e.local + "\"\nprovider = \"gdrive\"\n"
+	body := fmt.Sprintf("[daemon]\nrclone_path = %q\n\n[[pair]]\nname = \"x\"\nlocal = %q\nprovider = %q\n",
+		filepath.Join(dir, "rclone"), e.local, "gdrive")
 	if err := os.WriteFile(e.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +666,7 @@ func cliDriveLogin(t *testing.T, mode string) (code int, output, conf string, st
 	if err := writeState(state, pairState{Linked: true}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(conf), 0o700) })
+	t.Cleanup(func() { unlockConfig(conf) })
 	var out, errb bytes.Buffer
 	code = cmdLogin([]string{"--config", e.cfg, "x"}, &out, &errb)
 	st, err := readState(state)
@@ -685,7 +692,7 @@ func TestCLILoginGoogleDriveNotPutBackKeepsThePairStopped(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", code, output)
 	}
 	if !strings.Contains(readFile(t, conf), "SECRET-TOKEN") {
-		t.Skip("the config directory could be written although it is read-only (root?)")
+		wroteLocked(t)
 	}
 	if !st.Unchecked {
 		t.Fatalf("the pair may sync with the new sign-in: %+v", st)

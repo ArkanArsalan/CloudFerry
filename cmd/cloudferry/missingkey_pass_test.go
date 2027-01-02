@@ -65,11 +65,11 @@ func TestKeyringStatusKeyMissing(t *testing.T) {
 		return out.String()
 	}
 	out := status()
-	if !strings.Contains(out, "key: missing although the keyring works; sign in again") {
+	if !strings.Contains(out, onWindows("key: missing although the keyring works; sign in again", "key: missing from Windows Credential Manager; sign in again")) {
 		t.Fatalf("status: %q", out)
 	}
 	store.vals = map[string]string{rclonecmd.KeyName: "OLD"}
-	if out = status(); !strings.Contains(out, "key: stored in the Secret Service and readable") {
+	if out = status(); !strings.Contains(out, "key: stored in "+onWindows("the Secret Service", "Windows Credential Manager")+" and readable") {
 		t.Fatalf("status with the old key: %q", out)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ArkanArsalan/CloudFerry/api"
+	"github.com/ArkanArsalan/CloudFerry/internal/testutil"
 )
 
 // SAFETY: fake HOME, private alias remote on a temp dir (homeModeEnv).
@@ -26,9 +27,7 @@ func TestPreReleaseOwnFilesArePrivate(t *testing.T) {
 	e, _ := homeModeEnv(t)
 	bad := filepath.Join(e.home, "Documents", "locked.txt")
 	e.put(t, filepath.Join(e.home, "Documents"), "locked.txt", "x")
-	if err := os.Chmod(bad, 0); err != nil {
-		t.Fatal(err)
-	}
+	restore := testutil.Unreadable(t, bad)
 	stop, sock := e.startDaemon(t)
 	cl := &api.Client{SocketPath: sock}
 	pv, err := cl.HomeFolderPreview("t", "Documents")
@@ -38,7 +37,7 @@ func TestPreReleaseOwnFilesArePrivate(t *testing.T) {
 	if note := applyHome(t, cl, "Documents", pv.Token); note == "" { // a failed link leaves failed-*/rclone.log
 		t.Fatal("link of an unreadable file succeeded")
 	}
-	os.Chmod(bad, 0o644)
+	restore()
 	pv, _ = cl.HomeFolderPreview("t", "Documents")
 	if note := applyHome(t, cl, "Documents", pv.Token); note != "" {
 		t.Fatal(note)

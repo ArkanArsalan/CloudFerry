@@ -116,7 +116,7 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 		t.Fatalf("dump %v: %s (stderr: %s)", err, b, dumpErr.String())
 	}
 	// Status line and API field.
-	if l := encryptionLine(true, cfg); !strings.Contains(l, "encrypted (key in the Secret Service)") {
+	if l := encryptionLine(true, cfg); !strings.Contains(l, "encrypted (key in "+onWindows("the Secret Service", "Windows Credential Manager")+")") {
 		t.Fatalf("line %q", l)
 	}
 	ac := apiConfig(&config.Config{Daemon: config.Daemon{OwnConfig: true, RcloneConfig: cfg}}, "/c.toml")
@@ -131,7 +131,7 @@ func TestLoginEditsEncryptedConfig(t *testing.T) {
 	if st, _ := nk.Ensure(context.Background()); st != rclonecmd.NoKeyring {
 		t.Fatalf("state %v", st)
 	}
-	if l := encryptionLine(true, plain); !strings.Contains(l, "not encrypted (no keyring)") || encryptionLine(false, plain) != "" {
+	if l := encryptionLine(true, plain); !strings.Contains(l, "not encrypted (no "+onWindows("keyring", "Windows Credential Manager")+")") || encryptionLine(false, plain) != "" {
 		t.Fatalf("line %q", l)
 	}
 	adv := apiConfig(&config.Config{Daemon: config.Daemon{RcloneConfig: plain}}, "/c.toml")
