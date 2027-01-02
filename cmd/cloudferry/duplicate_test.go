@@ -207,6 +207,9 @@ func TestOneShotSyncPrintsWhatADuplicateRunDid(t *testing.T) {
 	if err := os.Symlink("b.txt", filepath.Join(e.local, "ln")); err != nil {
 		t.Fatal(err)
 	}
+	fi, err := os.Lstat(filepath.Join(e.local, "ln"))
+	lsf, _ := exec.Command("rclone", "--config", e.rc, "lsf", "-R", "-vv", "--format", "ps", e.local).CombinedOutput()
+	t.Logf("debug: %v %v\n%s", fi.Mode(), err, lsf)
 	code, out, errs := e.cf("sync", "t")
 	if code != int(syncFailed) || !strings.Contains(errs, "are in the same Google Drive folder") {
 		t.Fatalf("code %d\n%s\n%s", code, out, errs)
