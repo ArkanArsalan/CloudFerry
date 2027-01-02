@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ import (
 
 type testEnv struct {
 	root, home, local, remote, rc, cfg string
+	run                                string     // the daemon's runtime folder
 	logs                               *lockedBuf // the daemon's journal of the last startDaemon
 }
 
@@ -40,7 +42,18 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xs"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xd"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "xk"))
-	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "xr"))
+	// A socket path may not be long, and Windows's temporary folders are.
+	run := filepath.Join(root, "xr")
+	if runtime.GOOS == "windows" {
+		short, err := os.MkdirTemp("", "cf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(short) })
+		run = short
+	}
+	e.run = filepath.Join(run, "cloudferry")
+	t.Setenv("XDG_RUNTIME_DIR", run)
 	for _, k := range []string{"RCLONE_CONFIG", "RCLONE_FORCE", "RCLONE_MAX_DELETE"} {
 		t.Setenv(k, "")
 	}
@@ -267,7 +280,7 @@ func TestDaemonSyncsAndStopsCleanly(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("daemon did not stop")
 	}
-	if l, err := lockPair(filepath.Join(e.root, "xr", "cloudferry"), "t", "run"); err != nil {
+	if l, err := lockPair(e.run, "t", "run"); err != nil {
 		t.Errorf("lock not released: %v", err)
 	} else {
 		l.Release()

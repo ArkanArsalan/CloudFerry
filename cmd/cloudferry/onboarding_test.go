@@ -60,7 +60,7 @@ func TestDaemonWithoutConfigAddsAPair(t *testing.T) {
 	}
 	stop, _ := e.startDaemon(t)
 	defer stop()
-	cl := &api.Client{SocketPath: api.SocketPath(filepath.Join(e.root, "xr", "cloudferry"))}
+	cl := &api.Client{SocketPath: api.SocketPath(e.run)}
 	st, err := cl.Status()
 	if err != nil || !st.SetupNeeded || st.Pairs == nil || len(st.Pairs) != 0 {
 		t.Fatalf("status %+v err %v", st, err)

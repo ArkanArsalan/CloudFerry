@@ -100,7 +100,7 @@ func TestBackendConfirmDeletesOnlyWhenGuardBlocked(t *testing.T) {
 // startDaemon runs the daemon in-process and waits for its socket.
 func (e *testEnv) startDaemon(t *testing.T) (stop func() int, sock string) {
 	t.Helper()
-	sock = api.SocketPath(filepath.Join(e.root, "xr", "cloudferry"))
+	sock = api.SocketPath(e.run)
 	ctx, cancel := context.WithCancel(context.Background())
 	logs := &lockedBuf{}
 	e.logs = logs
@@ -180,7 +180,7 @@ func TestTrashEmptyRefusedWhileLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.put(t, filepath.Dir(trashed), "a.txt", "x")
-	lock, err := lockPair(filepath.Join(e.root, "xr", "cloudferry"), "t", "run")
+	lock, err := lockPair(e.run, "t", "run")
 	if err != nil {
 		t.Fatal(err)
 	}

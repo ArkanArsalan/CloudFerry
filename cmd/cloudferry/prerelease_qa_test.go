@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -46,10 +47,15 @@ func TestPreReleaseOwnFilesArePrivate(t *testing.T) {
 	_ = cl.Sync("t")
 	time.Sleep(2 * time.Second)
 	stop()
-	for _, top := range []string{"xc", "xs", "xd", "xr"} {
+	for _, top := range []string{filepath.Join(e.root, "xc"), filepath.Join(e.root, "xs"), filepath.Join(e.root, "xd"), filepath.Dir(e.run)} {
 		trashDir := filepath.Join(e.root, "xd", "cloudferry", "trash")
-		filepath.WalkDir(filepath.Join(e.root, top), func(p string, d fs.DirEntry, err error) error {
-			if err != nil || p == filepath.Join(e.root, top) {
+		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || p == top {
+				return nil
+			}
+			// Windows has no mode bits (Go makes them up): there a file is
+			// private by the folder of the user's profile that holds it.
+			if runtime.GOOS == "windows" {
 				return nil
 			}
 			fi, _ := d.Info()

@@ -33,7 +33,7 @@ func TestStalePIDFileIsNeverSignalled(t *testing.T) {
 	e := newTestEnv(t)
 	e.linked(t)
 	pid, exited := startSleeper(t)
-	lp := lockPath(filepath.Join(e.root, "xr", "cloudferry"), "t")
+	lp := lockPath(e.run, "t")
 	if err := os.WriteFile(lp, []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
