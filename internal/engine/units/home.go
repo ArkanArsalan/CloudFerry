@@ -111,7 +111,7 @@ func (m *Manager) homeJob(ctx context.Context, pr engine.LinkRequest, name strin
 		return engine.LinkRequest{}, err
 	}
 	if st.Mode != ModeUnits {
-		return engine.LinkRequest{}, refuse("this pair syncs as a whole: enable folder mode first (\"cloudferry folders enable <pair>\"), then switch the home folder on. Nothing was migrated")
+		return engine.LinkRequest{}, refuse("%s", textNeedsFolderMode)
 	}
 	if i := indexOf(st.Units, name); i >= 0 && st.Units[i].On {
 		if st.Units[i].Home != "" {

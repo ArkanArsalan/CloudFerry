@@ -87,7 +87,7 @@ To set it up by hand, create the config file with something like this:
 
   [[pair]]
   name        = "icloud"
-  local       = "~/Fedora Link"
+  local       = ` + exampleLocal + `
   provider    = "icloud"
   remote      = "icloud"
   remote_path = "Fedora Link"
@@ -330,7 +330,7 @@ func (a *app) checkPair(p config.Pair) (resolved string, problems []string) {
 	real, err := filepath.EvalSymlinks(p.Local)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", []string{fmt.Sprintf("the local folder %s does not exist: create it first (for example \"mkdir -p %s\")", p.Local, p.Local)}
+			return "", []string{fmt.Sprintf("the local folder %s does not exist: create it first (%s)", p.Local, textMakeFolder(p.Local))}
 		}
 		return "", []string{fmt.Sprintf("cannot resolve the local folder %s: %v", p.Local, err)}
 	}
@@ -582,7 +582,7 @@ func refuse(w io.Writer, pair string, reasons []string) {
 // provider's text.
 func authHelp(p config.Pair) string {
 	if p.OwnRemote {
-		return fmt.Sprintf("Open CloudFerry and choose \"Sign in again\" (or run \"cloudferry login %s\").", p.Name)
+		return textSignInAgain(p.Name)
 	}
 	if pr, ok := provider.Get(p.Provider); ok {
 		return pr.AuthHelp()
@@ -689,7 +689,7 @@ func (g homeGuard) check(workDir string) error {
 			return fmt.Errorf("%w: %v", engine.ErrCannotRun, err)
 		}
 		if st.Mode != units.ModeUnits || !st.HomeMode {
-			return fmt.Errorf("%w: pair %q syncs your home folder but is not set up for home mode yet; start CloudFerry (cloudferry run) and switch folders on with \"cloudferry folders home on %s <folder>\"", engine.ErrCannotRun, pr.Name, pr.Name)
+			return fmt.Errorf("%w: pair %q syncs your home folder but is not set up for home mode yet; %s", engine.ErrCannotRun, pr.Name, textSetUpHome(pr.Name))
 		}
 	}
 	return nil

@@ -105,12 +105,10 @@ func WithoutShortcuts(mounts []string, local string, found, ruled []string) []st
 	return slices.DeleteFunc(slices.Clone(mounts), func(m string) bool { return slices.Contains(out, m) })
 }
 
-// What to do about a shortcut that the first sync of a folder did not leave out.
-const (
-	RemedyFolder = "switch the folder off and on again, then press Sync now"
-	RemedyPair   = `give the pair a new name in the config file and run "cloudferry link" with that name (this deletes nothing), then restart CloudFerry`
-	remedyEither = `switch the folder off and on again; a pair without folder switches needs a new name in the config file and "cloudferry link" with that name`
-)
+// RemedyFolder is what to do about a shortcut that the first sync of a folder
+// did not leave out; RemedyPair, for a pair without folder switches, names a
+// command and is in the words files.
+const RemedyFolder = "switch the folder off and on again, then press Sync now"
 
 // LaterShortcuts says that shortcuts of Windows which the first sync of a folder
 // did not leave out stop it, and what to do.

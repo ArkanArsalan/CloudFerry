@@ -230,5 +230,5 @@ func notLinkedNote(w io.Writer, p config.Pair, local string, createdRemote bool)
 
 // homeModeLinkMsg is why a home mode pair is never linked as a whole (D-048).
 func homeModeLinkMsg(pair string) string {
-	return fmt.Sprintf("pair %q syncs your home folder; use `cloudferry folders home on %s <folder>`", pair, pair)
+	return fmt.Sprintf("pair %q syncs your home folder; %s", pair, textUseHomeFolders(pair))
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/ArkanArsalan/CloudFerry/api"
 	"github.com/ArkanArsalan/CloudFerry/internal/config"
+	"github.com/ArkanArsalan/CloudFerry/internal/engine"
 	"github.com/ArkanArsalan/CloudFerry/internal/platform"
 )
 
@@ -55,7 +56,33 @@ const (
 	usageHomeFolder = `%USERPROFILE%\<folder>` // units.HomeName in the help
 	usageDocuments  = `%USERPROFILE%\Documents`
 	usageConfigFile = `%LOCALAPPDATA%\CloudFerry\config\config.toml`
+
+	exampleLocal   = `'~\Fedora Link'` // in the example config, as TOML: a backslash needs single quotes
+	textRestartRun = "type in PowerShell: " + engine.Program + " service stop, then open CloudFerry"
 )
+
+// What the app and the notifications say: their reader has no terminal open.
+
+func textMakeFolder(string) string { return "for example in File Explorer" }
+
+func textSignInAgain(string) string { return `Open CloudFerry and choose "Sign in again".` }
+
+func textSetUpHome(string) string { return "open CloudFerry and switch folders on there" }
+
+func textUseHomeFolders(string) string { return "switch its folders on in the CloudFerry app" }
+
+// textLinkCompares leads from a damaged state file to what a new link does.
+func textLinkCompares(pair string) string {
+	return "type in PowerShell: " + engine.Program + " link " + pair + ". The link compares"
+}
+
+func textLinkFromApp(string) string { return "set it up in the CloudFerry app" }
+
+func textConfirmDeletes(string) string { return "open CloudFerry to review and confirm it" }
+
+func textSeeStatus(string) string { return "Open CloudFerry to see what to do" }
+
+func textRenewSignIn(string) string { return "Open CloudFerry to see what to do" }
 
 // lockedKey is api.ErrKeyringLocked without its words: Windows has no keyring,
 // and the app shows Error() as it is.

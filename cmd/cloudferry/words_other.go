@@ -52,7 +52,39 @@ Logs: journalctl --user -u cloudferry -f
 	usageHomeFolder = "~/<folder>" // units.HomeName in the help
 	usageDocuments  = "~/Documents"
 	usageConfigFile = "~/.config/cloudferry/config.toml"
+
+	exampleLocal   = `"~/Fedora Link"` // in the example config, as TOML
+	textRestartRun = `restart "cloudferry run"`
 )
+
+func textMakeFolder(path string) string { return "for example \"mkdir -p " + path + "\"" }
+
+func textSignInAgain(pair string) string {
+	return fmt.Sprintf("Open CloudFerry and choose \"Sign in again\" (or run \"cloudferry login %s\").", pair)
+}
+
+func textSetUpHome(pair string) string {
+	return fmt.Sprintf("start CloudFerry (cloudferry run) and switch folders on with \"cloudferry folders home on %s <folder>\"", pair)
+}
+
+func textUseHomeFolders(pair string) string {
+	return "use `cloudferry folders home on " + pair + " <folder>`"
+}
+
+// textLinkCompares leads from a damaged state file to what a new link does.
+func textLinkCompares(pair string) string {
+	return "run \"cloudferry link " + pair + "\": the link compares"
+}
+
+func textLinkFromApp(pair string) string { return "run cloudferry link " + pair }
+
+func textConfirmDeletes(pair string) string {
+	return "run `cloudferry sync --confirm-deletes " + pair + "`"
+}
+
+func textSeeStatus(pair string) string { return "See `cloudferry status " + pair + "`" }
+
+func textRenewSignIn(pair string) string { return "Run `cloudferry login " + pair + "` to renew it" }
 
 func keyringLocked() error { return fmt.Errorf("%w: %s", api.ErrKeyringLocked, keyringLockedText) }
 
