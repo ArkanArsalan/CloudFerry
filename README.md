@@ -160,7 +160,7 @@ The app and the command line talk to the same background service.
 
 ## Safety promises
 
-These are tested and are not switched off by any setting:
+These are tested and are not switched off by any setting. On Windows, rules 1 and 2 have rare exceptions in folders with names that look alike: see [its known limits](docs/WINDOWS.md#known-limits).
 
 1. A file is never silently lost. When a file changed on both sides, the older version is kept in the trash (or beside it, with `keep-both`).
 2. Everything a sync removes or overwrites on your computer goes to the trash first (30 days).

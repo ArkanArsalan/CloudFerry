@@ -50,12 +50,12 @@ The setup contains everything, also rclone. If Microsoft's WebView2 is missing, 
 - A folder that holds both `İ` and `i` versions of one name (`İ.txt` beside `i.txt`) cannot be set up until one of them is renamed.
 - **After such a name clash while a folder is linked,** the older version can be in the trash although the link was stopped.
 - A folder that lies above a synced folder cannot be renamed while CloudFerry runs.
-- If you give a pair another name in the settings file, its trash and history stay under the old name.
+- If you give a pair another name in the settings file, its trash and history stay under the old name, and files that you deleted while syncing was stopped come back.
 - Short names (`LONGNA~1`) that somebody set by hand are not recognised.
 - If you close the setup without "Start CloudFerry", syncing starts at your next sign-in or when you open the app.
 - When an update from the app fails, the details are only in `%TEMP%\Setup Log <date>.txt`.
 
 ## Problems
 
-- **The app says that CloudFerry is not running:** it starts the background program again by itself, at most three times in ten minutes. Then open CloudFerry from the Start menu.
+- **The app says that CloudFerry is not running:** it starts the background program again by itself, at most three times in ten minutes. If it still does not run after that, choose **Quit** in the tray icon's menu and open CloudFerry from the Start menu. Opening it without quitting first only shows the window.
 - **Logs:** see the table above. Remove personal file names before you share one.
