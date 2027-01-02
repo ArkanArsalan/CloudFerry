@@ -114,6 +114,13 @@ func TestHomeRefusals(t *testing.T) {
 	if !errors.As(err, &rf) || !strings.Contains(err.Error(), "enable folder mode first") {
 		t.Fatalf("whole mode: %v", err)
 	}
+	want := `("cloudferry folders enable <pair>"), then switch the home folder on`
+	if runtime.GOOS == "windows" {
+		want = `(in CloudFerry: "Choose folders…"), then switch the home folder on`
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("%q, want %q", err, want)
+	}
 	if w.mode(t) != ModeWhole {
 		t.Fatal("silently migrated")
 	}
