@@ -45,7 +45,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [end-to-end, journal, sync safety, the rest]
+        group: [end-to-end, journal, sync safety, rclone runs 1, rclone runs 2, daemon 1, daemon 2, the rest]
+    env:
+      # A slow package runs in two parts at the same time: one runs the tests
+      # of the pattern (-run), the other all the others (-skip). internal/archtest
+      # fails if a part or a package is missing.
+      CF_RCLONECMD_SPLIT: "^TestWindows(Capitals|HeldFiles|OtherNames)"
+      CF_DAEMON_SPLIT: "^Test(M01|Cloud|Link|Pre)"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -70,22 +76,34 @@ jobs:
       - name: Journal tests
         if: matrix.group == 'journal'
         run: go test -count=1 -v -timeout 30m ./internal/journal
-      # The engine tries each bad name in every flow with the real rclone, which takes a while here.
       - name: Trash, syncer and engine tests
         if: matrix.group == 'sync safety'
-        run: go test -count=1 -v -timeout 30m ./internal/trash ./internal/syncer ./internal/engine/...
+        run: go test -count=1 -v -timeout 30m ./internal/trash ./internal/syncer ./internal/engine ./internal/engine/units
+      # The engine tries each bad name in every flow with the real rclone, which takes a while here.
+      - name: rclone run tests, part 1
+        if: matrix.group == 'rclone runs 1'
+        shell: bash
+        run: go test -count=1 -v -timeout 30m -run "$CF_RCLONECMD_SPLIT" ./internal/engine/rclonecmd
+      - name: rclone run tests, part 2
+        if: matrix.group == 'rclone runs 2'
+        shell: bash
+        run: go test -count=1 -v -timeout 30m -skip "$CF_RCLONECMD_SPLIT" ./internal/engine/rclonecmd
+      - name: Daemon command tests, part 1
+        if: matrix.group == 'daemon 1'
+        shell: bash
+        run: go test -count=1 -v -timeout 30m -run "$CF_DAEMON_SPLIT" ./cmd/cloudferry
+      - name: Daemon command tests, part 2
+        if: matrix.group == 'daemon 2'
+        shell: bash
+        run: go test -count=1 -v -timeout 30m -skip "$CF_DAEMON_SPLIT" ./cmd/cloudferry
       - name: Vet and build
         if: matrix.group == 'the rest'
         run: |
           go vet ./...
           go build ./...
-      # Only the parts of cmd and of the app that already work on Windows; the list grows with the port.
-      - name: Daemon command tests
-        if: matrix.group == 'the rest' && !cancelled()
-        run: go test -count=1 -v -run 'Windows|InstallCopy|StopsGently|SpecialFolder|Menu|SyncedFolders|WhichPair' ./cmd/cloudferry
       - name: Go tests (packages that pass whole on Windows)
         if: matrix.group == 'the rest' && !cancelled()
-        run: go test -count=1 -v ./internal/platform/... ./internal/config ./internal/fsutil ./internal/history ./internal/testutil ./internal/archtest
+        run: go test -count=1 -v ./api ./internal/platform/... ./internal/config ./internal/filestatus ./internal/fsutil ./internal/history ./internal/ipc ./internal/provider ./internal/testutil ./internal/archtest
       # The menu as Explorer builds it: writes to the real classes of this throwaway user.
       - name: Explorer menu tests
         if: matrix.group == 'the rest' && !cancelled()
