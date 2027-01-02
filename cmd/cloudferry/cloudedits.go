@@ -172,7 +172,8 @@ var errCopyChanged = errors.New("the copy changed")
 var hashCopy = func(p string) (string, error) { return hashFile(p, io.Discard) }
 
 // changedCopy is what installCopy returns for a copy that is not disposable:
-// nil, for the changes it holds are kept, or why it cannot be read.
+// nil, for the changes it holds are kept, or why it cannot be read. A folder or
+// a link at the path of the copy is an error too.
 func changedCopy(final string) error {
 	_, err := hashFile(final, io.Discard)
 	return err

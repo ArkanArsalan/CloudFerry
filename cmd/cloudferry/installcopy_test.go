@@ -248,6 +248,35 @@ func TestInstallCopyOfAnUnreadableCopyFails(t *testing.T) {
 	}
 }
 
+// A copy that cannot be read just before its rename is an error too, not one
+// that counts as saved meanwhile.
+func TestInstallCopyOfACopyUnreadableAtTheRenameFails(t *testing.T) {
+	if os.Geteuid() == 0 { // -1 on Windows
+		t.Skip("root can read any file")
+	}
+	dir, final, rec := openedCopy(t, "old")
+	var restore func()
+	replace := replaceCopy
+	fakeReplace(t, func(from, to string, check func() error) error {
+		restore = testutil.Unreadable(t, to)
+		return replace(from, to, check)
+	})
+	err := installNew(t, dir, final, rec)
+	if restore == nil {
+		t.Fatalf("the rename was not tried: %v", err)
+	}
+	restore()
+	if err == nil {
+		t.Error("no error")
+	}
+	if got := readFile(t, final); got != "old" {
+		t.Errorf("copy holds %q", got)
+	}
+	if got, ok := readEdit(dir); !ok || got != rec {
+		t.Errorf("record %+v %v", got, ok)
+	}
+}
+
 // A copy without a record is disposable only while it is read-only, also when
 // its hash is taken: an edit made just before would pass for the baseline.
 func TestInstallCopyKeepsAnEditMadeBeforeTheHashWithoutARecord(t *testing.T) {
